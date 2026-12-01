@@ -746,7 +746,7 @@ export default {
       baseUrl: 'Upstream Base URL',
       baseUrlPlaceholder: 'https://api.example.com',
       baseUrlHint:
-        'Must be a public HTTPS address; enter the host only — /v1 and the terminal path are appended automatically (if that path returns 404/405, the address without /v1 is tried instead).',
+        'Must be a public HTTPS address; enter the host only — /v1 and the terminal path are appended automatically (if that path returns 404/405, the address without /v1 is tried instead). The address and protocol are remembered for next time.',
       apiKey: 'Upstream API Key',
       apiKeyPlaceholder: 'sk-...',
       apiKeyHint: 'Used for this check only — never stored or echoed back',
@@ -784,6 +784,8 @@ export default {
       tasks: 'Checks',
       taskLogic: 'Logic questions',
       taskRender: 'Rendering task',
+      // Scene picker for the rendering task (defaults to tropical island)
+      renderScene: 'Scene',
       // Question picker
       presetNone: 'None selected',
       customQuestion: 'Custom question',

@@ -750,7 +750,7 @@ export default {
       baseUrl: '上游 Base URL',
       baseUrlPlaceholder: 'https://api.example.com',
       baseUrlHint:
-        '必须是 HTTPS 公网地址；只填域名即可，/v1 与终端路径由「协议」自动拼接（该路径返回 404/405 时会自动改试不带 /v1 的地址）。',
+        '必须是 HTTPS 公网地址；只填域名即可，/v1 与终端路径由「协议」自动拼接（该路径返回 404/405 时会自动改试不带 /v1 的地址）。地址与协议会记住，下次自动填好。',
       apiKey: '上游 API Key',
       apiKeyPlaceholder: 'sk-...',
       apiKeyHint: '仅用于本次检测，不会保存或回显',
@@ -787,6 +787,8 @@ export default {
       tasks: '检测项',
       taskLogic: '逻辑题',
       taskRender: '生成题',
+      // 生成题的场景选择（默认热带海岛）
+      renderScene: '生成场景',
       // 题目选择区
       presetNone: '未选择',
       customQuestion: '自定义题目',

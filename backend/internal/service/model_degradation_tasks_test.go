@@ -4,33 +4,46 @@ package service
 
 import (
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestBuildModelDegradationRenderPrompt(t *testing.T) {
-	prompt := buildModelDegradationRenderPrompt()
+	prompt := buildModelDegradationRenderPrompt("雪山谷地")
 
 	// 占位符必须被替换干净，否则字面量会被当成题目发给模型。
 	require.NotContains(t, prompt, "{scene}")
 	require.NotContains(t, prompt, "{nonce}")
 	require.Contains(t, prompt, "鹈鹕骑自行车")
 
-	// 场景必须来自场景池。
-	foundScene := false
-	for _, scene := range modelDegradationRenderScenes {
-		if strings.Contains(prompt, "本次场景："+scene) {
-			foundScene = true
-			break
-		}
-	}
-	require.True(t, foundScene, "题面里的场景必须来自场景池：%s", prompt)
+	// 场景必须用调用方指定的那个，不能再随机换。
+	require.Contains(t, prompt, "本次场景：雪山谷地。")
+
+	// 空串兜底成默认场景：调用方漏传时不能拼出「本次场景：。」这种残缺题面。
+	require.Contains(t, buildModelDegradationRenderPrompt(""), "本次场景："+modelDegradationRenderDefaultScene+"。")
 
 	// 校验码必须是 8 位十六进制大写（与 manxue-ai 的 token_hex(4).upper() 一致）。
 	nonceMatch := regexp.MustCompile(`校验码：([0-9A-F]{8})。`).FindStringSubmatch(prompt)
 	require.NotNil(t, nonceMatch, "题面必须带 8 位十六进制大写校验码：%s", prompt)
+}
+
+func TestNormalizeModelDegradationRenderScene(t *testing.T) {
+	// 不传场景 = 默认场景：老调用方与老记录都按它解释。
+	scene, err := normalizeModelDegradationRenderScene("")
+	require.NoError(t, err)
+	require.Equal(t, modelDegradationRenderDefaultScene, scene)
+
+	// 场景池里的每一项都必须被接受，否则前端下拉会出现「能选但提交 400」。
+	for _, allowed := range modelDegradationRenderScenes {
+		scene, err := normalizeModelDegradationRenderScene("  " + allowed + " ")
+		require.NoError(t, err)
+		require.Equal(t, allowed, scene)
+	}
+
+	// 池外的场景要拒绝：它会原样写进题面，等于让调用方改写题目。
+	_, err = normalizeModelDegradationRenderScene("火星基地")
+	require.Error(t, err)
 }
 
 func TestModelDegradationRenderPromptDisplay(t *testing.T) {

@@ -168,6 +168,10 @@ type ModelDegradationQuestion struct {
 	Prompt   string
 	// Expected 逻辑题的期望答案（数字）。生成题不用。
 	Expected string
+	// Scene 预制生成题的场景；留空按默认场景（热带海岛）处理。
+	// 只对 key = modelDegradationRenderKey 的预制生成题生效：自定义题的正文由调用方
+	// 自己写，题面里没有 {scene} 占位符，传了也不会被用上。
+	Scene string
 }
 
 // ModelDegradationTaskOption 题库里的一道预制题，供前端铺下拉与「查看题目」。
@@ -180,6 +184,10 @@ type ModelDegradationTaskOption struct {
 	Prompt string
 	// Expected 逻辑题的期望答案；生成题为空。
 	Expected string
+	// Scenes 生成题可选的场景池；逻辑题为空。
+	Scenes []string
+	// DefaultScene 生成题的默认场景；逻辑题为空。
+	DefaultScene string
 }
 
 // ModelDegradationInput 发起一次检测的入参。

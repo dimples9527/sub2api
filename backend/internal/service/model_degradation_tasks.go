@@ -79,12 +79,19 @@ const (
 	modelDegradationRenderTitle = "画一只骑自行车的鹈鹕"
 )
 
-// modelDegradationRenderScenes 生成题的场景池，与 manxue-ai 的 SCENES 一致。
-// 每轮随机选一个注入题面：同一道题反复提交时题面不重样，上游缓存或回放的旧作品
-// 会当场露馅（配合每轮的随机校验码一起看，见 newModelDegradationRenderNonce）。
+// modelDegradationRenderDefaultScene 生成题的默认场景。
+//
+// 场景从「每轮随机」改成「用户可选」后，默认值固定为热带海岛：同一场景下的作品
+// 才好横向比较，用户重复提交也不会因为换了背景而看不出差异。防回放仍由每轮的
+// 随机校验码保证（见 newModelDegradationRenderNonce），不依赖场景随机。
+const modelDegradationRenderDefaultScene = "热带海岛"
+
+// modelDegradationRenderScenes 生成题的可选场景池，与 manxue-ai 的 SCENES 一致。
+// 用户在前端标签栏里选一个注入题面；默认项（热带海岛）排在首位，
+// 前端按数组顺序铺标签，默认值一眼可见。
 var modelDegradationRenderScenes = []string{
-	"海边木栈道", "秋日林道", "春日草坡", "雨后湿地",
-	"黄昏公路", "湖畔风车", "热带海岛", "雪山谷地",
+	"热带海岛", "海边木栈道", "秋日林道", "春日草坡",
+	"雨后湿地", "黄昏公路", "湖畔风车", "雪山谷地",
 }
 
 // modelDegradationRenderPromptTemplate 生成题的题面模板（照搬 manxue-ai 的 PROMPT，
@@ -93,8 +100,9 @@ var modelDegradationRenderScenes = []string{
 // 与逻辑题不同，这题没有唯一答案，也不再做自动判定：只生成、展示作品，好坏由用户
 // 自己看。因此题目要固定到足以横向比较：同一 prompt 反复提交，源码应当每次不同。
 //
-// {scene} / {nonce} 是每轮随机填充的占位符，由 buildModelDegradationRenderPrompt
-// 拼装；题库列表展示时用 modelDegradationRenderPromptDisplay 换成说明文字。
+// {scene} / {nonce} 是每轮填充的占位符：场景由用户选择（默认热带海岛），校验码
+// 每轮随机，由 buildModelDegradationRenderPrompt 拼装；题库列表展示时用
+// modelDegradationRenderPromptDisplay 换成说明文字。
 //
 // 首尾两句不是客套：实测有上游（编码代理类模型）把「创建…」当成建文件任务，
 // 回一句「需要先查看当前工作区结构，然后创建一个可直接打开的文件」就收工 ——
@@ -111,15 +119,38 @@ const modelDegradationRenderPromptTemplate = modelDegradationNoToolsPrefix +
 	"请直接在本次回复里输出完整的 SVG 源码，不要创建文件、不要调用工具、不要询问确认，" +
 	"也不要只描述计划或解释做法。"
 
-// buildModelDegradationRenderPrompt 拼出本轮生成题的题面：随机场景 + 随机校验码。
+// buildModelDegradationRenderPrompt 拼出本轮生成题的题面：用户选的场景 + 随机校验码。
 //
-// 不强求加密随机：math/rand/v2 足够分散，这两个值只用于防回放与人工核对。
-func buildModelDegradationRenderPrompt() string {
-	scene := modelDegradationRenderScenes[rand.IntN(len(modelDegradationRenderScenes))] //nolint:gosec
+// scene 由调用方先用 normalizeModelDegradationRenderScene 校验过；这里对空串兜底成
+// 默认场景，避免调用方漏传时把「本次场景：。」这种残缺题面发给模型。
+//
+// 校验码不强求加密随机：math/rand/v2 足够分散，它只用于防回放与人工核对。
+func buildModelDegradationRenderPrompt(scene string) string {
+	if scene == "" {
+		scene = modelDegradationRenderDefaultScene
+	}
 	return strings.NewReplacer(
 		"{scene}", scene,
 		"{nonce}", newModelDegradationRenderNonce(),
 	).Replace(modelDegradationRenderPromptTemplate)
+}
+
+// normalizeModelDegradationRenderScene 归一化生成题的场景。
+//
+// 空串落到默认场景：不传场景的老调用方与老记录都按热带海岛解释。
+// 其余取值必须在场景池内，否则直接拒绝 —— 场景会原样写进题面，接受任意字符串
+// 等于让调用方改写题目，横评就失去意义了。
+func normalizeModelDegradationRenderScene(raw string) (string, error) {
+	scene := strings.TrimSpace(raw)
+	if scene == "" {
+		return modelDegradationRenderDefaultScene, nil
+	}
+	for _, allowed := range modelDegradationRenderScenes {
+		if scene == allowed {
+			return scene, nil
+		}
+	}
+	return "", fmt.Errorf("场景无效：%s（可选 %s）", raw, strings.Join(modelDegradationRenderScenes, " / "))
 }
 
 // newModelDegradationRenderNonce 生成本轮校验码：8 位十六进制大写，与 manxue-ai 的
@@ -134,7 +165,7 @@ func newModelDegradationRenderNonce() string {
 // 并原样存进检测明细（前端运行详情能看到当轮的真实题面）。
 func modelDegradationRenderPromptDisplay() string {
 	return strings.NewReplacer(
-		"{scene}", "（每轮从场景池随机选择）",
+		"{scene}", "（默认「"+modelDegradationRenderDefaultScene+"」，可在表单里从场景池选择）",
 		"{nonce}", "（每轮随机生成）",
 	).Replace(modelDegradationRenderPromptTemplate)
 }
@@ -291,13 +322,16 @@ func ModelDegradationLogicTaskOptions() []ModelDegradationTaskOption {
 }
 
 // ModelDegradationRenderTaskOptions 列出生成题库。当前只有一道预制题。
-// 题面里的场景与校验码是每轮随机的，这里给的是换成说明文字的展示版。
+// 题面里的校验码是每轮随机的，场景由用户从 Scenes 里选（默认 DefaultScene），
+// 这里给的是把占位符换成说明文字的展示版。
 func ModelDegradationRenderTaskOptions() []ModelDegradationTaskOption {
 	return []ModelDegradationTaskOption{{
-		TaskType: ModelDegradationTaskRender,
-		Key:      modelDegradationRenderKey,
-		Title:    modelDegradationRenderTitle,
-		Prompt:   modelDegradationRenderPromptDisplay(),
+		TaskType:     ModelDegradationTaskRender,
+		Key:          modelDegradationRenderKey,
+		Title:        modelDegradationRenderTitle,
+		Prompt:       modelDegradationRenderPromptDisplay(),
+		Scenes:       append([]string(nil), modelDegradationRenderScenes...),
+		DefaultScene: modelDegradationRenderDefaultScene,
 	}}
 }
 
@@ -387,7 +421,8 @@ func presetModelDegradationQuestions(tasks []string) []ModelDegradationQuestion 
 		resolved = append(resolved, ModelDegradationQuestion{
 			TaskType: ModelDegradationTaskRender,
 			Key:      modelDegradationRenderKey,
-			Prompt:   buildModelDegradationRenderPrompt(),
+			Prompt:   buildModelDegradationRenderPrompt(modelDegradationRenderDefaultScene),
+			Scene:    modelDegradationRenderDefaultScene,
 		})
 	}
 	return resolved
@@ -415,10 +450,15 @@ func resolveModelDegradationQuestion(raw ModelDegradationQuestion) (ModelDegrada
 			if key != modelDegradationRenderKey {
 				return ModelDegradationQuestion{}, fmt.Errorf("生成题不存在：%s", key)
 			}
+			scene, err := normalizeModelDegradationRenderScene(raw.Scene)
+			if err != nil {
+				return ModelDegradationQuestion{}, err
+			}
 			return ModelDegradationQuestion{
 				TaskType: ModelDegradationTaskRender,
 				Key:      modelDegradationRenderKey,
-				Prompt:   buildModelDegradationRenderPrompt(),
+				Prompt:   buildModelDegradationRenderPrompt(scene),
+				Scene:    scene,
 			}, nil
 		default:
 			return ModelDegradationQuestion{}, fmt.Errorf("检测项无效：%s", raw.TaskType)

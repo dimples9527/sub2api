@@ -171,6 +171,37 @@
                   </div>
                 </div>
 
+                <!-- 生成题的场景：题面里的 {scene} 由这里决定，默认热带海岛。
+                     一排彩色标签，每个场景一种色相；选中态同时改底色、描边和圆点形状，
+                     不只靠颜色区分（色弱也能看出选的是哪个）。
+                     只在走预制生成题时出现 —— 自定义题的正文里没有场景占位符。 -->
+                <div
+                  v-if="type === 'render' && !customEnabled[type] && renderScenes.length"
+                  class="ma-scenes"
+                >
+                  <span class="ma-label">{{ t('modelDegradation.form.renderScene') }}</span>
+                  <div
+                    class="ma-scene-chips"
+                    role="radiogroup"
+                    :aria-label="t('modelDegradation.form.renderScene')"
+                  >
+                    <button
+                      v-for="scene in renderScenes"
+                      :key="scene"
+                      type="button"
+                      class="ma-scene-chip"
+                      :class="{ 'is-selected': form.renderScene === scene }"
+                      role="radio"
+                      :aria-checked="form.renderScene === scene"
+                      :disabled="busy"
+                      @click="form.renderScene = scene"
+                    >
+                      <span class="ma-scene-dot" aria-hidden="true"></span>
+                      <span>{{ scene }}</span>
+                    </button>
+                  </div>
+                </div>
+
                 <div v-if="customEnabled[type]" class="ma-qcustom">
                   <textarea
                     v-model="customPrompt[type]"
@@ -1028,11 +1059,12 @@ const credentialInputAttrs: Record<string, string> = {
 }
 
 /**
- * 上次选的模型、思考等级与生成题超时。
+ * 上次填的上游地址、协议，以及选过的模型、思考等级与生成题超时。
  *
- * 只记这几项：凭据（Base URL / API Key）绝不落盘 —— 它们是上游密钥，
- * 本功能的前提就是「只在本次调用里用一次、服务端不保存」。而模型、思考等级
- * 与超时是用户的偏好，每次重进页面都要重选一遍很烦。
+ * 只记这些：API Key 绝不落盘 —— 它是上游密钥，本功能的前提就是「只在本次调用里
+ * 用一次、服务端不保存」。Base URL 与协议可以记：地址本身不含密钥，记下来省得
+ * 每次重填；两者必须成对保存，地址换了协议没换会拼出一个打不通的端点。
+ * 模型、思考等级、超时与生成场景同理，都是重复填写成本高的偏好。
  */
 const LAST_SELECTION_KEY = 'model_degradation_last_selection'
 
@@ -1053,27 +1085,42 @@ const readRenderTimeoutMinutes = (raw: unknown): string => {
 }
 
 const readLastSelection = (): {
+  baseUrl: string
+  protocol: ModelDegradationProtocol
   modelId: string
   reasoningEffort: ModelDegradationReasoningEffort
   renderTimeoutMinutes: string
+  renderScene: string
 } => {
   const empty = {
+    baseUrl: '',
+    // 默认 responses（与 manxue-ai 一致）：长生成走流式，连接全程有数据帧，
+    // 不会被网关 idle 超时（如 Cloudflare 100s）掐断；chat_completions 非流式，
+    // 生成期间零流量，慢路由上最容易被中间层截断而超时重试。
+    protocol: 'responses' as ModelDegradationProtocol,
     modelId: '',
     // 默认 medium（与 manxue-ai 一致）：检测时恒定带档位发出；
     // 空串仅作为「不指定」选项保留，不再是默认值。
     reasoningEffort: 'medium' as ModelDegradationReasoningEffort,
-    renderTimeoutMinutes: String(MODEL_AUDIT_RENDER_TIMEOUT_DEFAULT_MINUTES)
+    renderTimeoutMinutes: String(MODEL_AUDIT_RENDER_TIMEOUT_DEFAULT_MINUTES),
+    // 空串表示「还没定」：场景池与默认值都由后端下发，前端不硬编码场景名，
+    // 题库加载完再按 default_scene 补齐（见 loadTaskBank）。
+    renderScene: ''
   }
   try {
     const raw = globalThis.localStorage?.getItem(LAST_SELECTION_KEY)
     if (!raw) return empty
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return empty
-    const { modelId, reasoningEffort, renderTimeoutMinutes } = parsed as {
-      modelId?: unknown
-      reasoningEffort?: unknown
-      renderTimeoutMinutes?: unknown
-    }
+    const { baseUrl, protocol, modelId, reasoningEffort, renderTimeoutMinutes, renderScene } =
+      parsed as {
+        baseUrl?: unknown
+        protocol?: unknown
+        modelId?: unknown
+        reasoningEffort?: unknown
+        renderTimeoutMinutes?: unknown
+        renderScene?: unknown
+      }
     // 档位必须仍在本版枚举里：旧版本存下的值（含空串）退回默认 medium，
     // 否则会把一个上游不认识的参数发出去，白白换回一次 400。
     const effort =
@@ -1081,10 +1128,21 @@ const readLastSelection = (): {
       (MODEL_AUDIT_REASONING_EFFORTS as readonly string[]).includes(reasoningEffort)
         ? (reasoningEffort as ModelDegradationReasoningEffort)
         : 'medium'
+    // 协议同理：存下来的值若已不在本版清单里，退回默认，避免拼出不存在的端点。
+    const savedProtocol =
+      typeof protocol === 'string' &&
+      (MODEL_AUDIT_PROTOCOLS as readonly string[]).includes(protocol)
+        ? (protocol as ModelDegradationProtocol)
+        : empty.protocol
     return {
+      baseUrl: typeof baseUrl === 'string' ? baseUrl : '',
+      protocol: savedProtocol,
       modelId: typeof modelId === 'string' ? modelId : '',
-      reasoningEffort: effort,
-      renderTimeoutMinutes: readRenderTimeoutMinutes(renderTimeoutMinutes)
+      // messages 不接受 reasoning_effort：预填的档位对它不生效，直接留空，
+      // 免得界面上显示一个不会被发送的值（与切到该协议时的清空处理一致）。
+      reasoningEffort: savedProtocol === 'messages' ? '' : effort,
+      renderTimeoutMinutes: readRenderTimeoutMinutes(renderTimeoutMinutes),
+      renderScene: typeof renderScene === 'string' ? renderScene : ''
     }
   } catch {
     // 存储被禁用、或内容被改坏时静默退回默认值 —— 记不住偏好不该让页面打不开。
@@ -1095,18 +1153,19 @@ const readLastSelection = (): {
 const lastSelection = readLastSelection()
 
 const form = reactive({
-  baseUrl: '',
+  // 上次填过的上游地址与协议会预填，省得每次重填；API Key 永远留空。
+  baseUrl: lastSelection.baseUrl,
   apiKey: '',
-  // 默认 responses（与 manxue-ai 一致）：长生成走流式，连接全程有数据帧，
-  // 不会被网关 idle 超时（如 Cloudflare 100s）掐断；chat_completions 非流式，
-  // 生成期间零流量，慢路由上最容易被中间层截断而超时重试。
-  protocol: 'responses' as ModelDegradationProtocol,
+  protocol: lastSelection.protocol,
   modelId: lastSelection.modelId,
   // 默认 medium（与 manxue-ai 对齐）；空串 = 不指定，请求里不带 reasoning_effort。
   reasoningEffort: lastSelection.reasoningEffort,
   // 生成题单题超时（分钟）。存字符串而不是数字：下拉是 creatable 的，
   // 用户手输时输入框会经过 "1"、"15" 这类半成品，用数字存会把输入卡住。
   renderTimeoutMinutes: lastSelection.renderTimeoutMinutes,
+  // 生成题的场景。空串表示「还没定」：题库加载完后按后端 default_scene 补齐，
+  // 用户切换后落盘，下次进页面沿用。
+  renderScene: lastSelection.renderScene,
   // 页签单选，一轮只跑一类。默认逻辑题：它最快、结果最直观，需要时切到生成题。
   tasks: ['logic'] as ModelDegradationTaskType[]
 })
@@ -1116,9 +1175,12 @@ const persistLastSelection = () => {
     globalThis.localStorage?.setItem(
       LAST_SELECTION_KEY,
       JSON.stringify({
+        baseUrl: form.baseUrl,
+        protocol: form.protocol,
         modelId: form.modelId,
         reasoningEffort: form.reasoningEffort,
-        renderTimeoutMinutes: form.renderTimeoutMinutes
+        renderTimeoutMinutes: form.renderTimeoutMinutes,
+        renderScene: form.renderScene
       })
     )
   } catch {
@@ -1149,7 +1211,17 @@ watch(
 
 // 选择一变就记下来，下次进页面直接填好。放在协议监听之后：被协议清掉档位那一下
 // 也会落盘，正是想要的（否则下次会填回一个当前协议用不了的档位）。
-watch(() => [form.modelId, form.reasoningEffort, form.renderTimeoutMinutes], persistLastSelection)
+watch(
+  () => [
+    form.baseUrl,
+    form.protocol,
+    form.modelId,
+    form.reasoningEffort,
+    form.renderTimeoutMinutes,
+    form.renderScene
+  ],
+  persistLastSelection
+)
 
 // 协议提示随协议变：追加的路径、认证头、以及哪些参数不生效都在这里说清楚。
 const protocolHint = computed(() => t(`modelDegradation.form.protocolHint.${form.protocol}`))
@@ -1211,6 +1283,15 @@ const customExpected = ref('')
 // 这样能横向对比几道题的全文；题目正文很长，全铺出来会把表单撑爆。
 const openDetails = ref<string[]>([])
 
+// 当前选中的那道预制生成题。场景池与默认场景挂在它身上（后端下发）。
+const selectedRenderTask = computed(() =>
+  taskBank.value.render.find((option) => option.key === presetKeys.render)
+)
+
+// 生成题可选场景，顺序即标签顺序。老版本后端不下发 scenes，此时列表为空、
+// 标签栏不渲染，提交也不带 scene —— 服务端按默认场景处理，行为与改动前一致。
+const renderScenes = computed<string[]>(() => selectedRenderTask.value?.scenes ?? [])
+
 // 各类型单轮只跑一道题（与后端 modelDegradationMaxLogicQuestions /
 // modelDegradationMaxRenderQuestions 都是 1 一致），多选会被后端直接 400。
 
@@ -1235,7 +1316,14 @@ const selectedQuestions = computed<ModelDegradationQuestionPayload[]>(() => {
     }
     // 预制题单选：有选中就提交那一道的 key，由后端取库里的正文与期望答案。
     const key = presetKeys[type]
-    if (key) questions.push({ task_type: type, key })
+    if (!key) continue
+    // 生成题带上用户选的场景；没选（或后端没下发场景池）就不带，
+    // 由服务端按默认场景拼题面。
+    questions.push(
+      type === 'render' && form.renderScene
+        ? { task_type: type, key, scene: form.renderScene }
+        : { task_type: type, key }
+    )
   }
   return questions
 })
@@ -1294,6 +1382,13 @@ const loadTaskBank = async () => {
     // 否则用户切到生成题会看到一个没选中的空卡组。
     presetKeys.logic = taskBank.value.logic[0]?.key ?? ''
     presetKeys.render = taskBank.value.render[0]?.key ?? ''
+    // 场景默认值以后端为准：本地存着的场景若已不在池里（后端换过场景池），
+    // 回退到 default_scene，避免下拉显示一个不在选项里的值。
+    const renderTask = taskBank.value.render[0]
+    const scenes = renderTask?.scenes ?? []
+    if (scenes.length && !scenes.includes(form.renderScene)) {
+      form.renderScene = renderTask?.default_scene || scenes[0]
+    }
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, t('modelDegradation.errors.loadTasksFailed')))
   } finally {
@@ -3012,6 +3107,209 @@ onUnmounted(() => {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* 生成题的场景标签：一排彩色胶囊，每个场景一种色相。
+   色相按场景语义取，明度统一（同浅底、同深字），八个并排不刺眼；
+   选中态同时改底色、描边和圆点形状，不单靠颜色区分（色弱/灰度下也看得出）。 */
+.ma-scenes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ma-scene-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ma-scene-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  /* 未选中把场景色压到很浅：八个标签并排时是「安静的浅色底」，
+     选中才整块染色，两者跨度才够大。只加深一档看不出区别。 */
+  border: 1px solid color-mix(in srgb, var(--chip-line) 70%, #fff);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chip-bg) 45%, #fff);
+  color: var(--chip-fg);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.dark .ma-scene-chip {
+  border-color: color-mix(in srgb, var(--chip-line) 70%, #000);
+  background: color-mix(in srgb, var(--chip-bg) 45%, #000);
+}
+
+.ma-scene-chip:hover:not(:disabled) {
+  border-color: var(--chip-on-line);
+}
+
+.ma-scene-chip:focus-visible {
+  outline: 2px solid var(--chip-on-line);
+  outline-offset: 1px;
+}
+
+.ma-scene-chip:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* 选中：整块染成场景色的实心底 + 白字 —— 与未选中的「浅底深字」是明暗反转，
+   不是同色系深浅差，扫一眼就能定位。这里刻意不叠 inset 描边：实心底本身就是
+   最强信号，再加一圈只会糊住边界。 */
+.ma-scene-chip.is-selected {
+  border-color: var(--chip-on-line);
+  background: var(--chip-on-line);
+  color: #fff;
+  font-weight: 500;
+}
+
+/* 深色主题的选中底再压暗一档：秋日林道那档琥珀色（#7a6231）配白字只有约
+   4.3:1，低于正文的 4.5:1，压暗后回到 5:1 以上，八色就都过线了。 */
+.dark .ma-scene-chip.is-selected {
+  background: color-mix(in srgb, var(--chip-on-line) 85%, #000);
+  border-color: color-mix(in srgb, var(--chip-on-line) 85%, #000);
+}
+
+/* 左侧标记：未选中是空心圆（场景色描边），选中是白色实心方块 + 场景色勾 ——
+   与题目卡片「空框 → 实心带勾」同一套视觉语言。形状差比色差更好认，
+   色弱或灰度屏下也分得出选的是哪个。容器固定 10px，切换时不推动文字。 */
+.ma-scene-dot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+
+.ma-scene-dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--chip-on-line);
+  border-radius: 50%;
+  background: transparent;
+  transition: width 0.15s ease, height 0.15s ease, border-radius 0.15s ease,
+    background 0.15s ease;
+}
+
+.ma-scene-chip.is-selected .ma-scene-dot::before {
+  width: 10px;
+  height: 10px;
+  border-color: transparent;
+  border-radius: 3px;
+  background: #fff;
+}
+
+.ma-scene-dot::after {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 5px;
+  border: solid var(--chip-on-line);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translate(-0.5px, -1px);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.ma-scene-chip.is-selected .ma-scene-dot::after {
+  opacity: 1;
+}
+
+/* 场景配色（浅色主题）。顺序必须与后端 modelDegradationRenderScenes 一致：
+   热带海岛、海边木栈道、秋日林道、春日草坡、雨后湿地、黄昏公路、湖畔风车、雪山谷地。 */
+.ma-scene-chip:nth-child(1) {
+  --chip-bg: #e2f0e8; --chip-line: #a9cfba; --chip-fg: #1d5a49;
+  --chip-on-line: #6ea88d;
+}
+
+.ma-scene-chip:nth-child(2) {
+  --chip-bg: #e6f1f5; --chip-line: #b3d3dd; --chip-fg: #2c6675;
+  --chip-on-line: #6ba2b2;
+}
+
+.ma-scene-chip:nth-child(3) {
+  --chip-bg: #f8f0dc; --chip-line: #e3ca97; --chip-fg: #8a6420;
+  --chip-on-line: #c19a4c;
+}
+
+.ma-scene-chip:nth-child(4) {
+  --chip-bg: #eaf3e1; --chip-line: #c3daa9; --chip-fg: #4e7027;
+  --chip-on-line: #8bab5a;
+}
+
+.ma-scene-chip:nth-child(5) {
+  --chip-bg: #e6edf7; --chip-line: #bbcbe4; --chip-fg: #3b5a86;
+  --chip-on-line: #7796c6;
+}
+
+.ma-scene-chip:nth-child(6) {
+  --chip-bg: #f9ece7; --chip-line: #e9c2b2; --chip-fg: #9f5138;
+  --chip-on-line: #cf8e74;
+}
+
+.ma-scene-chip:nth-child(7) {
+  --chip-bg: #f0ebf6; --chip-line: #cfc2e1; --chip-fg: #6a5288;
+  --chip-on-line: #a58cc0;
+}
+
+.ma-scene-chip:nth-child(8) {
+  --chip-bg: #eceff2; --chip-line: #c7d2d9; --chip-fg: #59696f;
+  --chip-on-line: #8fa1aa;
+}
+
+/* 深色主题：同色相压暗，字反过来提亮，避免浅底浅字。 */
+.dark .ma-scene-chip:nth-child(1) {
+  --chip-bg: #1e2b25; --chip-line: #2f463b; --chip-fg: #86c2a7;
+  --chip-on-line: #4d7d66;
+}
+
+.dark .ma-scene-chip:nth-child(2) {
+  --chip-bg: #1f2c30; --chip-line: #2f4a51; --chip-fg: #8fc3d0;
+  --chip-on-line: #4f8494;
+}
+
+.dark .ma-scene-chip:nth-child(3) {
+  --chip-bg: #2d2718; --chip-line: #4a3f24; --chip-fg: #d9bb72;
+  --chip-on-line: #7a6231;
+}
+
+.dark .ma-scene-chip:nth-child(4) {
+  --chip-bg: #242d1c; --chip-line: #3a4728; --chip-fg: #a9c87a;
+  --chip-on-line: #5f7838;
+}
+
+.dark .ma-scene-chip:nth-child(5) {
+  --chip-bg: #1e2530; --chip-line: #2f3d52; --chip-fg: #8fb0d8;
+  --chip-on-line: #4b6690;
+}
+
+.dark .ma-scene-chip:nth-child(6) {
+  --chip-bg: #2f231e; --chip-line: #4b352c; --chip-fg: #dc9b80;
+  --chip-on-line: #855c46;
+}
+
+.dark .ma-scene-chip:nth-child(7) {
+  --chip-bg: #262130; --chip-line: #3b3350; --chip-fg: #b39fd4;
+  --chip-on-line: #655289;
+}
+
+.dark .ma-scene-chip:nth-child(8) {
+  --chip-bg: #232a2e; --chip-line: #34424a; --chip-fg: #9fb2bb;
+  --chip-on-line: #556a75;
 }
 
 /* 题目卡片：点整张卡即选中。左边一个方形指示器，标题居中，详情按钮贴右下。 */

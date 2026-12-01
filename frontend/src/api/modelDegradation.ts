@@ -127,6 +127,10 @@ export interface ModelDegradationTaskOption {
   prompt: string
   /** 逻辑题的期望答案；生成题为空。 */
   expected: string
+  /** 生成题的可选场景池；逻辑题没有这个字段。 */
+  scenes?: string[]
+  /** 生成题的默认场景；逻辑题没有这个字段。 */
+  default_scene?: string
 }
 
 /** 内置题库，按检测项分组。 */
@@ -147,6 +151,11 @@ export interface ModelDegradationQuestionPayload {
   prompt?: string
   /** 自定义逻辑题的期望答案（数字）；预制题与生成题都不填。 */
   expected?: string
+  /**
+   * 预制生成题的场景；不传按服务端默认场景（热带海岛）处理。
+   * 只对 key 为生成题的预制题生效，自定义题的题面里没有场景占位符。
+   */
+  scene?: string
 }
 
 export interface ListUpstreamModelsPayload {
