@@ -787,8 +787,8 @@ export default {
       tasks: '检测项',
       taskLogic: '逻辑题',
       taskRender: '生成题',
-      // 生成题的场景选择（默认热带海岛）
-      renderScene: '生成场景',
+      // 生成题的场景选择（可选，不选则不限定场景）
+      renderScene: '生成场景（可选）',
       // 题目选择区
       presetNone: '未选择',
       customQuestion: '自定义题目',

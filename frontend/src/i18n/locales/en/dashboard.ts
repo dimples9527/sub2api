@@ -784,8 +784,8 @@ export default {
       tasks: 'Checks',
       taskLogic: 'Logic questions',
       taskRender: 'Rendering task',
-      // Scene picker for the rendering task (defaults to tropical island)
-      renderScene: 'Scene',
+      // Scene picker for the rendering task (optional — leave unselected for no scene)
+      renderScene: 'Scene (optional)',
       // Question picker
       presetNone: 'None selected',
       customQuestion: 'Custom question',

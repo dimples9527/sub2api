@@ -129,8 +129,6 @@ export interface ModelDegradationTaskOption {
   expected: string
   /** 生成题的可选场景池；逻辑题没有这个字段。 */
   scenes?: string[]
-  /** 生成题的默认场景；逻辑题没有这个字段。 */
-  default_scene?: string
 }
 
 /** 内置题库，按检测项分组。 */

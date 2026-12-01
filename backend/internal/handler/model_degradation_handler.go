@@ -52,7 +52,7 @@ type modelDegradationQuestionRequest struct {
 	Prompt   string `json:"prompt"`
 	// Expected 自定义逻辑题的期望答案（数字）；预制题与生成题都不用填。
 	Expected string `json:"expected"`
-	// Scene 预制生成题的场景；不传按默认场景（热带海岛）处理。
+	// Scene 预制生成题的场景；不传表示不限定场景（默认）。
 	Scene string `json:"scene"`
 }
 
@@ -65,8 +65,6 @@ type modelDegradationTaskOptionResponse struct {
 	Expected string `json:"expected"`
 	// Scenes 生成题的可选场景池；逻辑题不下发这个字段。
 	Scenes []string `json:"scenes,omitempty"`
-	// DefaultScene 生成题的默认场景；逻辑题不下发这个字段。
-	DefaultScene string `json:"default_scene,omitempty"`
 }
 
 // modelDegradationModelsRequest 只带凭据与协议：模型列表来自上游，不需要模型名与检测项。
@@ -506,13 +504,12 @@ func modelDegradationTaskOptionsToResponse(options []service.ModelDegradationTas
 	items := make([]modelDegradationTaskOptionResponse, 0, len(options))
 	for _, option := range options {
 		items = append(items, modelDegradationTaskOptionResponse{
-			TaskType:     option.TaskType,
-			Key:          option.Key,
-			Title:        option.Title,
-			Prompt:       option.Prompt,
-			Expected:     option.Expected,
-			Scenes:       option.Scenes,
-			DefaultScene: option.DefaultScene,
+			TaskType: option.TaskType,
+			Key:      option.Key,
+			Title:    option.Title,
+			Prompt:   option.Prompt,
+			Expected: option.Expected,
+			Scenes:   option.Scenes,
 		})
 	}
 	return items

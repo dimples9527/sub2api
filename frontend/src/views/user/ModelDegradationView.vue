@@ -171,18 +171,20 @@
                   </div>
                 </div>
 
-                <!-- 生成题的场景：题面里的 {scene} 由这里决定，默认热带海岛。
-                     一排彩色标签，每个场景一种色相；选中态同时改底色、描边和圆点形状，
-                     不只靠颜色区分（色弱也能看出选的是哪个）。
+                <!-- 生成题的场景：可选。不选时题面里不出现场景句，由模型自由构图；
+                     再点已选中的标签即可取消。一排彩色标签，每个场景一种色相；选中态
+                     同时改底色、描边和圆点形状，不只靠颜色区分（色弱也能看出选的是哪个）。
                      只在走预制生成题时出现 —— 自定义题的正文里没有场景占位符。 -->
                 <div
                   v-if="type === 'render' && !customEnabled[type] && renderScenes.length"
                   class="ma-scenes"
                 >
                   <span class="ma-label">{{ t('modelDegradation.form.renderScene') }}</span>
+                  <!-- 可以一个都不选（= 不限定场景），也可以再点一次取消，
+                       所以用 aria-pressed 而不是 radio —— radio 组没有「都不选」的语义。 -->
                   <div
                     class="ma-scene-chips"
-                    role="radiogroup"
+                    role="group"
                     :aria-label="t('modelDegradation.form.renderScene')"
                   >
                     <button
@@ -191,10 +193,9 @@
                       type="button"
                       class="ma-scene-chip"
                       :class="{ 'is-selected': form.renderScene === scene }"
-                      role="radio"
-                      :aria-checked="form.renderScene === scene"
+                      :aria-pressed="form.renderScene === scene"
                       :disabled="busy"
-                      @click="form.renderScene = scene"
+                      @click="toggleRenderScene(scene)"
                     >
                       <span class="ma-scene-dot" aria-hidden="true"></span>
                       <span>{{ scene }}</span>
@@ -1103,8 +1104,7 @@ const readLastSelection = (): {
     // 空串仅作为「不指定」选项保留，不再是默认值。
     reasoningEffort: 'medium' as ModelDegradationReasoningEffort,
     renderTimeoutMinutes: String(MODEL_AUDIT_RENDER_TIMEOUT_DEFAULT_MINUTES),
-    // 空串表示「还没定」：场景池与默认值都由后端下发，前端不硬编码场景名，
-    // 题库加载完再按 default_scene 补齐（见 loadTaskBank）。
+    // 空串 = 不限定场景（默认）。场景池由后端下发，前端不硬编码场景名。
     renderScene: ''
   }
   try {
@@ -1163,8 +1163,7 @@ const form = reactive({
   // 生成题单题超时（分钟）。存字符串而不是数字：下拉是 creatable 的，
   // 用户手输时输入框会经过 "1"、"15" 这类半成品，用数字存会把输入卡住。
   renderTimeoutMinutes: lastSelection.renderTimeoutMinutes,
-  // 生成题的场景。空串表示「还没定」：题库加载完后按后端 default_scene 补齐，
-  // 用户切换后落盘，下次进页面沿用。
+  // 生成题的场景。空串 = 不限定场景（默认），选了才写进题面；切换后落盘。
   renderScene: lastSelection.renderScene,
   // 页签单选，一轮只跑一类。默认逻辑题：它最快、结果最直观，需要时切到生成题。
   tasks: ['logic'] as ModelDegradationTaskType[]
@@ -1289,8 +1288,14 @@ const selectedRenderTask = computed(() =>
 )
 
 // 生成题可选场景，顺序即标签顺序。老版本后端不下发 scenes，此时列表为空、
-// 标签栏不渲染，提交也不带 scene —— 服务端按默认场景处理，行为与改动前一致。
+// 标签栏不渲染，提交也不带 scene —— 题面里就没有场景句。
 const renderScenes = computed<string[]>(() => selectedRenderTask.value?.scenes ?? [])
+
+// 再点一次已选中的标签 = 取消选择，回到「不限定场景」。
+// 场景是可选增强，没有「必须选一个」的约束，所以不做成严格单选。
+const toggleRenderScene = (scene: string) => {
+  form.renderScene = form.renderScene === scene ? '' : scene
+}
 
 // 各类型单轮只跑一道题（与后端 modelDegradationMaxLogicQuestions /
 // modelDegradationMaxRenderQuestions 都是 1 一致），多选会被后端直接 400。
@@ -1382,12 +1387,11 @@ const loadTaskBank = async () => {
     // 否则用户切到生成题会看到一个没选中的空卡组。
     presetKeys.logic = taskBank.value.logic[0]?.key ?? ''
     presetKeys.render = taskBank.value.render[0]?.key ?? ''
-    // 场景默认值以后端为准：本地存着的场景若已不在池里（后端换过场景池），
-    // 回退到 default_scene，避免下拉显示一个不在选项里的值。
-    const renderTask = taskBank.value.render[0]
-    const scenes = renderTask?.scenes ?? []
-    if (scenes.length && !scenes.includes(form.renderScene)) {
-      form.renderScene = renderTask?.default_scene || scenes[0]
+    // 本地存着的场景若已不在池里（后端换过场景池），清空回到「不限定」，
+    // 避免把一个选项里不存在的值提交上去被后端 400。
+    const scenes = taskBank.value.render[0]?.scenes ?? []
+    if (form.renderScene && !scenes.includes(form.renderScene)) {
+      form.renderScene = ''
     }
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, t('modelDegradation.errors.loadTasksFailed')))

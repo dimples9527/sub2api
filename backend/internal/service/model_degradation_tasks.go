@@ -79,16 +79,10 @@ const (
 	modelDegradationRenderTitle = "画一只骑自行车的鹈鹕"
 )
 
-// modelDegradationRenderDefaultScene 生成题的默认场景。
-//
-// 场景从「每轮随机」改成「用户可选」后，默认值固定为热带海岛：同一场景下的作品
-// 才好横向比较，用户重复提交也不会因为换了背景而看不出差异。防回放仍由每轮的
-// 随机校验码保证（见 newModelDegradationRenderNonce），不依赖场景随机。
-const modelDegradationRenderDefaultScene = "热带海岛"
-
 // modelDegradationRenderScenes 生成题的可选场景池，与 manxue-ai 的 SCENES 一致。
-// 用户在前端标签栏里选一个注入题面；默认项（热带海岛）排在首位，
-// 前端按数组顺序铺标签，默认值一眼可见。
+//
+// 场景是可选增强：不选时题面里不出现「本次场景」那句，模型按基础描述自由构图；
+// 选了才把场景写进题面。前端按数组顺序铺标签。
 var modelDegradationRenderScenes = []string{
 	"热带海岛", "海边木栈道", "秋日林道", "春日草坡",
 	"雨后湿地", "黄昏公路", "湖畔风车", "雪山谷地",
@@ -100,8 +94,8 @@ var modelDegradationRenderScenes = []string{
 // 与逻辑题不同，这题没有唯一答案，也不再做自动判定：只生成、展示作品，好坏由用户
 // 自己看。因此题目要固定到足以横向比较：同一 prompt 反复提交，源码应当每次不同。
 //
-// {scene} / {nonce} 是每轮填充的占位符：场景由用户选择（默认热带海岛），校验码
-// 每轮随机，由 buildModelDegradationRenderPrompt 拼装；题库列表展示时用
+// {sceneClause} / {nonce} 是每轮填充的占位符：场景句由用户是否选了场景决定（可为空），
+// 校验码每轮随机，由 buildModelDegradationRenderPrompt 拼装；题库列表展示时用
 // modelDegradationRenderPromptDisplay 换成说明文字。
 //
 // 首尾两句不是客套：实测有上游（编码代理类模型）把「创建…」当成建文件任务，
@@ -112,38 +106,41 @@ const modelDegradationRenderPromptTemplate = modelDegradationNoToolsPrefix +
 	"创建一幅独立的 SVG 鹈鹕骑自行车 2D 循环动画。" +
 	"主角是一只可爱的鹈鹕，有橙色大嘴、踩在踏板上的蹼足，以及微微张开保持平衡的翅膀。" +
 	"自行车轮子持续转动，脚与踏板动作协调，动画流畅，背景明亮，配色鲜活。" +
-	"本次场景：{scene}。请为这个场景独立构图。" +
+	"{sceneClause}" +
 	"在画面右下角用可见的 SVG text 元素显示本次校验码：{nonce}。" +
 	"只返回一个完整的 SVG，可使用内联 CSS 或 SMIL 动画；" +
 	"不要 HTML、JavaScript、外部图片、外部字体或其他外部资源。" +
 	"请直接在本次回复里输出完整的 SVG 源码，不要创建文件、不要调用工具、不要询问确认，" +
 	"也不要只描述计划或解释做法。"
 
-// buildModelDegradationRenderPrompt 拼出本轮生成题的题面：用户选的场景 + 随机校验码。
+// buildModelDegradationRenderPrompt 拼出本轮生成题的题面：可选的场景句 + 随机校验码。
 //
-// scene 由调用方先用 normalizeModelDegradationRenderScene 校验过；这里对空串兜底成
-// 默认场景，避免调用方漏传时把「本次场景：。」这种残缺题面发给模型。
+// 场景为空时不插入任何场景描述 —— 题面就是最基础的「鹈鹕骑自行车」，由模型自由构图。
+// 这是默认行为：不指定场景不是「缺省某个场景」，而是根本不限定背景，否则同一道题
+// 每轮背景都不同，横评时反而看不出模型之间的差异。
 //
+// scene 由调用方先用 normalizeModelDegradationRenderScene 校验过。
 // 校验码不强求加密随机：math/rand/v2 足够分散，它只用于防回放与人工核对。
 func buildModelDegradationRenderPrompt(scene string) string {
-	if scene == "" {
-		scene = modelDegradationRenderDefaultScene
+	sceneClause := ""
+	if scene != "" {
+		sceneClause = "本次场景：" + scene + "。请为这个场景独立构图。"
 	}
 	return strings.NewReplacer(
-		"{scene}", scene,
+		"{sceneClause}", sceneClause,
 		"{nonce}", newModelDegradationRenderNonce(),
 	).Replace(modelDegradationRenderPromptTemplate)
 }
 
 // normalizeModelDegradationRenderScene 归一化生成题的场景。
 //
-// 空串落到默认场景：不传场景的老调用方与老记录都按热带海岛解释。
-// 其余取值必须在场景池内，否则直接拒绝 —— 场景会原样写进题面，接受任意字符串
-// 等于让调用方改写题目，横评就失去意义了。
+// 空串合法且含义是「不限定场景」—— 这是默认值，题面里不会出现场景句。
+// 非空取值必须在场景池内，否则直接拒绝 —— 场景会原样写进题面，接受任意字符串
+// 等于让调用方改写题目。
 func normalizeModelDegradationRenderScene(raw string) (string, error) {
 	scene := strings.TrimSpace(raw)
 	if scene == "" {
-		return modelDegradationRenderDefaultScene, nil
+		return "", nil
 	}
 	for _, allowed := range modelDegradationRenderScenes {
 		if scene == allowed {
@@ -165,7 +162,7 @@ func newModelDegradationRenderNonce() string {
 // 并原样存进检测明细（前端运行详情能看到当轮的真实题面）。
 func modelDegradationRenderPromptDisplay() string {
 	return strings.NewReplacer(
-		"{scene}", "（默认「"+modelDegradationRenderDefaultScene+"」，可在表单里从场景池选择）",
+		"{sceneClause}", "（可选：选了场景时这里会插入「本次场景：<场景>。请为这个场景独立构图。」；不选则不限定场景）",
 		"{nonce}", "（每轮随机生成）",
 	).Replace(modelDegradationRenderPromptTemplate)
 }
@@ -322,16 +319,15 @@ func ModelDegradationLogicTaskOptions() []ModelDegradationTaskOption {
 }
 
 // ModelDegradationRenderTaskOptions 列出生成题库。当前只有一道预制题。
-// 题面里的校验码是每轮随机的，场景由用户从 Scenes 里选（默认 DefaultScene），
+// 题面里的校验码是每轮随机的，场景由用户从 Scenes 里选（可不选），
 // 这里给的是把占位符换成说明文字的展示版。
 func ModelDegradationRenderTaskOptions() []ModelDegradationTaskOption {
 	return []ModelDegradationTaskOption{{
-		TaskType:     ModelDegradationTaskRender,
-		Key:          modelDegradationRenderKey,
-		Title:        modelDegradationRenderTitle,
-		Prompt:       modelDegradationRenderPromptDisplay(),
-		Scenes:       append([]string(nil), modelDegradationRenderScenes...),
-		DefaultScene: modelDegradationRenderDefaultScene,
+		TaskType: ModelDegradationTaskRender,
+		Key:      modelDegradationRenderKey,
+		Title:    modelDegradationRenderTitle,
+		Prompt:   modelDegradationRenderPromptDisplay(),
+		Scenes:   append([]string(nil), modelDegradationRenderScenes...),
 	}}
 }
 
@@ -421,8 +417,8 @@ func presetModelDegradationQuestions(tasks []string) []ModelDegradationQuestion 
 		resolved = append(resolved, ModelDegradationQuestion{
 			TaskType: ModelDegradationTaskRender,
 			Key:      modelDegradationRenderKey,
-			Prompt:   buildModelDegradationRenderPrompt(modelDegradationRenderDefaultScene),
-			Scene:    modelDegradationRenderDefaultScene,
+			// 老调用方不指定场景：题面里不插入场景句，由模型自由构图。
+			Prompt: buildModelDegradationRenderPrompt(""),
 		})
 	}
 	return resolved

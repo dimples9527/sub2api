@@ -13,15 +13,19 @@ func TestBuildModelDegradationRenderPrompt(t *testing.T) {
 	prompt := buildModelDegradationRenderPrompt("雪山谷地")
 
 	// 占位符必须被替换干净，否则字面量会被当成题目发给模型。
-	require.NotContains(t, prompt, "{scene}")
+	require.NotContains(t, prompt, "{sceneClause}")
 	require.NotContains(t, prompt, "{nonce}")
 	require.Contains(t, prompt, "鹈鹕骑自行车")
 
-	// 场景必须用调用方指定的那个，不能再随机换。
+	// 选了场景就写进题面。
 	require.Contains(t, prompt, "本次场景：雪山谷地。")
 
-	// 空串兜底成默认场景：调用方漏传时不能拼出「本次场景：。」这种残缺题面。
-	require.Contains(t, buildModelDegradationRenderPrompt(""), "本次场景："+modelDegradationRenderDefaultScene+"。")
+	// 不选场景是默认行为：题面里不该出现任何场景句，由模型自由构图。
+	bare := buildModelDegradationRenderPrompt("")
+	require.NotContains(t, bare, "本次场景")
+	require.NotContains(t, bare, "{sceneClause}")
+	// 基础描述必须还在 —— 去掉的只有场景那一句。
+	require.Contains(t, bare, "背景明亮，配色鲜活。")
 
 	// 校验码必须是 8 位十六进制大写（与 manxue-ai 的 token_hex(4).upper() 一致）。
 	nonceMatch := regexp.MustCompile(`校验码：([0-9A-F]{8})。`).FindStringSubmatch(prompt)
@@ -29,12 +33,12 @@ func TestBuildModelDegradationRenderPrompt(t *testing.T) {
 }
 
 func TestNormalizeModelDegradationRenderScene(t *testing.T) {
-	// 不传场景 = 默认场景：老调用方与老记录都按它解释。
+	// 空串 = 不限定场景，是默认值，必须被接受。
 	scene, err := normalizeModelDegradationRenderScene("")
 	require.NoError(t, err)
-	require.Equal(t, modelDegradationRenderDefaultScene, scene)
+	require.Empty(t, scene)
 
-	// 场景池里的每一项都必须被接受，否则前端下拉会出现「能选但提交 400」。
+	// 场景池里的每一项都必须被接受，否则前端标签会出现「能选但提交 400」。
 	for _, allowed := range modelDegradationRenderScenes {
 		scene, err := normalizeModelDegradationRenderScene("  " + allowed + " ")
 		require.NoError(t, err)
@@ -49,9 +53,11 @@ func TestNormalizeModelDegradationRenderScene(t *testing.T) {
 func TestModelDegradationRenderPromptDisplay(t *testing.T) {
 	// 展示版题面不能漏出 {} 占位符，否则「查看题目」里看着像坏了。
 	display := modelDegradationRenderPromptDisplay()
-	require.NotContains(t, display, "{scene}")
+	require.NotContains(t, display, "{sceneClause}")
 	require.NotContains(t, display, "{nonce}")
 	require.Contains(t, display, "鹈鹕骑自行车")
+	// 不选场景是默认行为，展示版必须说清楚这件事。
+	require.Contains(t, display, "不选则不限定场景")
 }
 
 func TestJudgeModelDegradationLogic(t *testing.T) {
