@@ -1069,6 +1069,19 @@ const credentialInputAttrs: Record<string, string> = {
  */
 const LAST_SELECTION_KEY = 'model_degradation_last_selection'
 
+/**
+ * 存储结构版本。
+ *
+ * v1 没有版本字段，且 renderScene 的语义是「默认场景 + 用户选择」的混合体：
+ * 上一版默认热带海岛并会落盘，所以 v1 里出现「热带海岛」既可能是用户点的，
+ * 也可能只是默认值带出来的 —— 从值本身分辨不了。
+ *
+ * v2 起 renderScene 只表示「用户主动选的场景」（空串 = 不限定）。因此读到
+ * v1 数据时场景一律按不限定处理，其余字段（地址、协议、模型、超时）照常沿用 ——
+ * 它们没有语义漂移，没必要跟着清掉让用户重填。
+ */
+const LAST_SELECTION_VERSION = 2
+
 // 超时档位必须是区间内的整数：旧版本存下的值、或存储被改坏时的怪值一律退回默认，
 // 否则会把一个必然被后端拒绝的值填回输入框。
 const readRenderTimeoutMinutes = (raw: unknown): string => {
@@ -1112,8 +1125,9 @@ const readLastSelection = (): {
     if (!raw) return empty
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return empty
-    const { baseUrl, protocol, modelId, reasoningEffort, renderTimeoutMinutes, renderScene } =
+    const { v, baseUrl, protocol, modelId, reasoningEffort, renderTimeoutMinutes, renderScene } =
       parsed as {
+        v?: unknown
         baseUrl?: unknown
         protocol?: unknown
         modelId?: unknown
@@ -1142,7 +1156,12 @@ const readLastSelection = (): {
       // 免得界面上显示一个不会被发送的值（与切到该协议时的清空处理一致）。
       reasoningEffort: savedProtocol === 'messages' ? '' : effort,
       renderTimeoutMinutes: readRenderTimeoutMinutes(renderTimeoutMinutes),
-      renderScene: typeof renderScene === 'string' ? renderScene : ''
+      // 只有 v2 及以上的数据里，场景才确定是用户自己选的；v1（无版本字段）的
+      // renderScene 混着上一版的默认值，按不限定场景处理（见 LAST_SELECTION_VERSION）。
+      renderScene:
+        typeof v === 'number' && v >= LAST_SELECTION_VERSION && typeof renderScene === 'string'
+          ? renderScene
+          : ''
     }
   } catch {
     // 存储被禁用、或内容被改坏时静默退回默认值 —— 记不住偏好不该让页面打不开。
@@ -1174,6 +1193,7 @@ const persistLastSelection = () => {
     globalThis.localStorage?.setItem(
       LAST_SELECTION_KEY,
       JSON.stringify({
+        v: LAST_SELECTION_VERSION,
         baseUrl: form.baseUrl,
         protocol: form.protocol,
         modelId: form.modelId,
