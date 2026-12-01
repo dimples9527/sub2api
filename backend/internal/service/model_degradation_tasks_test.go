@@ -24,8 +24,9 @@ func TestBuildModelDegradationRenderPrompt(t *testing.T) {
 	bare := buildModelDegradationRenderPrompt("")
 	require.NotContains(t, bare, "本次场景")
 	require.NotContains(t, bare, "{sceneClause}")
-	// 基础描述必须还在 —— 去掉的只有场景那一句。
-	require.Contains(t, bare, "背景明亮，配色鲜活。")
+	// 基础描述必须还在 —— 去掉的只有场景那一句。这里精确断言两句是紧挨着的：
+	// 动画句后面直接接校验码句，中间没有插入任何场景文字（也没有留下空档）。
+	require.Contains(t, bare, "2D 循环动画。在画面右下角用可见的 SVG text 元素显示本次校验码：")
 
 	// 校验码必须是 8 位十六进制大写（与 manxue-ai 的 token_hex(4).upper() 一致）。
 	nonceMatch := regexp.MustCompile(`校验码：([0-9A-F]{8})。`).FindStringSubmatch(prompt)

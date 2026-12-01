@@ -88,11 +88,13 @@ var modelDegradationRenderScenes = []string{
 	"雨后湿地", "黄昏公路", "湖畔风车", "雪山谷地",
 }
 
-// modelDegradationRenderPromptTemplate 生成题的题面模板（照搬 manxue-ai 的 PROMPT，
-// 仅保留本仓的保护句，见下）。
+// modelDegradationRenderPromptTemplate 生成题的题面模板（在 manxue-ai 的 PROMPT
+// 基础上精简：只留任务、场景与校验码，删掉鹈鹕外观与动画细节的描述）。
 //
 // 与逻辑题不同，这题没有唯一答案，也不再做自动判定：只生成、展示作品，好坏由用户
-// 自己看。因此题目要固定到足以横向比较：同一 prompt 反复提交，源码应当每次不同。
+// 自己看。题面只锁「画什么」和「怎么交付」，不锁「画成什么样」—— 造型与动效交给
+// 模型自己发挥，横评要看的正是各模型在这层自由度上的差异。这也保证同一 prompt
+// 反复提交时源码每次不同。
 //
 // {sceneClause} / {nonce} 是每轮填充的占位符：场景句由用户是否选了场景决定（可为空），
 // 校验码每轮随机，由 buildModelDegradationRenderPrompt 拼装；题库列表展示时用
@@ -104,8 +106,6 @@ var modelDegradationRenderScenes = []string{
 // 所以必须显式要求：本轮直接给出源码，不许建文件、不许调工具、不许只描述计划。
 const modelDegradationRenderPromptTemplate = modelDegradationNoToolsPrefix +
 	"创建一幅独立的 SVG 鹈鹕骑自行车 2D 循环动画。" +
-	"主角是一只可爱的鹈鹕，有橙色大嘴、踩在踏板上的蹼足，以及微微张开保持平衡的翅膀。" +
-	"自行车轮子持续转动，脚与踏板动作协调，动画流畅，背景明亮，配色鲜活。" +
 	"{sceneClause}" +
 	"在画面右下角用可见的 SVG text 元素显示本次校验码：{nonce}。" +
 	"只返回一个完整的 SVG，可使用内联 CSS 或 SMIL 动画；" +
