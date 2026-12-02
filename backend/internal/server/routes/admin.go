@@ -287,6 +287,9 @@ func registerOpsRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		ops.GET("/dashboard/error-trend", h.Admin.Ops.GetDashboardErrorTrend)
 		ops.GET("/dashboard/error-distribution", h.Admin.Ops.GetDashboardErrorDistribution)
 		ops.GET("/dashboard/openai-token-stats", h.Admin.Ops.GetDashboardOpenAITokenStats)
+
+		// 分组维度输出 TPS（平均值 + 最大值），供看板与其它模块复用
+		ops.GET("/groups/output-tps", h.Admin.Ops.GetGroupOutputTPS)
 	}
 }
 
