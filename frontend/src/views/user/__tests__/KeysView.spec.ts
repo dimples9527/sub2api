@@ -11,6 +11,7 @@ const {
   updateKey,
   getPublicSettings,
   getDashboardApiKeysUsage,
+  getDashboardApiKeysOutputTps,
   getAvailableGroups,
   getUserGroupRates,
   showError,
@@ -23,6 +24,7 @@ const {
   updateKey: vi.fn(),
   getPublicSettings: vi.fn(),
   getDashboardApiKeysUsage: vi.fn(),
+  getDashboardApiKeysOutputTps: vi.fn(),
   getAvailableGroups: vi.fn(),
   getUserGroupRates: vi.fn(),
   showError: vi.fn(),
@@ -56,6 +58,9 @@ const messages: Record<string, string> = {
   'keys.status.inactive': 'Inactive',
   'keys.status.quota_exhausted': 'Quota exhausted',
   'keys.usage': 'Usage',
+  'keys.outputTps': 'Last 1h TPS',
+  'keys.outputTpsAvg': 'Avg',
+  'keys.outputTpsMax': 'Max',
 }
 
 vi.mock('@/api', () => ({
@@ -76,6 +81,12 @@ vi.mock('@/api', () => ({
     getAvailable: getAvailableGroups,
     getUserGroupRates,
   },
+}))
+
+// 输出 TPS 走独立模块（不在 @/api 聚合出口里），必须单独 mock，
+// 否则组件会真实发起 HTTP 请求。
+vi.mock('@/api/keysOutputTps', () => ({
+  getDashboardApiKeysOutputTps,
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -287,6 +298,7 @@ describe('user KeysView column settings', () => {
     vi.mocked(keysAPI.create).mockReset()
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
+    getDashboardApiKeysOutputTps.mockReset()
     getAvailableGroups.mockReset()
     getUserGroupRates.mockReset()
     showError.mockReset()
@@ -304,6 +316,7 @@ describe('user KeysView column settings', () => {
     })
     getPublicSettings.mockResolvedValue({})
     getDashboardApiKeysUsage.mockResolvedValue({ stats: {} })
+    getDashboardApiKeysOutputTps.mockResolvedValue({ stats: {} })
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
@@ -355,6 +368,7 @@ describe('user KeysView column settings', () => {
       'group',
       'current_concurrency',
       'usage',
+      'output_tps',
       'expires_at',
       'status',
       'created_at',
@@ -481,6 +495,7 @@ describe('user KeysView column settings', () => {
       'key',
       'current_concurrency',
       'usage',
+      'output_tps',
       'rate_limit',
       'expires_at',
       'status',

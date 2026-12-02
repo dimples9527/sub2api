@@ -259,6 +259,36 @@
             </div>
           </template>
 
+          <!-- 最近 1 小时输出 TPS：平均值为全部有效样本，最大值已由服务端套用样本门槛。
+               两个指标并列，用中性标签做行内锚点，避免只靠冒号区分导致扫读串行；
+               最大值不强调配色——它受单条极值影响，不代表稳定性能。 -->
+          <template #cell-output_tps="{ row }">
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center gap-1.5">
+                <span class="inline-flex w-8 items-center justify-center rounded bg-gray-100 px-1 py-0.5 text-[10px] font-medium leading-none text-gray-600 dark:bg-dark-600 dark:text-gray-300">{{ t('keys.outputTpsAvg') }}</span>
+                <span
+                  v-if="outputTpsLoading && !outputTpsStats[row.id]"
+                  data-test="output-tps-pending"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                />
+                <span v-else class="text-xs font-medium tabular-nums text-gray-900 dark:text-white">
+                  {{ formatTPS(outputTpsStats[row.id]?.avg_tps) }}
+                </span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="inline-flex w-8 items-center justify-center rounded bg-gray-100 px-1 py-0.5 text-[10px] font-medium leading-none text-gray-600 dark:bg-dark-600 dark:text-gray-300">{{ t('keys.outputTpsMax') }}</span>
+                <span
+                  v-if="outputTpsLoading && !outputTpsStats[row.id]"
+                  data-test="output-tps-pending"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                />
+                <span v-else class="text-xs font-medium tabular-nums text-gray-900 dark:text-white">
+                  {{ formatTPS(outputTpsStats[row.id]?.max_tps) }}
+                </span>
+              </div>
+            </div>
+          </template>
+
           <template #cell-rate_limit="{ row }">
             <div v-if="row.rate_limit_5h > 0 || row.rate_limit_1d > 0 || row.rate_limit_7d > 0" class="space-y-1.5 min-w-[140px]">
               <!-- 5h window -->
@@ -651,6 +681,7 @@ import {
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
+import { useApiKeysOutputTps } from '@/composables/useApiKeysOutputTps'
 import { maskApiKey } from '@/utils/maskApiKey'
 import {
   CC_SWITCH_USAGE_SCRIPT,
@@ -668,6 +699,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'group', label: t('keys.group'), sortable: true },
   { key: 'current_concurrency', label: t('keys.currentConcurrency'), sortable: true },
   { key: 'usage', label: t('keys.usage'), sortable: false },
+  { key: 'output_tps', label: t('keys.outputTps'), sortable: false },
   { key: 'rate_limit', label: t('keys.rateLimitColumn'), sortable: false },
   { key: 'expires_at', label: t('keys.expiresAt'), sortable: true },
   { key: 'status', label: t('common.status'), sortable: true },
@@ -778,6 +810,12 @@ const now = ref(new Date())
 let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
 const usageLoading = ref(false)
+const {
+  stats: outputTpsStats,
+  loading: outputTpsLoading,
+  load: loadOutputTps,
+  formatTPS
+} = useApiKeysOutputTps('1h')
 const userGroupRates = ref<Record<number, number>>({})
 
 const pagination = ref({
@@ -940,6 +978,7 @@ const loadApiKeys = async () => {
     usageLoading.value = response.items.length > 0
     if (response.items.length > 0) {
       void loadUsageStats(response.items.map((k) => k.id), signal)
+      void loadOutputTps(response.items.map((k) => k.id), signal)
     }
   } catch (error) {
     if (isAbortError(error)) {
