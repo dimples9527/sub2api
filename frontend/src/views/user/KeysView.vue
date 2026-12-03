@@ -261,34 +261,41 @@
             </div>
           </template>
 
-          <!-- 最近 1 小时输出 TPS：平均值为全部有效样本，最大值已由服务端套用样本门槛。
+          <!-- 最近 1 小时分组 TPS：取该密钥所属分组下所有用户的全部请求，
+               不是本密钥自己的数据（同分组共享上游通道，速度一致）。
+               平均值为全部有效样本，最大值已由服务端套用样本门槛；
                两个指标并列，用中性标签做行内锚点，避免只靠冒号区分导致扫读串行；
                最大值不强调配色——它受单条极值影响，不代表稳定性能。 -->
           <template #cell-output_tps="{ row }">
-            <div class="flex flex-col gap-1">
+            <div
+              v-if="row.group_id != null"
+              class="flex flex-col gap-1"
+              :title="t('keys.outputTpsHint')"
+            >
               <div class="flex items-center gap-1.5">
                 <span class="inline-flex w-8 items-center justify-center rounded bg-gray-100 px-1 py-0.5 text-[10px] font-medium leading-none text-gray-600 dark:bg-dark-600 dark:text-gray-300">{{ t('keys.outputTpsAvg') }}</span>
                 <span
-                  v-if="outputTpsLoading && !outputTpsStats[row.id]"
+                  v-if="outputTpsLoading && !outputTpsStats[String(row.group_id)]"
                   data-test="output-tps-pending"
                   class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
                 />
                 <span v-else class="text-xs font-medium tabular-nums text-gray-900 dark:text-white">
-                  {{ formatTPS(outputTpsStats[row.id]?.avg_tps) }}
+                  {{ formatTPS(outputTpsStats[String(row.group_id)]?.avg_tps) }}
                 </span>
               </div>
               <div class="flex items-center gap-1.5">
                 <span class="inline-flex w-8 items-center justify-center rounded bg-gray-100 px-1 py-0.5 text-[10px] font-medium leading-none text-gray-600 dark:bg-dark-600 dark:text-gray-300">{{ t('keys.outputTpsMax') }}</span>
                 <span
-                  v-if="outputTpsLoading && !outputTpsStats[row.id]"
+                  v-if="outputTpsLoading && !outputTpsStats[String(row.group_id)]"
                   data-test="output-tps-pending"
                   class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
                 />
                 <span v-else class="text-xs font-medium tabular-nums text-gray-900 dark:text-white">
-                  {{ formatTPS(outputTpsStats[row.id]?.max_tps) }}
+                  {{ formatTPS(outputTpsStats[String(row.group_id)]?.max_tps) }}
                 </span>
               </div>
             </div>
+            <span v-else class="text-xs text-gray-400 dark:text-gray-500">—</span>
           </template>
 
           <template #cell-rate_limit="{ row }">
@@ -683,7 +690,7 @@ import {
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
-import { useApiKeysOutputTps } from '@/composables/useApiKeysOutputTps'
+import { useGroupsOutputTps } from '@/composables/useGroupsOutputTps'
 import { maskApiKey } from '@/utils/maskApiKey'
 import {
   CC_SWITCH_USAGE_SCRIPT,
@@ -817,7 +824,7 @@ const {
   loading: outputTpsLoading,
   load: loadOutputTps,
   formatTPS
-} = useApiKeysOutputTps('1h')
+} = useGroupsOutputTps('1h')
 const userGroupRates = ref<Record<number, number>>({})
 
 const pagination = ref({
@@ -981,7 +988,16 @@ const loadApiKeys = async () => {
     usageLoading.value = response.items.length > 0
     if (response.items.length > 0) {
       void loadUsageStats(response.items.map((k) => k.id), signal)
-      void loadOutputTps(response.items.map((k) => k.id), signal)
+      // TPS 按分组取数：同分组的多行共用一份结果，先去重再请求。
+      // 未绑定分组的密钥没有分组指标，不进请求（单元格直接显示占位符）。
+      const groupIds = [
+        ...new Set(
+          response.items
+            .map((k) => k.group_id)
+            .filter((id): id is number => typeof id === 'number' && id > 0)
+        )
+      ]
+      void loadOutputTps(groupIds, signal)
     }
   } catch (error) {
     if (isAbortError(error)) {

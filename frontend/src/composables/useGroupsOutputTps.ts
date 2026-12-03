@@ -1,10 +1,10 @@
 import { ref } from 'vue'
 
 import {
-  getDashboardApiKeysOutputTps,
-  type ApiKeyOutputTPSStats,
-  type ApiKeysOutputTPSTimeRange
-} from '@/api/keysOutputTps'
+  getDashboardGroupsOutputTps,
+  type GroupOutputTPSStats,
+  type GroupsOutputTPSTimeRange
+} from '@/api/groupsOutputTps'
 
 const isAbortError = (error: unknown): boolean =>
   error instanceof DOMException
@@ -12,29 +12,30 @@ const isAbortError = (error: unknown): boolean =>
     : error instanceof Error && error.name === 'AbortError'
 
 /**
- * 密钥列表的「最近窗口输出 TPS」状态。
+ * 密钥列表的「所属分组最近窗口输出 TPS」状态。
  *
- * 独立于列表请求：聚合要扫 usage_logs，可能比列表慢，因此不阻塞表格渲染；
- * 与现有用量统计（today/total 成本）互不影响，任一方失败都不影响另一方。
+ * 按分组而不是按密钥取数：同一分组下所有密钥共享上游通道，分组级指标才能
+ * 反映实际速度。独立于列表请求：聚合要扫 usage_logs，可能比列表慢，
+ * 因此不阻塞表格渲染；与现有用量统计互不影响，任一方失败都不影响另一方。
  */
-export function useApiKeysOutputTps(timeRange: ApiKeysOutputTPSTimeRange = '1h') {
-  const stats = ref<Record<string, ApiKeyOutputTPSStats>>({})
+export function useGroupsOutputTps(timeRange: GroupsOutputTPSTimeRange = '1h') {
+  const stats = ref<Record<string, GroupOutputTPSStats>>({})
   const loading = ref(false)
 
-  const load = async (keyIds: number[], signal?: AbortSignal) => {
-    if (keyIds.length === 0) {
+  const load = async (groupIds: number[], signal?: AbortSignal) => {
+    if (groupIds.length === 0) {
       stats.value = {}
       loading.value = false
       return
     }
     loading.value = true
     try {
-      const response = await getDashboardApiKeysOutputTps(keyIds, timeRange, { signal })
+      const response = await getDashboardGroupsOutputTps(groupIds, timeRange, { signal })
       if (signal?.aborted) return
       stats.value = response.stats
     } catch (error) {
       if (!isAbortError(error)) {
-        console.error('Failed to load API key output TPS:', error)
+        console.error('Failed to load group output TPS:', error)
       }
     } finally {
       if (!signal?.aborted) {

@@ -1,11 +1,15 @@
 package usagestats
 
-// BatchAPIKeyOutputTPS 是单个 API 密钥在统计窗口内的输出 TPS 汇总。
+// BatchGroupOutputTPS 是单个分组在统计窗口内的输出 TPS 汇总。
 //
-// 口径与使用记录页一致：output_tokens * 1000 / duration_ms，
-// 分母为整次请求耗时（含首字等待），不扣减首字延迟。
-type BatchAPIKeyOutputTPS struct {
-	APIKeyID int64 `json:"api_key_id"`
+// 口径与使用记录页一致：output_tokens * 1000 / duration_ms，分母为整次请求耗时
+// （含首字等待），不扣减首字延迟。
+//
+// 统计范围是该分组下所有用户的全部请求。分组是用户共享的资源，同一个分组里
+// 不同密钥打到的是同一批上游通道，单个密钥的 TPS 无法代表分组实际速度，
+// 因此这里不做用户维度过滤。
+type BatchGroupOutputTPS struct {
+	GroupID int64 `json:"group_id"`
 
 	// SampleCount 参与平均值计算的请求数，已按图片、计费模式与请求类型过滤。
 	SampleCount int64 `json:"sample_count"`

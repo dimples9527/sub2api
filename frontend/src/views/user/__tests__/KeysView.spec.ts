@@ -11,7 +11,7 @@ const {
   updateKey,
   getPublicSettings,
   getDashboardApiKeysUsage,
-  getDashboardApiKeysOutputTps,
+  getDashboardGroupsOutputTps,
   getAvailableGroups,
   getUserGroupRates,
   showError,
@@ -24,7 +24,7 @@ const {
   updateKey: vi.fn(),
   getPublicSettings: vi.fn(),
   getDashboardApiKeysUsage: vi.fn(),
-  getDashboardApiKeysOutputTps: vi.fn(),
+  getDashboardGroupsOutputTps: vi.fn(),
   getAvailableGroups: vi.fn(),
   getUserGroupRates: vi.fn(),
   showError: vi.fn(),
@@ -61,6 +61,7 @@ const messages: Record<string, string> = {
   'keys.outputTps': 'Last 1h TPS',
   'keys.outputTpsAvg': 'Avg',
   'keys.outputTpsMax': 'Max',
+  'keys.outputTpsHint': 'Group-wide output speed',
 }
 
 vi.mock('@/api', () => ({
@@ -85,8 +86,8 @@ vi.mock('@/api', () => ({
 
 // 输出 TPS 走独立模块（不在 @/api 聚合出口里），必须单独 mock，
 // 否则组件会真实发起 HTTP 请求。
-vi.mock('@/api/keysOutputTps', () => ({
-  getDashboardApiKeysOutputTps,
+vi.mock('@/api/groupsOutputTps', () => ({
+  getDashboardGroupsOutputTps,
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -298,7 +299,7 @@ describe('user KeysView column settings', () => {
     vi.mocked(keysAPI.create).mockReset()
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
-    getDashboardApiKeysOutputTps.mockReset()
+    getDashboardGroupsOutputTps.mockReset()
     getAvailableGroups.mockReset()
     getUserGroupRates.mockReset()
     showError.mockReset()
@@ -316,7 +317,7 @@ describe('user KeysView column settings', () => {
     })
     getPublicSettings.mockResolvedValue({})
     getDashboardApiKeysUsage.mockResolvedValue({ stats: {} })
-    getDashboardApiKeysOutputTps.mockResolvedValue({ stats: {} })
+    getDashboardGroupsOutputTps.mockResolvedValue({ stats: {} })
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
