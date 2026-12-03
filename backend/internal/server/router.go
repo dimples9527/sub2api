@@ -137,6 +137,8 @@ func registerRoutes(
 	routes.RegisterLLMMonitorRoutes(r, settingService, h.Admin.Group, llmMonitorHistory)
 	routes.RegisterLocalLLMMonitorRoutes(r, settingService, h.Admin.Group, h.Admin.SupplierProviderSync, llmMonitorHistory)
 	r.GET("/api/llm-monitor/groups", h.Admin.Group.GetLLMMonitorGroups)
+	// 分组最近 1 小时输出 TPS：模型监控页（静态板与分组健康页）共用。
+	r.GET("/api/llm-monitor/groups/output-tps", h.Usage.LLMMonitorGroupsOutputTPS)
 
 	handler.RegisterPageRoutes(v1, cfg.Pricing.DataDir, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), settingService)
 }

@@ -97,6 +97,7 @@
             <span class="gh-group-stat"><small>健康成功率</small><strong>{{ formatPercent(item.service_success_rate) }}</strong></span>
             <span class="gh-group-stat gh-group-stat-muted"><small>请求</small><strong>{{ formatCount(item.request_count) }}</strong></span>
             <span class="gh-group-stat gh-group-stat-muted"><small>P95</small><strong>{{ formatLatency(item.p95_latency_ms) }}</strong></span>
+            <span class="gh-group-stat gh-group-stat-muted"><small>TPS 平均 / 最大</small><strong>{{ formatTpsValue(groupTps[item.group_id]?.avg_tps) }} / {{ formatTpsValue(groupTps[item.group_id]?.max_tps) }}</strong></span>
             <span class="gh-group-chevron" :class="{ 'gh-group-chevron-open': expandedGroupId === item.group_id }">⌄</span>
           </button>
 
@@ -110,6 +111,8 @@
               <span>业务限制 {{ formatCount(item.business_limited_count) }}</span>
               <span>平均 {{ formatLatency(item.avg_latency_ms) }}</span>
               <span>首 token P95 {{ formatLatency(item.p95_first_token_ms) }}</span>
+              <span>平均 TPS {{ formatTpsValue(groupTps[item.group_id]?.avg_tps, true) }}</span>
+              <span>最大 TPS {{ formatTpsValue(groupTps[item.group_id]?.max_tps, true) }}</span>
               <span>最近请求 {{ formatDateTime(item.last_request_at) }}</span>
             </div>
             <div class="gh-chart-grid">
@@ -145,6 +148,7 @@ import {
   listLLMMonitorGroupPlatformOverrides,
   type LLMMonitorGroupPlatformOverride,
 } from '@/api/admin/modelMonitor'
+import { getAdminGroupsOutputTps, type GroupOutputTPSStats } from '@/api/groupsOutputTps'
 import type { AdminGroup } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -159,6 +163,8 @@ const selectedGroupId = ref<number | null>(null)
 const groups = ref<AdminGroup[]>([])
 const platformOverrides = ref<LLMMonitorGroupPlatformOverride[]>([])
 const healthItems = ref<ModelMonitorGroupHealthItem[]>([])
+// 分组最近 1 小时 TPS，按 group_id 索引；与时间范围选择器无关（固定 1 小时窗口）。
+const groupTps = ref<Record<number, GroupOutputTPSStats>>({})
 const expandedGroupId = ref<number | null>(null)
 const loading = ref(false)
 const hasLoadedOnce = ref(false)
@@ -269,6 +275,31 @@ const summary = computed(() => {
 const rangeCaption = computed(() => ({ '1h': '最近 1 小时', '24h': '最近 24 小时', '7d': '最近 7 天', '30d': '最近 30 天' })[selectedRange.value])
 const lastUpdatedLabel = computed(() => lastUpdated.value ? `更新于 ${lastUpdated.value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : '等待首次读取')
 
+/**
+ * 读取分组最近 1 小时输出 TPS。
+ *
+ * 固定 1 小时窗口，不跟随页面时间范围选择器：TPS 是「当前快不快」的即时指标，
+ * 拉到 7 天/30 天会被历史样本稀释。接口失败时保持占位符，不影响健康趋势展示。
+ */
+async function loadGroupTps(groupIds: number[]) {
+  const ids = Array.from(new Set(groupIds.filter((id) => id > 0)))
+  if (!ids.length) {
+    groupTps.value = {}
+    return
+  }
+  try {
+    const response = await getAdminGroupsOutputTps(ids, '1h')
+    const next: Record<number, GroupOutputTPSStats> = {}
+    for (const [key, value] of Object.entries(response.stats ?? {})) {
+      const id = Number(key)
+      if (Number.isFinite(id)) next[id] = value
+    }
+    groupTps.value = next
+  } catch (error) {
+    groupTps.value = {}
+  }
+}
+
 async function loadData() {
   loading.value = true
   errorMessage.value = ''
@@ -300,6 +331,9 @@ async function loadData() {
       appStore.showError(extractApiErrorMessage(healthResult.reason, errorMessage.value))
       hasLoadedOnce.value = true
     }
+
+    // TPS 与健康趋势并行读取，失败不影响主数据展示。
+    void loadGroupTps(healthItems.value.map((item) => item.group_id))
 
     if (expandedGroupId.value === null || !healthItems.value.some((item) => item.group_id === expandedGroupId.value)) {
       expandedGroupId.value = healthItems.value[0]?.group_id ?? null
@@ -366,6 +400,13 @@ function formatPercent(value: number) {
 function formatLatency(value: number) {
   if (!value) return '—'
   return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`
+}
+
+// TPS 默认只显示数值（单位写在标签里，避免卡片摘要行过长）；
+// 详情行需要带单位时传 withUnit。
+function formatTpsValue(value: number | undefined | null, withUnit = false) {
+  if (value == null || !Number.isFinite(value) || value <= 0) return '—'
+  return withUnit ? `${value.toFixed(1)} tok/s` : value.toFixed(1)
 }
 
 function formatDateTime(value: string | null) {
@@ -467,7 +508,7 @@ onMounted(loadData)
 .gh-groups-list { display: grid; gap: 10px; }
 .gh-group-card { border-radius: 18px; overflow: hidden; transition: border-color .2s, box-shadow .2s; }
 .gh-group-card-expanded { border-color: color-mix(in srgb, var(--gh-teal) 42%, var(--gh-line)); box-shadow: 0 16px 40px color-mix(in srgb, var(--gh-teal) 9%, transparent); }
-.gh-group-summary { align-items: center; background: transparent; border: 0; color: inherit; cursor: pointer; display: grid; gap: 14px; grid-template-columns: 92px minmax(170px, 1fr) 150px 90px 100px 20px; padding: 16px 18px; text-align: left; width: 100%; }
+.gh-group-summary { align-items: center; background: transparent; border: 0; color: inherit; cursor: pointer; display: grid; gap: 14px; grid-template-columns: 92px minmax(170px, 1fr) 150px 90px 100px 130px 20px; padding: 16px 18px; text-align: left; width: 100%; }
 .gh-group-status { align-items: center; border-radius: 999px; display: inline-flex; font-size: 10px; font-weight: 800; gap: 6px; justify-self: start; padding: 6px 9px; white-space: nowrap; }
 .gh-group-status i { background: currentColor; border-radius: 50%; height: 6px; width: 6px; }
 .gh-status-healthy { background: rgba(20, 184, 166, .12); color: var(--gh-teal); }

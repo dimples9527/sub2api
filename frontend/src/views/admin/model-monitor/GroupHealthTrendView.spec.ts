@@ -1,10 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getHealthMock, getAllGroupsMock, getPlatformOverridesMock, showErrorMock, showSuccessMock, extractErrorMock } = vi.hoisted(() => ({
+const { getHealthMock, getAllGroupsMock, getPlatformOverridesMock, getGroupTpsMock, showErrorMock, showSuccessMock, extractErrorMock } = vi.hoisted(() => ({
   getHealthMock: vi.fn(),
   getAllGroupsMock: vi.fn(),
   getPlatformOverridesMock: vi.fn(),
+  getGroupTpsMock: vi.fn(),
   showErrorMock: vi.fn(),
   showSuccessMock: vi.fn(),
   extractErrorMock: vi.fn((error: unknown, fallback: string) => error instanceof Error ? error.message : fallback),
@@ -21,6 +22,10 @@ vi.mock('@/api/admin/groups', () => ({
 
 vi.mock('@/api/admin/modelMonitor', () => ({
   listLLMMonitorGroupPlatformOverrides: getPlatformOverridesMock,
+}))
+
+vi.mock('@/api/groupsOutputTps', () => ({
+  getAdminGroupsOutputTps: getGroupTpsMock,
 }))
 
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
@@ -94,6 +99,7 @@ describe('GroupHealthTrendView', () => {
     ])
     getPlatformOverridesMock.mockResolvedValue([])
     getHealthMock.mockResolvedValue([healthItem])
+    getGroupTpsMock.mockResolvedValue({ stats: {} })
   })
 
   it('加载并展示汇总指标、分组状态和趋势图', async () => {

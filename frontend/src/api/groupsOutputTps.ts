@@ -50,3 +50,29 @@ export async function getDashboardGroupsOutputTps(
   )
   return data
 }
+
+/**
+ * 管理端批量获取若干分组的输出 TPS（模型监控页面使用）。
+ *
+ * 与用户端接口共用同一套聚合实现，区别只在路由与鉴权分组：
+ * 统计范围同样是分组下所有用户的全部请求。
+ */
+export async function getAdminGroupsOutputTps(
+  groupIds: number[],
+  timeRange: GroupsOutputTPSTimeRange = '1h',
+  options?: {
+    signal?: AbortSignal
+  }
+): Promise<BatchGroupsOutputTPSResponse> {
+  const { data } = await apiClient.post<BatchGroupsOutputTPSResponse>(
+    '/admin/ops/groups/output-tps/batch',
+    {
+      group_ids: groupIds,
+      time_range: timeRange
+    },
+    {
+      signal: options?.signal
+    }
+  )
+  return data
+}

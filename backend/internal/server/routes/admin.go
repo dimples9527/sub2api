@@ -291,6 +291,8 @@ func registerOpsRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 
 		// 分组维度输出 TPS（平均值 + 最大值），供看板与其它模块复用
 		ops.GET("/groups/output-tps", h.Admin.Ops.GetGroupOutputTPS)
+		// 批量版本：模型监控等列表页一次取多个分组，复用用户端同一套聚合实现
+		ops.POST("/groups/output-tps/batch", h.Usage.DashboardGroupsOutputTPS)
 	}
 }
 
