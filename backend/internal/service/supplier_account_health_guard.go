@@ -226,6 +226,19 @@ type SupplierAccountHealthGuardRepository interface {
 	RecordGroupMonitorSnapshots(ctx context.Context, source string) error
 }
 
+// SupplierGroupHealthTimelineRecorder 把「本轮守护结论」定格到分组健康时刻表。
+//
+// 单独成接口而不是并进 SupplierAccountHealthGuardRepository：守护任务对它只做一次可选断言，
+// 测试替身不必为此实现新方法；生产实现由 repository 侧的 supplierAccountHealthGuardRepository 提供。
+type SupplierGroupHealthTimelineRecorder interface {
+	RecordGroupHealthTimeline(ctx context.Context, until time.Time) error
+}
+
+// SupplierGroupHealthTimelineBackfiller 供运维手动回填更长的历史（默认真空期只自动补 7 天）。
+type SupplierGroupHealthTimelineBackfiller interface {
+	BackfillGroupHealthTimeline(ctx context.Context, since time.Time) (int64, error)
+}
+
 type supplierAccountHealthGuardAccountStore interface {
 	UpdateExtra(ctx context.Context, id int64, updates map[string]any) error
 	SetSchedulable(ctx context.Context, id int64, schedulable bool) error
@@ -391,6 +404,21 @@ func (s *SupplierAccountHealthGuardService) Run(ctx context.Context, config Supp
 	// 此刻采到的就是「现在真正在调度的账号」，顺序反了会记到换人之前的那条。
 	if err := s.repository.RecordGroupMonitorSnapshots(ctx, SupplierGroupMonitorSnapshotSourceHealthGuard); err != nil {
 		result.SnapshotErrorMessage = fmt.Sprintf("记录分组监控快照失败: %v", err)
+	}
+	// 再把本轮的结论定格到「分组健康时刻表」：这张表是本地分组监控趋势的唯一数据源，
+	// 写入时固定分组、账号名、状态与 5 分钟桶，之后换号或调整分组都不会改写历史。
+	// 用可选接口断言而不是写进 Repository 接口，是为了不让既有测试替身为此全部改实现。
+	// 截止时间必须取「现在」而不是本轮的开始时刻：本轮各账号的 checked_at 都晚于 run 的 now，
+	// 用 now 当上界会把刚写入的这一批全部漏掉。
+	if recorder, ok := s.repository.(SupplierGroupHealthTimelineRecorder); ok {
+		if err := recorder.RecordGroupHealthTimeline(ctx, time.Now().UTC()); err != nil {
+			timelineError := fmt.Sprintf("记录分组健康时刻表失败: %v", err)
+			if result.SnapshotErrorMessage == "" {
+				result.SnapshotErrorMessage = timelineError
+			} else {
+				result.SnapshotErrorMessage += "；" + timelineError
+			}
+		}
 	}
 	return result, nil
 }

@@ -82,7 +82,8 @@ func TestLocalLLMMonitorStatusMergesActiveLocalGroupsAndHidesSources(t *testing.
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Len(t, healthTrendParams, 1)
-	require.True(t, healthTrendParams[0].PreferRawMonitorTimeline)
+	// 本地分组可用率只统计账号健康守护，不再并入供应商监控采样（详见 llm_monitor_local.go 注释）。
+	require.False(t, healthTrendParams[0].PreferRawMonitorTimeline)
 	var payload struct {
 		Groups []map[string]any `json:"groups"`
 	}

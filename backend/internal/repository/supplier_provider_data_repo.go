@@ -766,17 +766,16 @@ WHERE `+where+fmt.Sprintf(" GROUP BY g.id, p.name, lg.id, group_platform_overrid
 }
 
 func (r *supplierProviderDataRepository) ListGroupHealthTrends(ctx context.Context, params service.SupplierProviderGroupHealthTrendParams) ([]service.SupplierProviderGroupHealthTrend, error) {
-	return r.listHealthTrends(ctx, params, false)
+	return r.listHealthTrends(ctx, params)
 }
 
 func (r *supplierProviderDataRepository) ListLocalGroupHealthTrends(ctx context.Context, params service.SupplierProviderGroupHealthTrendParams) ([]service.SupplierProviderGroupHealthTrend, error) {
-	trends, err := r.listHealthTrends(ctx, params, true)
+	// 历史口径已定死：直接读「分组健康时刻表」里写入当时定格的结论，不再按当前调度状态
+	// 或当前分组关系回算（详见 255 迁移与 supplier_group_health_timeline_repo.go）。
+	trends, err := ListLocalGroupHealthTimelineTrends(ctx, r.db, params)
 	if err != nil {
 		return nil, err
 	}
-	// 采样已在 SQL 里按「当前开启调度的账号」过滤（见 listHealthTrends），可用率与趋势柱只统计在接客的账号，
-	// 历史桶因此也随当前调度状态变化，不再保留「当时是谁在跑」。
-	// 这里再把「最新一刻」对齐到快照表里那条仍然开启调度的最新记录，保证状态灯与趋势同源、不会停在旧绿灯上。
 	snapshots, err := listLatestGroupMonitorSnapshots(ctx, r.db, params.GroupIDs)
 	if err != nil {
 		return nil, err
@@ -784,7 +783,7 @@ func (r *supplierProviderDataRepository) ListLocalGroupHealthTrends(ctx context.
 	return service.ApplyLatestGroupMonitorSnapshots(trends, snapshots), nil
 }
 
-func (r *supplierProviderDataRepository) listHealthTrends(ctx context.Context, params service.SupplierProviderGroupHealthTrendParams, byLocalGroup bool) ([]service.SupplierProviderGroupHealthTrend, error) {
+func (r *supplierProviderDataRepository) listHealthTrends(ctx context.Context, params service.SupplierProviderGroupHealthTrendParams) ([]service.SupplierProviderGroupHealthTrend, error) {
 	if params.Period <= 0 {
 		params.Period = 90 * time.Minute
 	}
@@ -811,206 +810,6 @@ func (r *supplierProviderDataRepository) listHealthTrends(ctx context.Context, p
 	}
 	if len(groupIDs) == 0 {
 		return []service.SupplierProviderGroupHealthTrend{}, nil
-	}
-
-	if byLocalGroup {
-		args := []any{
-			service.SupplierAutomationTaskAccountHealthGuard,
-			service.SupplierAutomationTaskMonitorSync,
-			params.Now,
-			pq.Array(groupIDs),
-		}
-		healthGuardWhereSQL := `
-WHERE run.task_code = $1
-  AND run.finished_at IS NOT NULL
-  AND run.finished_at <= $3
-  AND account_group.group_id IS NOT NULL
-  AND account_group.group_id = ANY($4)
-`
-		latestMonitorRunWhereSQL := `
-WHERE run.task_code = $2
-  AND run.finished_at IS NOT NULL
-  AND run.finished_at <= $3
-  AND run.status IN ('success', 'partial')
-  AND jsonb_array_length(
-    CASE
-      WHEN jsonb_typeof(run.result_detail->'supplier_monitor'->'items') = 'array'
-      THEN run.result_detail->'supplier_monitor'->'items'
-      ELSE '[]'::jsonb
-    END
-  ) > 0
-`
-		monitorWhereSQL := `
-WHERE COALESCE(NULLIF(item->>'checked_at', '')::timestamptz, run.finished_at) <= $3
-  AND account_group.group_id IS NOT NULL
-  AND account_group.group_id = ANY($4)
-`
-		structuredMonitorWhereSQL := `
-WHERE sample.checked_at <= $3
-  AND account_group.group_id IS NOT NULL
-  AND account_group.group_id = ANY($4)
-`
-		if !params.AllHistory {
-			args = []any{
-				service.SupplierAutomationTaskAccountHealthGuard,
-				service.SupplierAutomationTaskMonitorSync,
-				params.Now.Add(-params.Period),
-				params.Now,
-				pq.Array(groupIDs),
-			}
-			healthGuardWhereSQL = `
-WHERE run.task_code = $1
-  AND run.finished_at IS NOT NULL
-  AND run.finished_at >= $3
-  AND run.finished_at <= $4
-  AND account_group.group_id IS NOT NULL
-  AND account_group.group_id = ANY($5)
-`
-			latestMonitorRunWhereSQL = `
-WHERE run.task_code = $2
-  AND run.finished_at IS NOT NULL
-  AND run.finished_at <= $4
-  AND run.status IN ('success', 'partial')
-  AND jsonb_array_length(
-    CASE
-      WHEN jsonb_typeof(run.result_detail->'supplier_monitor'->'items') = 'array'
-      THEN run.result_detail->'supplier_monitor'->'items'
-      ELSE '[]'::jsonb
-    END
-  ) > 0
-`
-			monitorWhereSQL = `
-WHERE COALESCE(NULLIF(item->>'checked_at', '')::timestamptz, run.finished_at) <= $4
-  AND account_group.group_id IS NOT NULL
-  AND account_group.group_id = ANY($5)
-`
-			structuredMonitorWhereSQL = `
-WHERE sample.checked_at >= $3
-  AND sample.checked_at <= $4
-  AND account_group.group_id IS NOT NULL
-  AND account_group.group_id = ANY($5)
-`
-		}
-		// 只统计「当前开启调度」的账号：本地模型监控页的可用率与趋势柱必须和状态灯同源，
-		// 反映真正在接客的那条账号。否则组里已经失败、已经被关掉调度的历史账号会一直参与平均，
-		// 把可用率长期压在很低的位置，与「状态灯是绿的」自相矛盾。
-		// 过滤条件与分组监控快照读侧保持一致：未删除 + active + schedulable。
-		args = append(args, service.StatusActive)
-		schedulableAccountJoinSQL := fmt.Sprintf(`
-JOIN accounts schedulable_account
-  ON schedulable_account.id = trend_samples.account_id
- AND schedulable_account.deleted_at IS NULL
- AND schedulable_account.status = $%d
- AND COALESCE(schedulable_account.schedulable, FALSE) = TRUE`, len(args))
-		query := fmt.Sprintf(`
-WITH latest_monitor_run AS (
-  SELECT run.result_detail, run.finished_at
-  FROM supplier_automation_runs run
-  %s
-  ORDER BY run.finished_at DESC
-  LIMIT 1
-), trend_samples AS (
-  SELECT account_group.group_id AS group_id,
-         NULLIF(item->>'local_account_id', '')::bigint AS account_id,
-         COALESCE(item->>'status', '') AS status,
-         COALESCE((NULLIF(item->>'latency_ms', ''))::bigint, 0) AS latency_ms,
-         run.finished_at,
-         'supplier_account_health_guard' AS source
-  FROM supplier_automation_runs run
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE
-      WHEN jsonb_typeof(run.result_detail->'account_health_guard'->'items') = 'array'
-      THEN run.result_detail->'account_health_guard'->'items'
-      ELSE '[]'::jsonb
-    END
-  ) AS item
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE
-      WHEN jsonb_typeof(item->'sources') = 'array'
-      THEN item->'sources'
-      ELSE '[]'::jsonb
-    END
-  ) AS source
-  JOIN supplier_provider_accounts account
-    ON account.id = (source->>'supplier_provider_account_id')::bigint
-   AND account.active = TRUE
-  JOIN account_groups account_group
-    ON account_group.account_id = NULLIF(item->>'local_account_id', '')::bigint
-  %s
-
-  UNION ALL
-
-  SELECT account_group.group_id AS group_id,
-         NULLIF(item->>'local_account_id', '')::bigint AS account_id,
-         COALESCE(item->>'status', '') AS status,
-         COALESCE((NULLIF(item->>'latency_ms', ''))::bigint, 0) AS latency_ms,
-         COALESCE(NULLIF(item->>'checked_at', '')::timestamptz, run.finished_at) AS finished_at,
-         'supplier_monitor' AS source
-  FROM latest_monitor_run run
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE
-      WHEN jsonb_typeof(run.result_detail->'supplier_monitor'->'items') = 'array'
-      THEN run.result_detail->'supplier_monitor'->'items'
-      ELSE '[]'::jsonb
-    END
-  ) AS item
-  JOIN account_groups account_group
-    ON account_group.account_id = NULLIF(item->>'local_account_id', '')::bigint
-  %s
-
-  UNION ALL
-
-  SELECT account_group.group_id AS group_id,
-         binding.local_account_id AS account_id,
-         COALESCE(sample.status, '') AS status,
-         COALESCE(sample.latency_ms, 0) AS latency_ms,
-         sample.checked_at AS finished_at,
-         'supplier_monitor' AS source
-  FROM supplier_provider_monitor_samples sample
-  JOIN supplier_provider_monitor_targets target
-    ON target.id = sample.monitor_target_id
-   AND target.active = TRUE
-  JOIN supplier_provider_monitor_bindings binding
-    ON binding.provider_id = target.provider_id
-   AND binding.monitor_target_id = target.id
-   AND binding.match_status = 'active'
-  JOIN accounts local_account
-    ON local_account.id = binding.local_account_id
-   AND local_account.deleted_at IS NULL
-  JOIN account_groups account_group
-    ON account_group.account_id = binding.local_account_id
-  %s
-)
-SELECT trend_samples.group_id, trend_samples.account_id, trend_samples.status,
-       trend_samples.latency_ms, trend_samples.finished_at, trend_samples.source
-FROM trend_samples
-%s`, latestMonitorRunWhereSQL, healthGuardWhereSQL, monitorWhereSQL, structuredMonitorWhereSQL, schedulableAccountJoinSQL)
-		rows, err := r.db.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, fmt.Errorf("query supplier provider group health trends: %w", err)
-		}
-		defer rows.Close()
-
-		samples := make([]service.SupplierProviderGroupHealthSample, 0)
-		for rows.Next() {
-			var sample service.SupplierProviderGroupHealthSample
-			if err := rows.Scan(&sample.GroupID, &sample.AccountID, &sample.Status, &sample.Latency, &sample.FinishedAt, &sample.Source); err != nil {
-				return nil, fmt.Errorf("scan supplier provider group health trend: %w", err)
-			}
-			samples = append(samples, sample)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("iterate supplier provider group health trends: %w", err)
-		}
-
-		trendIndex := service.BuildSupplierProviderGroupHealthTrends(samples, params)
-		trends := make([]service.SupplierProviderGroupHealthTrend, 0, len(trendIndex))
-		for _, groupID := range groupIDs {
-			if trend, ok := trendIndex[groupID]; ok {
-				trends = append(trends, trend)
-			}
-		}
-		return trends, nil
 	}
 
 	groupColumn := "g.id"

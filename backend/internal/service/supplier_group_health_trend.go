@@ -89,6 +89,11 @@ func BuildSupplierProviderGroupHealthTrends(samples []SupplierProviderGroupHealt
 	if !params.PreferRawMonitorTimeline {
 		return trends
 	}
+	// ⚠️ 以下「监控采样优先」的分钟级时间线目前没有生产调用方（本地分组监控页已改为只统计
+	// 健康守护，见 routes/llm_monitor_local.go）。启用前必须注意两点：
+	// 1) 这里的样本池只收健康守护的 healthy/slow，守护失败被丢掉，而监控采样全量进入，
+	//    结果是「红点只可能来自上游监控采样」，曾被误读为本地账号故障；
+	// 2) 健康守护约 4~5 分钟一次、监控采样 2 分钟一次，两者错峰会让 100%/0% 交替出现。
 	monitorGroups := make(map[int64]struct{}, len(monitorSamples))
 	for _, sample := range monitorSamples {
 		monitorGroups[sample.GroupID] = struct{}{}
@@ -317,7 +322,7 @@ func buildSupplierProviderGroupHealthTrendPoint(timeValue time.Time, samples []S
 			latencyCount++
 		}
 	}
-	availability := float64(availableCount) * 100 / float64(len(samples))
+	availability := SupplierProviderGroupHealthTrendAvailability(availableCount, len(samples))
 	latency := int64(0)
 	if latencyCount > 0 {
 		latency = latencyTotal / int64(latencyCount)
@@ -340,4 +345,20 @@ func supplierProviderGroupHealthTrendTone(availability float64) string {
 	default:
 		return supplierProviderGroupHealthTrendToneYellow
 	}
+}
+
+// SupplierProviderGroupHealthTrendAvailability 把「可用样本数 / 样本总数」换算成百分比。
+//
+// 导出是给「分组健康时刻表」的读取侧复用：那张表按桶聚合出的可用率必须与本文件
+// 现算路径的口径完全一致，否则同一分组在两条读路径下会给出不同的数字。
+func SupplierProviderGroupHealthTrendAvailability(available, total int) float64 {
+	if total <= 0 {
+		return 0
+	}
+	return float64(available) * 100 / float64(total)
+}
+
+// SupplierProviderGroupHealthTrendTone 是桶灯色口径的导出版本，理由同上。
+func SupplierProviderGroupHealthTrendTone(availability float64) string {
+	return supplierProviderGroupHealthTrendTone(availability)
 }

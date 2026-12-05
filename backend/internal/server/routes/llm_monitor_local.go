@@ -76,13 +76,18 @@ func RegisterLocalLLMMonitorRoutes(
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load local group mappings"})
 			return
 		}
+		// 本地分组监控的可用率只认「账号健康守护」，不并入供应商监控采样：
+		// 监控采样是上游监控项（primary_model 由上游接口同步而来）的探测结果，与本地账号
+		// 能否接客不是同一件事；一旦上游监控项本身长期报错，它会把分组可用率整体压红。
+		// 关闭 PreferRawMonitorTimeline 后走「按时间桶聚合健康守护样本」的路径：
+		// 每个桶内每个可调度账号取最新一条守护结论，healthy/slow 记可用，failed/unavailable 记不可用。
+		// 需要看上游监控项自身状态时，请到供应商监控绑定页查看，不在这里混合展示。
 		healthTrends, err := dataProvider.ListLocalGroupHealthTrends(ctx, service.SupplierProviderGroupHealthTrendParams{
-			GroupIDs:                 localGroupIDs,
-			Period:                   period.Duration,
-			BucketCount:              period.BucketCount,
-			Now:                      time.Now().UTC(),
-			AllHistory:               period.AllHistory,
-			PreferRawMonitorTimeline: true,
+			GroupIDs:    localGroupIDs,
+			Period:      period.Duration,
+			BucketCount: period.BucketCount,
+			Now:         time.Now().UTC(),
+			AllHistory:  period.AllHistory,
 		})
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load local health trends"})
