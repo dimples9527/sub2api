@@ -2,18 +2,19 @@
   <div
     :class="[
       'group relative flex flex-col overflow-hidden rounded-[20px]',
-      'bg-[#141b2d] ring-1 ring-white/10 dark:bg-[#1b2540] dark:ring-white/10',
-      'shadow-[0_2px_4px_rgba(8,12,28,0.18),0_26px_50px_-24px_rgba(8,12,28,0.55)]',
+      'bg-gradient-to-br from-[#241c33] via-[#1c1629] to-[#191426] ring-1 ring-white/10',
+      'dark:from-[#272039] dark:via-[#1f1830] dark:to-[#1b1528] dark:ring-white/10',
+      'shadow-[0_2px_6px_rgba(24,16,38,0.22),0_30px_60px_-28px_rgba(24,16,38,0.68)]',
       'transition-[transform,box-shadow] duration-300 ease-out',
       'hover:-translate-y-1 hover:ring-white/20',
-      'hover:shadow-[0_4px_10px_rgba(8,12,28,0.22),0_36px_70px_-26px_rgba(8,12,28,0.6)]',
+      'hover:shadow-[0_4px_12px_rgba(24,16,38,0.28),0_40px_80px_-30px_rgba(24,16,38,0.72)]',
       'motion-reduce:transition-none motion-reduce:hover:translate-y-0',
     ]"
   >
-    <!-- 顶部香槟金细线 -->
+    <!-- 顶部暮紫→暖杏细线 -->
     <div
-      class="absolute inset-x-0 top-0 h-[2px] opacity-80 transition-opacity duration-300 group-hover:opacity-100 motion-reduce:transition-none"
-      :style="{ backgroundImage: `linear-gradient(90deg, transparent 0%, ${palette.line} 50%, transparent 100%)` }"
+      class="absolute inset-x-0 top-0 h-[2px] opacity-90 transition-opacity duration-300 group-hover:opacity-100 motion-reduce:transition-none"
+      :style="{ backgroundImage: palette.hairline }"
       aria-hidden="true"
     />
 
@@ -23,32 +24,32 @@
         <div class="min-w-0 flex-1">
           <h3
             :title="plan.name"
-            class="h-12 min-w-0 break-words [overflow-wrap:anywhere] text-base font-bold leading-6 tracking-tight text-[#f2f4f8] line-clamp-2"
+            class="h-12 min-w-0 break-words [overflow-wrap:anywhere] text-base font-bold leading-6 tracking-tight text-[#f6f2fa] line-clamp-2"
           >
             {{ plan.name }}
           </h3>
-          <p v-if="plan.description" class="mt-1 text-xs leading-relaxed text-[#9aa6bb] line-clamp-2">
+          <p v-if="plan.description" class="mt-1 text-xs leading-relaxed text-[#a298b6] line-clamp-2">
             {{ plan.description }}
           </p>
         </div>
         <div class="shrink-0 text-right">
           <div class="flex items-start justify-end gap-0.5">
-            <span class="mt-[7px] text-[11px] font-medium text-[#8896ad]">{{ planCurrencySymbol }}</span>
-            <span class="text-[30px] font-semibold leading-none tracking-tight tabular-nums text-[#f2f4f8]">{{ plan.price }}</span>
-            <span v-if="plan.currency" class="mt-[7px] text-[10px] font-medium uppercase tracking-wide text-[#8896ad]">{{ plan.currency }}</span>
+            <span class="mt-[7px] text-[11px] font-semibold text-[#a298b6]">{{ planCurrencySymbol }}</span>
+            <span class="text-[31px] font-bold leading-none tracking-tight tabular-nums text-[#fbf8fe]">{{ plan.price }}</span>
+            <span v-if="plan.currency" class="mt-[7px] text-[10px] font-semibold uppercase tracking-wide text-[#a298b6]">{{ plan.currency }}</span>
           </div>
           <div class="mt-2 flex items-center justify-end gap-1.5">
-            <span class="inline-flex shrink-0 items-center rounded-full bg-white/[0.07] px-2 py-[3px] text-[11px] font-medium text-[#d9b382]">
+            <span class="inline-flex shrink-0 items-center rounded-full bg-[#b9a7f2]/15 px-2 py-[3px] text-[11px] font-semibold text-[#cbbdf6]">
               {{ pLabel }}
             </span>
-            <span class="text-[11px] font-medium text-[#8896ad]">/ {{ validitySuffix }}</span>
+            <span class="text-[11px] text-[#a298b6]">/ {{ validitySuffix }}</span>
           </div>
-          <div v-if="perDayPrice" class="mt-1 text-xs text-[#8896ad] tabular-nums">
+          <div v-if="perDayPrice" class="mt-1 text-[11px] text-[#8d829f] tabular-nums">
             ≈ {{ perDayPrice }}{{ t('payment.planCard.perDaySuffix') }}
           </div>
           <div v-if="plan.original_price" class="mt-1.5 flex items-center justify-end gap-1.5">
-            <span class="text-[11px] text-[#8896ad] line-through tabular-nums">{{ planCurrencySymbol }}{{ plan.original_price }}<template v-if="plan.currency"> {{ plan.currency }}</template></span>
-            <span v-if="discountText" class="rounded-md bg-[#e7cf9f] px-1.5 py-[2px] text-[10px] font-semibold tabular-nums text-[#221a10]">{{ discountText }}</span>
+            <span class="text-[11px] text-[#8d829f] line-through tabular-nums">{{ planCurrencySymbol }}{{ plan.original_price }}<template v-if="plan.currency"> {{ plan.currency }}</template></span>
+            <span v-if="discountText" class="rounded-md bg-gradient-to-br from-[#ffc79a] to-[#ff9d63] px-1.5 py-[2px] text-[10px] font-extrabold tabular-nums text-[#2b1404]">{{ discountText }}</span>
           </div>
         </div>
       </div>
@@ -59,23 +60,23 @@
         class="mb-4 divide-y divide-white/[0.08] border-y border-white/[0.08]"
       >
         <div v-for="row in metaRows" :key="row.label" class="flex items-center justify-between gap-3 py-2.5">
-          <dt class="shrink-0 text-[13px] text-[#9aa6bb]">{{ row.label }}</dt>
+          <dt class="shrink-0 text-[13px] text-[#a298b6]">{{ row.label }}</dt>
           <dd
             :class="[
               'text-right text-[13px] font-semibold tabular-nums',
-              row.tone === 'peak' ? 'text-[#e0b878]' : 'text-[#eef2f6]',
+              row.tone === 'peak' ? 'text-[#e9c7a5]' : 'text-[#eee9f6]',
             ]"
           >
             {{ row.value }}
           </dd>
         </div>
         <div v-if="modelScopeLabels.length > 0" class="flex items-center justify-between gap-3 py-2">
-          <dt class="shrink-0 text-[13px] text-[#9aa6bb]">{{ t('payment.planCard.models') }}</dt>
+          <dt class="shrink-0 text-[13px] text-[#a298b6]">{{ t('payment.planCard.models') }}</dt>
           <dd class="flex flex-wrap justify-end gap-1">
             <span
               v-for="scope in modelScopeLabels"
               :key="scope"
-              class="rounded-md bg-white/[0.07] px-1.5 py-[2px] text-[11px] font-medium text-[#d9b382]"
+              class="rounded-md bg-[#b9a7f2]/15 px-1.5 py-[2px] text-[11px] font-semibold text-[#cbbdf6]"
             >
               {{ scope }}
             </span>
@@ -87,14 +88,14 @@
       <div v-if="plan.features.length > 0" class="mb-5 space-y-2">
         <div v-for="feature in plan.features" :key="feature" class="flex items-start gap-2">
           <span
-            class="mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-            :style="{ backgroundColor: `color-mix(in srgb, ${palette.line} 20%, transparent)` }"
+            class="mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px]"
+            :style="{ backgroundColor: `color-mix(in srgb, ${palette.accent} 16%, transparent)` }"
           >
-            <svg class="h-2.5 w-2.5" :style="{ color: palette.line }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+            <svg class="h-2.5 w-2.5" :style="{ color: palette.accent }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
             </svg>
           </span>
-          <span class="text-xs leading-5 text-[#c2cad3]">{{ feature }}</span>
+          <span class="text-xs leading-5 text-[#c6bdd6]">{{ feature }}</span>
         </div>
       </div>
 
@@ -103,7 +104,7 @@
       <!-- Subscribe Button -->
       <button
         type="button"
-        class="relative w-full overflow-hidden rounded-xl px-4 py-3 text-sm font-semibold text-[#221a10] transition-[filter,transform] duration-200 hover:brightness-[1.05] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e9d3a6]/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141b2d] motion-reduce:transition-none motion-reduce:active:scale-100"
+        class="relative w-full overflow-hidden rounded-[13px] px-4 py-3 text-sm font-bold tracking-wide text-[#2b1404] transition-[filter,transform] duration-200 hover:brightness-[1.04] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffc79a]/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#1c1629] motion-reduce:transition-none motion-reduce:active:scale-100"
         :style="buttonStyle"
         @click="emit('select', plan)"
       >
@@ -138,11 +139,14 @@ const isRenewal = computed(() =>
   props.activeSubscriptions?.some(s => s.group_id === props.plan.group_id && s.status === 'active') ?? false
 )
 
-/** 卡片配色：午夜蓝卡面 + 香槟金细线 + 香槟金按钮。换配色只改这三个值。 */
+/** 卡片配色：暮紫卡面 + 暖杏 CTA（Dusk Plum × Apricot）。换配色只改这几个值。 */
 const palette = {
-  ctaFrom: '#e9d3a6',
-  ctaTo: '#c9a86a',
-  line: '#d9b382',
+  ctaFrom: '#ffc79a',
+  ctaTo: '#f2824f',
+  /** 暖杏强调色：勾选图标、折扣角标底色 mix 源 */
+  accent: '#ffb27a',
+  /** 顶部细线：暮紫→暖杏双段渐变 */
+  hairline: 'linear-gradient(90deg, transparent 0%, #b9a7f2 30%, #ffb27a 72%, transparent 100%)',
 }
 
 const pLabel = computed(() => platformLabel(platform.value))

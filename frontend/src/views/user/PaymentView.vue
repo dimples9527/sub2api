@@ -1,8 +1,10 @@
 <template>
   <AppLayout>
+    <!-- 暖纸底色只铺支付页内容区（负 margin 抵掉 main 的内边距），不动全局主题 -->
+    <div class="-m-4 min-h-[calc(100vh-4rem)] bg-[#f2efec] p-4 dark:bg-[#1e1829] md:-m-6 md:p-6 lg:-m-8 lg:p-8">
     <div :class="showTwoColumns ? 'mx-auto w-full space-y-6' : 'mx-auto max-w-4xl space-y-6'">
       <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
+        <div class="h-8 w-8 animate-spin rounded-full border-4 border-[#8b6fe0] border-t-transparent"></div>
       </div>
       <template v-else>
         <!-- Payment in progress (shared by recharge and subscription) -->
@@ -35,7 +37,7 @@
           <!-- 充值栏 -->
           <section v-if="showRechargePanel" class="min-w-0 space-y-6">
             <!-- Recharge Account Card -->
-            <div :class="['card p-5', goldHairlineClass]">
+            <div :class="['card p-5', paperCardClass, accentHairlineClass]">
               <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
               <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
               <p class="mt-0.5 text-sm font-medium text-green-600 dark:text-green-400">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</p>
@@ -58,7 +60,7 @@
                 </li>
               </ul>
             </div>
-            <div :class="['card p-6', goldHairlineClass]">
+            <div :class="['card p-6', paperCardClass, accentHairlineClass]">
               <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
               <div
                 v-if="renderedBonusNotice"
@@ -78,14 +80,14 @@
               />
               <p v-if="amountError" class="mt-2 text-xs text-amber-600 dark:text-amber-300">{{ amountError }}</p>
             </div>
-            <div v-if="enabledMethods.length >= 1" :class="['card p-6', goldHairlineClass]">
+            <div v-if="enabledMethods.length >= 1" :class="['card p-6', paperCardClass, accentHairlineClass]">
               <PaymentMethodSelector
                 :methods="methodOptions"
                 :selected="selectedMethod"
                 @select="selectedMethod = $event"
               />
             </div>
-            <div v-if="validAmount > 0" :class="['card p-6', goldHairlineClass]">
+            <div v-if="validAmount > 0" :class="['card p-6', paperCardClass, accentHairlineClass]">
               <div class="space-y-2 text-sm">
                 <div class="flex justify-between">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
@@ -93,7 +95,7 @@
                 </div>
                 <div v-if="discountAmount > 0" class="flex justify-between" data-testid="recharge-discount-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                  <span class="font-medium text-[#8a6a2f] dark:text-[#e0c58e]">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
+                  <span class="font-medium text-[#c96a2c] dark:text-[#f0b083]">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
                 </div>
                 <div v-if="feeRate > 0" class="flex justify-between">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
@@ -101,11 +103,11 @@
                 </div>
                 <div v-if="showActualPay" class="flex justify-between border-t border-gray-200 pt-2 dark:border-dark-600">
                   <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
-                  <span class="text-lg font-bold text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
+                  <span class="text-lg font-bold text-[#2f2638] dark:text-[#f6f2fa]">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
                 </div>
                 <div v-if="showBonusRow" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showActualPay }" data-testid="recharge-bonus-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                  <span class="font-medium text-[#8a6a2f] dark:text-[#e0c58e]">+${{ bonusQuote.bonus.toFixed(2) }}</span>
+                  <span class="font-medium text-[#c96a2c] dark:text-[#f0b083]">+${{ bonusQuote.bonus.toFixed(2) }}</span>
                 </div>
                 <div v-if="showCreditedBalance" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showActualPay && !showBonusRow }" data-testid="recharge-credited-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
@@ -129,7 +131,7 @@
           <section v-if="showSubscriptionPanel" class="min-w-0 space-y-6">
             <!-- Subscription confirm (inline, replaces plan list) -->
             <template v-if="selectedPlan">
-              <div class="card p-5">
+              <div :class="['card p-5', paperCardClass]">
                 <!-- Header: platform badge + plan name -->
                 <div class="mb-3 flex flex-wrap items-center gap-2">
                   <span :class="['rounded-md border px-2 py-0.5 text-xs font-medium', planBadgeClass]">
@@ -181,14 +183,14 @@
                   </div>
                 </div>
               </div>
-              <div v-if="enabledMethods.length >= 1" class="card p-6">
+              <div v-if="enabledMethods.length >= 1" :class="['card p-6', paperCardClass]">
                 <PaymentMethodSelector
                   :methods="subMethodOptions"
                   :selected="selectedMethod"
                   @select="selectedMethod = $event"
                 />
               </div>
-              <div v-if="feeRate > 0 && selectedPlan.price > 0" class="card p-6">
+              <div v-if="feeRate > 0 && selectedPlan.price > 0" :class="['card p-6', paperCardClass]">
                 <div class="space-y-2 text-sm">
                   <div class="flex justify-between">
                     <span class="text-gray-500 dark:text-gray-400">{{ t('payment.amountLabel') }}</span>
@@ -200,7 +202,7 @@
                   </div>
                   <div class="flex justify-between border-t border-gray-200 pt-2 dark:border-dark-600">
                     <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
-                    <span class="text-lg font-bold text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
+                    <span class="text-lg font-bold text-[#2f2638] dark:text-[#f6f2fa]">{{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
                   </div>
                 </div>
               </div>
@@ -259,6 +261,7 @@
           </div>
         </div>
       </template>
+    </div>
     </div>
     <!-- Renewal Plan Selection Modal -->
     <Teleport to="body">
@@ -653,8 +656,11 @@ function formatHolidayPromoBonus(rate: number): string {
   return String(Math.round(rate * 10000) / 100)
 }
 
-// 左栏卡片顶部加一条香槟金细线，与右侧订阅卡的顶部高光呼应；两栏共用一套装饰语言。
-const goldHairlineClass = 'relative before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-[#d9b382] before:to-transparent'
+// 左栏卡片顶部暮紫→暖杏细线，与右侧订阅卡的顶部高光呼应；两栏共用一套装饰语言。
+const accentHairlineClass = 'relative before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-[linear-gradient(90deg,transparent_0%,#b9a7f2_28%,#ffb27a_72%,transparent_100%)]'
+
+// 左栏卡片暖白纸感（暮紫 × 暖杏配色）：utilities 层覆盖 .card 的 bg-white / 边框色
+const paperCardClass = 'bg-[#fdfbf9] border-[#5e4a6e]/10 dark:bg-[#2a2237] dark:border-white/[0.08]'
 
 // Adaptive grid: 双栏时右栏宽度随页面铺满，套餐按实际列宽自适应（每卡至少 260px）；
 // 单栏时按数量铺 2/3 列。
@@ -849,7 +855,8 @@ watch(() => [payBaseAmount.value, selectedMethod.value] as const, ([amt, method]
   if (available) selectedMethod.value = available
 })
 
-// Payment button class: follows selected payment method color
+// 支付按钮跟随所选渠道的品牌色（支付宝蓝 / 微信绿 / Stripe 紫 / Airwallex 黑），
+// 让用户在点下前就能确认走的是哪条通道；无渠道时退回主色。
 const paymentButtonClass = computed(() => {
   const m = selectedMethod.value
   if (!m) return 'btn-primary'
