@@ -360,17 +360,33 @@ describe('PaymentView help text', () => {
 })
 
 describe('PaymentView subscription plan grid', () => {
-  it.each([3, 4, 6])('uses an auto-fit plan grid inside the full-width two-column layout', async (planCount) => {
+  it.each([3, 4])('uses a two-column compact plan grid inside the two-column layout', async (planCount) => {
     const wrapper = await mountSubscriptionPlanList(planCount)
     const cards = wrapper.findAllComponents(SubscriptionPlanCard)
 
     expect(cards).toHaveLength(planCount)
-    // 双栏铺满页面后，右栏套餐按实际宽度自适应，每卡至少 260px，不再固定单列。
+    // 双栏 7:5 后右栏变窄，3~4 个套餐走紧凑密度 + 两列。
     expect([...(cards[0].element.parentElement?.classList ?? [])]).toEqual(expect.arrayContaining([
       'grid',
-      'grid-cols-[repeat(auto-fit,minmax(260px,1fr))]',
+      'grid-cols-1',
+      'xl:grid-cols-2',
       'gap-4',
     ]))
+    expect(cards[0].props('density')).toBe('compact')
+  })
+
+  it('falls back to a single-column mini plan grid when there are many plans', async () => {
+    const wrapper = await mountSubscriptionPlanList(6)
+    const cards = wrapper.findAllComponents(SubscriptionPlanCard)
+
+    expect(cards).toHaveLength(6)
+    // 套餐多时改单列迷你卡，靠压缩高度避免整页出现滚动条。
+    expect([...(cards[0].element.parentElement?.classList ?? [])]).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-1',
+      'gap-3',
+    ]))
+    expect(cards[0].props('density')).toBe('mini')
   })
 
   it.each([3, 4, 6])('keeps %i plans on the responsive grid when recharge is unavailable', async (planCount) => {
@@ -384,6 +400,32 @@ describe('PaymentView subscription plan grid', () => {
       'sm:grid-cols-2',
       'lg:grid-cols-3',
     ]))
+  })
+
+  it('marks only the lowest per-day plan as best value when several plans are listed', async () => {
+    const basePlan = checkoutInfoWithPlansFixture().data.plans[0]
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+      plans: [
+        { ...basePlan, id: 1, name: 'Weekly', price: 14.9, validity_days: 1, validity_unit: 'week' },
+        { ...basePlan, id: 2, name: 'Monthly', price: 59, validity_days: 1, validity_unit: 'month' },
+      ],
+    }))
+    const wrapper = shallowMount(PaymentView, {
+      global: {
+        stubs: {
+          AppLayout: { template: '<div><slot /></div>' },
+          Teleport: true,
+          Transition: false,
+        },
+      },
+    })
+    await flushPromises()
+    await flushPromises()
+
+    const cards = wrapper.findAllComponents(SubscriptionPlanCard)
+    expect(cards).toHaveLength(2)
+    // 14.9/7 ≈ 2.13，59/30 ≈ 1.97 → 月卡更划算
+    expect(cards.map(card => card.props('featured'))).toEqual([false, true])
   })
 })
 
@@ -851,7 +893,7 @@ describe('PaymentView subscription feature flag', () => {
     // 页签切换器已移除，两侧内容在支持双栏的容器里同时呈现。
     expect(tabLabels(wrapper)).toEqual([])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(2)
-    expect(wrapper.find('.lg\\:grid-cols-2').exists()).toBe(true)
+    expect(wrapper.find('.lg\\:grid-cols-\\[minmax\\(0\\,7fr\\)_minmax\\(0\\,5fr\\)\\]').exists()).toBe(true)
     expect(wrapper.text()).toContain('payment.rechargeAccount')
   })
 
@@ -861,7 +903,7 @@ describe('PaymentView subscription feature flag', () => {
 
     expect(tabLabels(wrapper)).toEqual([])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
-    expect(wrapper.find('.lg\\:grid-cols-2').exists()).toBe(false)
+    expect(wrapper.find('.lg\\:grid-cols-\\[minmax\\(0\\,7fr\\)_minmax\\(0\\,5fr\\)\\]').exists()).toBe(false)
     expect(wrapper.text()).toContain('payment.rechargeAccount')
   })
 

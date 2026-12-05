@@ -6,45 +6,56 @@
       </label>
       <!-- 价签是 -top-3 的绝对定位、会向上溢出，所以只有需要价签时才留这段顶部间距；
            没有优惠提示时留空会让它与下方「自定义金额」区块的 label 间距对不上。 -->
-      <!-- 窄屏两列：375px 手机上三列时每列内容区只剩约 68px（视口 − main 的 p-4 − 卡片 p-6
-           − 两处 gap − 边框与内边距），而「到账 $1000.00」这类文案需要约 78px，
-           会折成两行把卡片撑高、同一行的高度还参差。两列后内容区约 120px，到账行不再折行。 -->
-      <div class="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3" :class="{ 'pt-2': hasBonusTiers }">
+      <!-- 用 flex 而非 grid：最后一行的卡片会自动拉伸补满整行，
+           避免 11 档这类「非 3 的倍数」配置在尾行留下明显缺格。
+           窄屏两列、sm 以上三列；gap-x-4 时两列每列 50%-8px、三列每列 33.333%-11px。 -->
+      <div class="flex flex-wrap gap-x-4 gap-y-4" :class="{ 'pt-2': hasBonusTiers }">
         <button
           v-for="(amt, index) in filteredAmounts"
           :key="amt"
           type="button"
           :class="[
-            'relative rounded-lg border-2 px-2 py-3 text-center font-medium transition-colors sm:px-3',
+            'relative min-w-[104px] flex-[1_1_calc(50%-8px)] rounded-lg border-2 px-2 py-3 text-center font-medium transition-colors sm:flex-[1_1_calc(33.333%-11px)] sm:px-3',
             modelValue === amt
               ? 'border-[#8b6fe0] bg-[#f3edff] text-[#3d2b66] dark:border-[#b9a7f2] dark:bg-[#b9a7f2]/20 dark:text-[#e6dcff]'
-              : quoteFor(amt).percent > 0
+              : recommendedAmount === amt
                 ? 'border-[#f5c9a0] bg-[#fff6ef] text-gray-700 hover:border-[#ffb27a] hover:bg-[#ffeede] dark:border-[#ffb27a]/45 dark:bg-[#ffb27a]/10 dark:text-gray-200 dark:hover:border-[#ffb27a]/70 dark:hover:bg-[#ffb27a]/15'
                 : TIER_CARD_CLASS[tierOf(index)],
           ]"
           :data-testid="`quick-amount-${amt}`"
           @click="selectAmount(amt)"
         >
-          <!-- 促销价签（单行）：仅命中档位的金额显示；暖杏底深字、内圈点线、右侧圆孔、整体旋转 -->
+          <!-- 促销标记：仅「最划算」那一档用完整暖杏价签（旋转 + 渐变 + 内圈点线），
+               其余命中档降为右上角的轻量文字标记 —— 全部强调等于没有强调。 -->
           <span
             v-if="quoteFor(amt).percent > 0"
-            class="pointer-events-none absolute -right-2 -top-3 z-10 rotate-12"
+            class="pointer-events-none absolute right-1.5 top-1.5 z-10"
             data-testid="quick-amount-bonus-badge"
           >
             <span
-              class="relative flex items-center gap-1 whitespace-nowrap rounded bg-gradient-to-br from-[#ffc79a] to-[#ff9d63] py-0.5 pl-1.5 pr-1 text-[11px] font-extrabold leading-tight tracking-tight text-[#2b1404] shadow-md ring-2 ring-white before:pointer-events-none before:absolute before:inset-[2px] before:rounded-sm before:border before:border-dotted before:border-[#2b1404]/45 dark:ring-dark-800"
+              v-if="recommendedAmount === amt"
+              class="relative -mr-1 -mt-2 flex rotate-12 items-center gap-1 whitespace-nowrap rounded bg-gradient-to-br from-[#ffc79a] to-[#ff9d63] py-0.5 pl-1.5 pr-1 text-[11px] font-extrabold leading-tight tracking-tight text-[#2b1404] shadow-md ring-2 ring-white before:pointer-events-none before:absolute before:inset-[2px] before:rounded-sm before:border before:border-dotted before:border-[#2b1404]/45 dark:ring-dark-800"
             >
               <span>{{ badgeText(amt) }}</span>
               <span class="h-1 w-1 shrink-0 rounded-full bg-white"></span>
             </span>
+            <span
+              v-else
+              class="block whitespace-nowrap rounded bg-[#ffb27a]/20 px-1 py-[1px] text-[10px] font-bold leading-tight text-[#b85a1f] dark:bg-[#ffb27a]/15 dark:text-[#f0b083]"
+            >{{ badgeText(amt) }}</span>
           </span>
           <!-- 眉题：默认是档位标签（颜色跟随图标：选中=暮紫 / 命中优惠=暖杏 / 否则档位色）；
                优惠力度最大的那一档改显示「推荐」并换成暮紫。
+               非推荐/非选中态用 opacity-0 隐去（保留占位，不改变卡片高度），
+               让每张卡默认只留「金额 + 到账」两行，降低 11 张卡铺开时的信息密度。
                刻意不做「挂角角标」：促销价签已占掉右上角，而卡片间距只有 16px，
                相邻卡片「左卡的右上价签」与「右卡的左上角标」会实打实地叠在一起。 -->
           <span
-            class="mb-0.5 block text-[11px] font-medium leading-tight"
-            :class="recommendedAmount === amt ? 'text-[#6b4fc4] dark:text-[#c9b6ff]' : iconClass(amt, index)"
+            class="mb-0.5 block text-[11px] font-medium leading-tight transition-opacity"
+            :class="[
+              recommendedAmount === amt ? 'text-[#6b4fc4] dark:text-[#c9b6ff]' : iconClass(amt, index),
+              recommendedAmount === amt || modelValue === amt ? 'opacity-100' : 'opacity-0',
+            ]"
             :data-testid="recommendedAmount === amt ? 'quick-amount-recommended' : undefined"
           >{{ t(recommendedAmount === amt ? 'payment.amountTier.recommended' : TIER_LABEL_KEY[tierOf(index)]) }}</span>
           <!-- 图标 + 金额：图标按档位着色，与金额同行居中。
@@ -59,7 +70,7 @@
           <span
             :class="[
               'mt-0.5 block text-[11px] font-normal leading-tight',
-              quoteFor(amt).percent > 0 ? 'text-[#c96a2c] dark:text-[#f0b083]' : 'text-gray-500 dark:text-gray-400',
+              recommendedAmount === amt ? 'text-[#c96a2c] dark:text-[#f0b083]' : 'text-gray-500 dark:text-gray-400',
             ]"
             data-testid="quick-amount-credited"
           >{{ secondLine(amt) }}</span>
@@ -212,11 +223,12 @@ const recommendedAmount = computed<number | null>(() => {
   return bestAmount
 })
 
-// 选中态与优惠命中态要盖过档位色：选中态返回空串，图标直接继承卡片的主色文字色；
-// 命中档位则整卡转暖杏，图标跟着变暖，与暖杏价签同一套信号。
+// 选中态与「最划算」态要盖过档位色：选中态返回空串，图标直接继承卡片的主色文字色；
+// 只有最划算那一档图标跟着变暖（与暖杏价签同一套信号），其余命中档保留档位色，
+// 避免 11 张卡里有一半都是暖杏、强调彻底失效。
 function iconClass(amt: number, index: number): string {
   if (props.modelValue === amt) return ''
-  if (quoteFor(amt).percent > 0) return 'text-[#c96a2c] dark:text-[#f0b083]'
+  if (recommendedAmount.value === amt) return 'text-[#c96a2c] dark:text-[#f0b083]'
   return TIER_ICON_CLASS[tierOf(index)]
 }
 

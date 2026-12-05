@@ -409,6 +409,7 @@ export default {
     fee: '手续费',
     actualPay: '实付金额',
     createOrder: '确认支付',
+    selectAmountPrompt: '请选择充值金额',
     methods: {
       easypay: '易支付',
       alipay: '支付宝',
@@ -585,6 +586,7 @@ export default {
       unlimited: '无限制',
       models: '模型',
       perDaySuffix: '/天',
+      bestValue: '最划算',
     },
     days: '天',
     weeks: '周',

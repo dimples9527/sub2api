@@ -388,6 +388,7 @@ export default {
     fee: 'Fee',
     actualPay: 'Actual Payment',
     createOrder: 'Confirm Payment',
+    selectAmountPrompt: 'Select an amount',
     methods: {
       easypay: 'EasyPay',
       alipay: 'Alipay',
@@ -564,6 +565,7 @@ export default {
       unlimited: 'Unlimited',
       models: 'Models',
       perDaySuffix: '/day',
+      bestValue: 'Best value',
     },
     days: 'days',
     weeks: 'weeks',

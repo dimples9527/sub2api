@@ -32,15 +32,17 @@
           <div v-if="tabs.length === 0" class="card py-16 text-center">
             <p class="text-gray-500 dark:text-gray-400">{{ t('payment.billingUnavailable') }}</p>
           </div>
-          <!-- 选择阶段：两侧都可用时左右并排，否则单栏 -->
-          <div v-else :class="showTwoColumns ? 'grid grid-cols-1 gap-6 lg:grid-cols-2 items-start' : 'space-y-6'">
+          <!-- 选择阶段：两侧都可用时左右并排（7:5 非对称），否则单栏 -->
+          <div v-else :class="showTwoColumns ? 'grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] items-start' : 'space-y-6'">
           <!-- 充值栏 -->
-          <section v-if="showRechargePanel" class="min-w-0 space-y-6">
-            <!-- Recharge Account Card -->
-            <div :class="['card p-5', paperCardClass, accentHairlineClass]">
-              <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
-              <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
-              <p class="mt-0.5 text-sm font-medium text-green-600 dark:text-green-400">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</p>
+          <section v-if="showRechargePanel" class="min-w-0 space-y-5">
+            <!-- 账户信息条：用户名 + 余额合并成一行，不再独占一张卡 -->
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1">
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="shrink-0 text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</span>
+                <span class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</span>
+              </div>
+              <span class="text-sm font-medium text-[#5b4a78] dark:text-[#c9b6ff]">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</span>
             </div>
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
@@ -80,15 +82,15 @@
               />
               <p v-if="amountError" class="mt-2 text-xs text-amber-600 dark:text-amber-300">{{ amountError }}</p>
             </div>
-            <div v-if="enabledMethods.length >= 1" :class="['card p-6', paperCardClass, accentHairlineClass]">
+            <!-- 吸底结算条：支付方式 + 费用明细 + 确认按钮合并成一张卡，
+                 选金额时不必滚到页面最底部；大屏下 sticky 跟随视口。 -->
+            <div v-if="enabledMethods.length >= 1" :class="['card p-5', paperCardClass, 'lg:sticky lg:bottom-6']">
               <PaymentMethodSelector
                 :methods="methodOptions"
                 :selected="selectedMethod"
                 @select="selectedMethod = $event"
               />
-            </div>
-            <div v-if="validAmount > 0" :class="['card p-6', paperCardClass, accentHairlineClass]">
-              <div class="space-y-2 text-sm">
+              <div v-if="validAmount > 0" class="mt-4 space-y-2 border-t border-gray-200 pt-4 text-sm dark:border-dark-600">
                 <div class="flex justify-between">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
                   <span :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white'">{{ formatSelectedPaymentAmount(validAmount) }}</span>
@@ -101,34 +103,36 @@
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
                   <span class="text-gray-900 dark:text-white">{{ formatSelectedPaymentAmount(feeAmount) }}</span>
                 </div>
-                <div v-if="showActualPay" class="flex justify-between border-t border-gray-200 pt-2 dark:border-dark-600">
+                <div v-if="showActualPay" class="flex justify-between">
                   <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
                   <span class="text-lg font-bold text-[#2f2638] dark:text-[#f6f2fa]">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
                 </div>
-                <div v-if="showBonusRow" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showActualPay }" data-testid="recharge-bonus-row">
+                <div v-if="showBonusRow" class="flex justify-between" data-testid="recharge-bonus-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
                   <span class="font-medium text-[#c96a2c] dark:text-[#f0b083]">+${{ bonusQuote.bonus.toFixed(2) }}</span>
                 </div>
-                <div v-if="showCreditedBalance" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showActualPay && !showBonusRow }" data-testid="recharge-credited-row">
+                <div v-if="showCreditedBalance" class="flex justify-between" data-testid="recharge-credited-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
                   <span :class="bonusQuote.percent > 0 ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-900 dark:text-white'">${{ creditedAmount.toFixed(2) }}</span>
                 </div>
-                <p v-if="showCreditedBalance" class="border-t border-gray-200 pt-2 text-xs text-gray-500 dark:border-dark-600 dark:text-gray-400">
+                <p v-if="showCreditedBalance" class="text-xs text-gray-500 dark:text-gray-400">
                   {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(effectiveRechargeMultiplier) }) }}
                 </p>
               </div>
+              <button :class="['btn mt-4 w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmit || submitting" @click="handleSubmitRecharge">
+                <span v-if="submitting" class="flex items-center justify-center gap-2">
+                  <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                  {{ t('common.processing') }}
+                </span>
+                <!-- 未选金额时给一句引导，而不是显示「确认支付 ¥0.00」 -->
+                <span v-else-if="validAmount <= 0">{{ t('payment.selectAmountPrompt') }}</span>
+                <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}</span>
+              </button>
             </div>
-            <button :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmit || submitting" @click="handleSubmitRecharge">
-              <span v-if="submitting" class="flex items-center justify-center gap-2">
-                <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
-                {{ t('common.processing') }}
-              </span>
-              <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}</span>
-            </button>
             </template>
           </section>
-          <!-- 订阅栏 -->
-          <section v-if="showSubscriptionPanel" class="min-w-0 space-y-6">
+          <!-- 订阅栏：双栏时 sticky 跟随滚动，套餐再多也不需要整页滚动才能看全 -->
+          <section v-if="showSubscriptionPanel" :class="['min-w-0 space-y-5', showTwoColumns ? 'lg:sticky lg:top-6' : '']">
             <!-- Subscription confirm (inline, replaces plan list) -->
             <template v-if="selectedPlan">
               <div :class="['card p-5', paperCardClass]">
@@ -221,33 +225,43 @@
                 <Icon name="gift" size="xl" class="mx-auto mb-3 text-gray-300 dark:text-dark-600" />
                 <p class="text-gray-500 dark:text-gray-400">{{ t('payment.noPlans') }}</p>
               </div>
-              <div v-else :class="planGridClass">
-                <SubscriptionPlanCard v-for="plan in checkout.plans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
-              </div>
-              <!-- Active subscriptions (compact, below plan list) -->
-              <div v-if="activeSubscriptions.length > 0">
-                <p class="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.activeSubscription') }}</p>
-                <div class="space-y-2">
-                  <div v-for="sub in activeSubscriptions" :key="sub.id"
-                    class="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-3 py-2 dark:border-dark-700 dark:bg-dark-800">
-                    <div :class="['h-6 w-1 shrink-0 rounded-full', platformAccentBarClass(sub.group?.platform || '')]" />
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center gap-1.5">
-                        <span class="truncate text-xs font-semibold text-gray-900 dark:text-white">{{ sub.group?.name || t('payment.groupFallback', { id: sub.group_id }) }}</span>
-                        <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium', platformBadgeLightClass(sub.group?.platform || '')]">{{ platformLabel(sub.group?.platform || '') }}</span>
+              <template v-else>
+                <!-- Active subscriptions (compact, above plan list) -->
+                <div v-if="activeSubscriptions.length > 0">
+                  <p class="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.activeSubscription') }}</p>
+                  <div class="space-y-2">
+                    <div v-for="sub in activeSubscriptions" :key="sub.id"
+                      class="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-3 py-2 dark:border-dark-700 dark:bg-dark-800">
+                      <div :class="['h-6 w-1 shrink-0 rounded-full', platformAccentBarClass(sub.group?.platform || '')]" />
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                          <span class="truncate text-xs font-semibold text-gray-900 dark:text-white">{{ sub.group?.name || t('payment.groupFallback', { id: sub.group_id }) }}</span>
+                          <span :class="['shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium', platformBadgeLightClass(sub.group?.platform || '')]">{{ platformLabel(sub.group?.platform || '') }}</span>
+                        </div>
+                        <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-400 dark:text-gray-500">
+                          <span>{{ t('payment.planCard.rate') }}: ×{{ sub.group?.rate_multiplier ?? 1 }}</span>
+                          <span v-if="subscriptionHasPeakRate(sub)">{{ t('payment.planCard.peakRate') }}: {{ subscriptionPeakRateLabel(sub) }}</span>
+                          <span v-if="sub.group?.daily_limit_usd == null && sub.group?.weekly_limit_usd == null && sub.group?.monthly_limit_usd == null">{{ t('payment.planCard.quota') }}: {{ t('payment.planCard.unlimited') }}</span>
+                          <span v-if="sub.expires_at">{{ t('userSubscriptions.daysRemaining', { days: getDaysRemaining(sub.expires_at) }) }}</span>
+                          <span v-else>{{ t('userSubscriptions.noExpiration') }}</span>
+                        </div>
                       </div>
-                      <div class="flex flex-wrap gap-x-3 text-[11px] text-gray-400 dark:text-gray-500">
-                        <span>{{ t('payment.planCard.rate') }}: ×{{ sub.group?.rate_multiplier ?? 1 }}</span>
-                        <span v-if="subscriptionHasPeakRate(sub)">{{ t('payment.planCard.peakRate') }}: {{ subscriptionPeakRateLabel(sub) }}</span>
-                        <span v-if="sub.group?.daily_limit_usd == null && sub.group?.weekly_limit_usd == null && sub.group?.monthly_limit_usd == null">{{ t('payment.planCard.quota') }}: {{ t('payment.planCard.unlimited') }}</span>
-                        <span v-if="sub.expires_at">{{ t('userSubscriptions.daysRemaining', { days: getDaysRemaining(sub.expires_at) }) }}</span>
-                        <span v-else>{{ t('userSubscriptions.noExpiration') }}</span>
-                      </div>
+                      <span class="badge badge-success shrink-0 text-[10px]">{{ t('userSubscriptions.status.active') }}</span>
                     </div>
-                    <span class="badge badge-success shrink-0 text-[10px]">{{ t('userSubscriptions.status.active') }}</span>
                   </div>
                 </div>
-              </div>
+                <div :class="planGridClass">
+                  <SubscriptionPlanCard
+                    v-for="plan in checkout.plans"
+                    :key="plan.id"
+                    :plan="plan"
+                    :active-subscriptions="activeSubscriptions"
+                    :density="planDensity"
+                    :featured="plan.id === bestValuePlanId"
+                    @select="selectPlan"
+                  />
+                </div>
+              </template>
             </template>
           </section>
           </div>
@@ -329,7 +343,7 @@ import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
-import { planValiditySuffix as validitySuffixOf } from '@/components/payment/validity'
+import { planValiditySuffix as validitySuffixOf, planValidityDays } from '@/components/payment/validity'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
 import { hasWechatResumeQuery, parseWechatResumeRoute, stripWechatResumeQuery } from './paymentWechatResume'
@@ -662,13 +676,44 @@ const accentHairlineClass = 'relative before:pointer-events-none before:absolute
 // 左栏卡片暖白纸感（暮紫 × 暖杏配色）：utilities 层覆盖 .card 的 bg-white / 边框色
 const paperCardClass = 'bg-[#fdfbf9] border-[#5e4a6e]/10 dark:bg-[#2a2237] dark:border-white/[0.08]'
 
-// Adaptive grid: 双栏时右栏宽度随页面铺满，套餐按实际列宽自适应（每卡至少 260px）；
-// 单栏时按数量铺 2/3 列。
+// Adaptive grid + density：套餐数量决定卡片密度与列数，目标是「套餐再多也不把页面撑出滚动条」。
+// - ≤2 个：舒适密度大卡，双栏时右栏两列并排；
+// - 3~4 个：紧凑密度（收紧留白、隐藏描述），双栏时两列；
+// - ≥5 个：迷你密度（单行横向排布），双栏时右栏改单列堆叠，靠压缩高度吃掉数量。
+// 单栏（仅订阅可用）时按数量铺 2/3 列。
+const planDensity = computed<'comfortable' | 'compact' | 'mini'>(() => {
+  const n = checkout.value.plans.length
+  if (n <= 2) return 'comfortable'
+  if (n <= 4) return 'compact'
+  return 'mini'
+})
+
 const planGridClass = computed(() => {
-  if (showTwoColumns.value) return 'grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4'
+  if (showTwoColumns.value) {
+    if (planDensity.value === 'mini') return 'grid grid-cols-1 gap-3'
+    return 'grid grid-cols-1 gap-4 xl:grid-cols-2'
+  }
   const n = checkout.value.plans.length
   if (n <= 2) return 'grid grid-cols-1 gap-5 sm:grid-cols-2'
   return 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
+})
+
+/** 「最划算」= 折算日价最低的套餐；只有一个套餐或都无法换算时不标记，避免硬编一个推荐出来。 */
+const bestValuePlanId = computed<number | null>(() => {
+  const plans = checkout.value.plans
+  if (plans.length < 2) return null
+  let bestId: number | null = null
+  let bestPerDay = Number.POSITIVE_INFINITY
+  for (const plan of plans) {
+    const days = planValidityDays(plan)
+    if (!days || days <= 0 || !Number.isFinite(plan.price) || plan.price <= 0) continue
+    const perDay = plan.price / days
+    if (perDay < bestPerDay) {
+      bestPerDay = perDay
+      bestId = plan.id
+    }
+  }
+  return bestId
 })
 
 // Check if an amount fits a method's [min, max]. 0 = no limit.

@@ -14,6 +14,21 @@ type TranslateFn = (key: string) => string
  * 这里把单位归一化后与计费语义一一对应，保证用户看到的周期与实际
  * 生效周期一致。
  */
+/**
+ * 套餐折算成天数（week=7 天、month=30 天，其余按天），与后端 psComputeValidityDays 保持一致。
+ * 供「折算日价」与「最划算套餐」判定共用，避免两处各写一份换算。
+ */
+export function planValidityDays(
+  plan: Pick<SubscriptionPlan, 'validity_days' | 'validity_unit'>,
+): number {
+  const unit = String(plan.validity_unit || 'day').trim().toLowerCase()
+  const base = unit.endsWith('s') ? unit.slice(0, -1) : unit
+  const days = plan.validity_days
+  if (base === 'week') return days * 7
+  if (base === 'month') return days * 30
+  return days
+}
+
 export function planValiditySuffix(
   plan: Pick<SubscriptionPlan, 'validity_days' | 'validity_unit'>,
   t: TranslateFn,
