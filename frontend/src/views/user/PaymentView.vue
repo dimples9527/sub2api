@@ -1,17 +1,10 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-6">
+    <div :class="showTwoColumns ? 'mx-auto w-full space-y-6' : 'mx-auto max-w-4xl space-y-6'">
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
       <template v-else>
-        <!-- Tab Switcher (hide during payment and subscription confirm) -->
-        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
-          <button v-for="tab in tabs" :key="tab.key"
-            class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
-            :class="activeTab === tab.key ? 'bg-white text-gray-900 shadow dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
-            @click="activeTab = tab.key">{{ tab.label }}</button>
-        </div>
         <!-- Payment in progress (shared by recharge and subscription) -->
         <template v-if="paymentPhase === 'paying'">
           <PaymentStatusPanel
@@ -37,8 +30,10 @@
           <div v-if="tabs.length === 0" class="card py-16 text-center">
             <p class="text-gray-500 dark:text-gray-400">{{ t('payment.billingUnavailable') }}</p>
           </div>
-          <!-- Top-up Tab -->
-          <template v-else-if="activeTab === 'recharge'">
+          <!-- 选择阶段：两侧都可用时左右并排，否则单栏 -->
+          <div v-else :class="showTwoColumns ? 'grid grid-cols-1 gap-6 lg:grid-cols-2 items-start' : 'space-y-6'">
+          <!-- 充值栏 -->
+          <section v-if="showRechargePanel" class="min-w-0 space-y-6">
             <!-- Recharge Account Card -->
             <div class="card p-5">
               <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
@@ -129,9 +124,9 @@
               <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}</span>
             </button>
             </template>
-          </template>
-          <!-- Subscribe Tab -->
-          <template v-else-if="activeTab === 'subscription'">
+          </section>
+          <!-- 订阅栏 -->
+          <section v-if="showSubscriptionPanel" class="min-w-0 space-y-6">
             <!-- Subscription confirm (inline, replaces plan list) -->
             <template v-if="selectedPlan">
               <div class="card p-5">
@@ -252,7 +247,8 @@
                 </div>
               </div>
             </template>
-          </template>
+          </section>
+          </div>
         </template>
         <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan" class="card p-4">
           <div class="flex flex-col items-center gap-3">
@@ -566,18 +562,39 @@ const subscriptionEnabled = computed(() => resolveFeatureFlag(appStore.cachedPub
 const tabs = computed(() => {
   const result: { key: 'recharge' | 'subscription'; label: string }[] = []
   if (!checkout.value.balance_disabled) result.push({ key: 'recharge', label: t('payment.tabTopUp') })
-  if (subscriptionEnabled.value) result.push({ key: 'subscription', label: t('payment.tabSubscribe') })
+  if (subscriptionEnabled.value && checkout.value.plans.length > 0) result.push({ key: 'subscription', label: t('payment.tabSubscribe') })
   return result
 })
 
 // tab 列表随 checkout（balance_disabled）与订阅开关变化。当前 tab 不在列表里时收敛到第一个可用 tab，
 // 两个方向都覆盖：关闭订阅 → 回到充值；仅订阅站点重新打开订阅 → 进入订阅。列表为空时模板展示不可用提示。
 watch(tabs, (available) => {
-  if (available.some((tab) => tab.key === activeTab.value)) return
-  const leavingSubscription = activeTab.value === 'subscription'
-  activeTab.value = available[0]?.key ?? 'recharge'
-  if (leavingSubscription) selectedPlan.value = null
+  if (!available.some((tab) => tab.key === activeTab.value)) {
+    activeTab.value = available[0]?.key ?? 'recharge'
+  }
+  // 订阅不可用时（功能关闭或套餐清空）丢弃可能残留的套餐确认态，避免确认页指向已下架套餐。
+  if (!subscriptionEnabled.value) selectedPlan.value = null
 })
+
+// 两侧是否各自可用：充值看后台 balance_disabled，订阅看功能开关且确实有套餐。
+const hasRecharge = computed(() => !checkout.value.balance_disabled)
+const hasSubscription = computed(() => subscriptionEnabled.value && checkout.value.plans.length > 0)
+
+// 选择阶段且两侧都可用、尚未进入套餐确认时，充值与订阅左右并排；其余情况（仅一侧可用、
+// 套餐确认、支付中）收敛为单栏，避免把支付流程挤进半宽栏。
+const showTwoColumns = computed(
+  () => paymentPhase.value === 'select' && !selectedPlan.value && hasRecharge.value && hasSubscription.value,
+)
+
+// 双栏时两栏同时渲染；单栏时按当前 tab 渲染其中一栏；套餐确认阶段只保留订阅栏。
+const showRechargePanel = computed(
+  () => paymentPhase.value === 'select' && hasRecharge.value
+    && (showTwoColumns.value || (!selectedPlan.value && activeTab.value === 'recharge')),
+)
+const showSubscriptionPanel = computed(
+  () => paymentPhase.value === 'select'
+    && (showTwoColumns.value || selectedPlan.value !== null || activeTab.value === 'subscription'),
+)
 
 const visibleMethods = computed(() => getVisibleMethods(checkout.value.methods))
 const enabledMethods = computed(() => Object.keys(visibleMethods.value))
@@ -636,8 +653,10 @@ function formatHolidayPromoBonus(rate: number): string {
   return String(Math.round(rate * 10000) / 100)
 }
 
-// Adaptive grid: center single card, 2-col for 2 plans, 3-col for 3+
+// Adaptive grid: 双栏时右栏宽度随页面铺满，套餐按实际列宽自适应（每卡至少 260px）；
+// 单栏时按数量铺 2/3 列。
 const planGridClass = computed(() => {
+  if (showTwoColumns.value) return 'grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4'
   const n = checkout.value.plans.length
   if (n <= 2) return 'grid grid-cols-1 gap-5 sm:grid-cols-2'
   return 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
