@@ -563,6 +563,7 @@ export default {
       quota: 'Quota',
       unlimited: 'Unlimited',
       models: 'Models',
+      perDaySuffix: '/day',
     },
     days: 'days',
     weeks: 'weeks',

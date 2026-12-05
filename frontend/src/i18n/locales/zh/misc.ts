@@ -584,6 +584,7 @@ export default {
       quota: '配额',
       unlimited: '无限制',
       models: '模型',
+      perDaySuffix: '/天',
     },
     days: '天',
     weeks: '周',
