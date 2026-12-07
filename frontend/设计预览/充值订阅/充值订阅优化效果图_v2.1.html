@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>充值订阅 · 优化效果图 v2.1</title>
+<style>
+:root{
+  --ink:#2f2638;--muted:#7b6f8c;--faint:#a49aad;
+  --line:rgba(94,74,110,.13);--card:#fdfbf9;--paper:#f2efec;
+  --plum:#8b6fe0;--plum-deep:#5b3fb8;--plum-ink:#3d2b66;--plum-soft:#f3edff;--plum-line:#c9b6f5;
+  --apricot:#ffb27a;--apricot-deep:#c96a2c;--apricot-soft:#fff6ef;
+  --green:#1f8f76;
+}
+*{box-sizing:border-box}
+html{background:var(--paper)}
+body{
+  margin:0;background:var(--paper);color:var(--ink);
+  font-family:"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+  font-size:13px;-webkit-font-smoothing:antialiased;
+}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+.num{font-family:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+svg.ic{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- 顶栏 ---------- */
+.topbar{height:62px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 30px}
+.topbar .brand{display:flex;align-items:center;gap:10px}
+.brand-mark{width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,#8b6fe0,#6b4fc4);display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px}
+.brand-name{font-size:14px;font-weight:700;letter-spacing:.3px}
+.brand-name small{display:block;font-size:10px;font-weight:400;color:var(--faint);margin-top:2px;letter-spacing:.2px}
+.topnav{display:flex;align-items:center;gap:22px;color:#7a7288;font-size:12px}
+.topnav .item{display:flex;align-items:center;gap:6px}
+.version{font-size:10px;background:#f3f0f6;border-radius:5px;padding:3px 6px;color:#9c94a8}
+.avatar{display:flex;align-items:center;gap:9px;padding-left:18px;border-left:1px solid var(--line);color:var(--ink)}
+.avatar .dot{width:30px;height:30px;border-radius:10px;background:#e9f5f0;color:#2b9a80;display:grid;place-items:center;font-weight:700;font-size:12px}
+
+/* ---------- 页面 ---------- */
+.page{max-width:1880px;margin:0 auto;padding:30px 40px 26px}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:22px}
+.eyebrow{font-size:11px;letter-spacing:1.4px;color:#a096ab;margin-bottom:6px}
+h1{margin:0;font-size:30px;letter-spacing:.6px;font-weight:700}
+.lead{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.balance-card{display:flex;align-items:center;gap:14px;padding:2px 4px 2px 0}
+.wallet{width:46px;height:46px;border-radius:14px;background:var(--plum-soft);color:var(--plum-deep);display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(139,111,224,.14)}
+.wallet svg{width:22px;height:22px}
+.balance-label{font-size:11px;color:var(--faint)}
+.balance-value{font-size:30px;line-height:1.25;letter-spacing:-.5px;font-weight:600}
+.balance-value span{font-size:17px;color:#8a7f96;margin-right:2px}
+.balance-note{font-size:10.5px;line-height:1.9;color:#a096ab;border-left:1px solid #e3dde8;padding-left:16px;margin-left:4px}
+
+/* ---------- 双栏 ---------- */
+.layout{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.78fr);gap:22px;align-items:start}
+.panel{
+  background:var(--card);border:1px solid var(--line);border-radius:22px;
+  box-shadow:0 1px 2px rgba(47,38,56,.04),0 24px 50px -38px rgba(47,38,56,.32);
+  padding:22px 24px 24px;
+}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.panel-title{display:flex;align-items:center;gap:11px}
+.panel-icon{width:38px;height:38px;border-radius:12px;background:var(--plum-soft);color:var(--plum-deep);display:grid;place-items:center}
+.panel-icon svg{width:19px;height:19px}
+.panel-title h2{margin:0;font-size:17px;letter-spacing:.3px}
+.panel-sub{font-size:11px;color:var(--faint);margin-top:4px}
+.quiet-tag{font-size:10.5px;color:var(--plum-deep);background:var(--plum-soft);border:1px solid rgba(139,111,224,.2);border-radius:999px;padding:5px 10px;white-space:nowrap}
+.quiet-tag.warm{color:var(--apricot-deep);background:var(--apricot-soft);border-color:rgba(232,137,74,.24)}
+
+/* ---------- 充值金额 ---------- */
+.section-head{display:flex;align-items:baseline;justify-content:space-between;margin:18px 2px 12px}
+.section-head b{font-size:12.5px;font-weight:600}
+.section-head small{font-size:10.5px;color:var(--faint);font-weight:400}
+.amount-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.amt{
+  position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;
+  min-height:86px;padding:12px 14px;border-radius:14px;border:1px solid #e9e3ee;background:#fff;
+  text-align:left;transition:border-color .16s,background .16s,box-shadow .16s,transform .16s;
+}
+.amt:hover{border-color:#c4b4ee;background:#fdfbff;transform:translateY(-1px)}
+.amt .bonus{
+  position:absolute;top:9px;right:10px;font-size:9.5px;font-weight:600;line-height:1;
+  color:#b06a33;background:#fdf1e6;border-radius:5px;padding:4px 6px;letter-spacing:.2px;
+}
+.amt .tier{font-size:9.5px;color:#b3a9bd;letter-spacing:.4px}
+.amt .figure{display:flex;align-items:baseline;line-height:1;font-size:24px;font-weight:600;letter-spacing:-.4px;color:var(--ink)}
+.amt .figure i{font-style:normal;font-size:13px;font-weight:500;color:#968ca3;margin-right:2px}
+.amt .credit{font-size:10px;color:#928899}
+.amt.on{border-color:var(--plum);background:linear-gradient(180deg,#f8f3ff,#f3edff);box-shadow:0 0 0 3px rgba(139,111,224,.13)}
+.amt.on .figure,.amt.on .figure i{color:var(--plum-ink)}
+.amt.on .credit{color:#7a63b8}
+.amt.on .tier{color:var(--plum-deep)}
+.amt.on::before{
+  content:"✓";position:absolute;top:9px;left:11px;width:15px;height:15px;border-radius:50%;
+  background:var(--plum);color:#fff;font-size:9px;font-weight:700;display:grid;place-items:center;
+}
+.amt.wide{grid-column:span 2}
+.amt.wide{flex-direction:row;align-items:center;justify-content:space-between;gap:16px;border-color:#f0d9c4;background:linear-gradient(100deg,#fffaf5,#fff3e8)}
+.amt.wide .wide-left{display:flex;flex-direction:column;gap:5px}
+.amt.wide .wide-right{display:flex;flex-direction:column;align-items:flex-end;gap:7px;padding-right:2px}
+.amt.wide .best{font-size:10.5px;font-weight:700;color:#8a4312;background:linear-gradient(135deg,#ffc79a,#ff9d63);border-radius:7px;padding:4px 8px;letter-spacing:.4px;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+.amt.wide .bonus{position:static;background:none;padding:0;color:#b06a33}
+.amt.wide:hover{border-color:#eabf97;background:linear-gradient(100deg,#fff8f1,#ffeedd)}
+
+/* ---------- 自定义金额 ---------- */
+.custom-row{display:flex;align-items:center;gap:14px;margin-top:14px}
+.custom-row label{font-size:11.5px;color:#867c92;white-space:nowrap}
+.input-wrap{flex:1;display:flex;align-items:center;gap:9px;height:44px;padding:0 13px;border-radius:11px;border:1px solid #e7e1ec;background:#fcfbfd;transition:border-color .16s,box-shadow .16s}
+.input-wrap:focus-within{border-color:var(--plum);box-shadow:0 0 0 3px rgba(139,111,224,.12);background:#fff}
+.input-wrap .cur{font-size:12px;color:#a79db2}
+.input-wrap input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:13px}
+.input-wrap input::placeholder{color:#b6adbf}
+.input-wrap .unit{font-size:9.5px;color:#b0a7ba;letter-spacing:.6px}
+
+/* ---------- 支付方式 ---------- */
+.divider{height:1px;background:var(--line);margin:18px 0 16px}
+.pay-title{font-size:11.5px;font-weight:600;margin-bottom:11px}
+.pay-list{display:flex;align-items:center;gap:10px}
+.pay-chip{
+  display:flex;align-items:center;gap:9px;height:42px;padding:0 13px;border-radius:11px;
+  border:1px solid var(--plum-line);background:#fbf8ff;font-size:12px;font-weight:600;color:var(--plum-ink);
+  box-shadow:0 0 0 2px rgba(139,111,224,.08);
+}
+.pay-logo{width:22px;height:22px;border-radius:6px;background:#08a7ef;color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}
+.pay-radio{width:13px;height:13px;border-radius:50%;border:4px solid var(--plum);background:#fff;margin-left:6px}
+.pay-hint{font-size:10.5px;color:#a89fb2;margin-left:4px}
+
+/* ---------- 结算 ---------- */
+.receipt{
+  margin-top:16px;border-radius:14px;background:#f7f4fb;border:1px solid #eee8f4;
+  display:grid;grid-template-columns:1fr 1fr 1.1fr;padding:14px 6px;
+}
+.receipt-block{padding:0 16px;border-right:1px solid #e6dfee}
+.receipt-block:last-child{border-right:0}
+.receipt-label{font-size:10px;color:#9a90a6;margin-bottom:6px;display:flex;align-items:center;gap:5px}
+.receipt-label .mini{font-size:9px;font-weight:600;color:#b06a33;background:#fbeadb;border-radius:4px;padding:2px 5px}
+.receipt-value{font-size:22px;font-weight:600;line-height:1.15;letter-spacing:-.4px}
+.receipt-value em{font-style:normal;font-size:12.5px;font-weight:500;letter-spacing:0;margin-right:2px;color:#8f859b}
+.receipt-value.bonus{color:var(--apricot-deep)}
+.receipt-value.total{color:var(--plum-deep)}
+.cta{
+  margin-top:14px;width:100%;height:50px;border-radius:14px;color:#fff;font-size:15px;font-weight:600;letter-spacing:.4px;
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  background:linear-gradient(135deg,#8b6fe0 0%,#6b4fc4 100%);
+  box-shadow:0 12px 26px -14px rgba(107,79,196,.75),inset 0 1px 0 rgba(255,255,255,.25);
+  transition:filter .16s,transform .16s;
+}
+.cta:hover{filter:brightness(1.05)}
+.cta:active{transform:scale(.995)}
+.cta .price{font-size:17px;letter-spacing:0}
+.cta svg{opacity:.85}
+.caption{display:flex;justify-content:center;align-items:center;gap:6px;margin-top:10px;font-size:10px;color:#a89fb2}
+.caption svg{width:12px;height:12px}
+
+/* ---------- 订阅 ---------- */
+.filters{display:flex;gap:2px;background:#f3eff7;border-radius:9px;padding:3px}
+.filter{font-size:11px;color:#8f859c;padding:6px 11px;border-radius:7px;transition:background .15s,color .15s,box-shadow .15s}
+.filter:hover{color:var(--plum-deep)}
+.filter.on{background:#fff;color:var(--plum-deep);font-weight:600;box-shadow:0 1px 3px rgba(47,38,56,.1)}
+.plans-body{margin-top:2px}
+.plan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.plan-card{
+  position:relative;display:flex;flex-direction:column;min-height:184px;padding:14px 15px 13px;
+  border:1px solid #ece6f1;border-radius:16px;background:#fff;text-align:left;
+  transition:border-color .18s,box-shadow .18s,transform .18s,background .18s;
+}
+.plan-card:hover{border-color:#cbbcf1;box-shadow:0 14px 30px -24px rgba(47,38,56,.5);transform:translateY(-2px)}
+.plan-card.featured{border-color:#d9cbf7;background:linear-gradient(180deg,#fbf8ff,#f7f1ff);box-shadow:0 14px 30px -24px rgba(107,79,196,.55)}
+.plan-card.featured::before{
+  content:"";position:absolute;inset:0 0 auto 0;height:2px;border-radius:16px 16px 0 0;
+  background:linear-gradient(90deg,transparent,#b9a7f2 30%,#ffb27a 72%,transparent);
+}
+.card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.platform{font-size:9px;font-weight:600;letter-spacing:.4px;border-radius:999px;padding:3px 7px}
+.platform.openai{color:#15803d;background:rgba(34,197,94,.12)}
+.platform.deepseek{color:#0f766e;background:rgba(20,184,166,.13)}
+.best-tag{font-size:9px;font-weight:600;color:#b06a33;background:#fbeadb;border-radius:5px;padding:3px 6px;letter-spacing:.3px}
+.card-name{font-size:13.5px;font-weight:600;line-height:1.35;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-price{display:flex;align-items:baseline;gap:7px;margin-top:6px}
+.card-price .amount{font-size:26px;font-weight:600;letter-spacing:-.6px;line-height:1;color:var(--ink)}
+.card-price .amount sup{position:relative;top:-7px;font-size:12px;font-weight:500;color:#8f849c;margin-right:2px}
+.card-price .validity{font-size:9.5px;color:#a298ae}
+.quota-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.quota-chip{display:inline-flex;align-items:baseline;gap:4px;border-radius:7px;background:#f7f3fb;border:1px solid #f0eaf5;padding:3px 7px}
+.quota-chip small{font-size:8.5px;color:#a79db2}
+.quota-chip b{font-size:10.5px;font-weight:600;color:#544860}
+.card-cta{margin-top:auto;padding-top:12px}
+.card-cta span{
+  display:flex;align-items:center;justify-content:center;gap:5px;height:33px;border-radius:10px;
+  font-size:11.5px;font-weight:600;color:var(--plum-deep);background:var(--plum-soft);
+  border:1px solid rgba(139,111,224,.28);transition:background .15s,border-color .15s;
+}
+.plan-card:hover .card-cta span{background:#ebe2ff}
+.plan-card.featured .card-cta span{
+  color:#2b1404;border:0;background:linear-gradient(135deg,#ffc79a,#f2824f);
+  box-shadow:0 8px 18px -10px rgba(242,130,79,.7),inset 0 1px 0 rgba(255,255,255,.4);
+}
+.plans-foot{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding:0 2px;font-size:10px;color:#a59bb0}
+.plans-foot span{display:flex;align-items:center;gap:5px}
+.plans-foot svg{width:12px;height:12px}
+.plans-foot a{color:#8b74c9;text-decoration:none}
+.plans-foot a:hover{text-decoration:underline}
+
+/* ---------- 页脚 ---------- */
+.page-foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding:0 2px;font-size:10px;color:#a89fb2}
+.page-foot span{display:flex;align-items:center;gap:5px}
+.page-foot svg{width:12px;height:12px}
+.ghost-tag{color:#b8afc1;letter-spacing:1.2px}
+
+/* ---------- 动效 ---------- */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.panel{animation:rise .45s cubic-bezier(.2,.7,.3,1) both}
+.panel.subs{animation-delay:.08s}
+.plan-card{animation:rise .4s cubic-bezier(.2,.7,.3,1) both}
+.plan-card:nth-child(2){animation-delay:.04s}
+.plan-card:nth-child(3){animation-delay:.08s}
+.plan-card:nth-child(4){animation-delay:.12s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M20 8V5a2 2 0 0 0-2-2H5a3 3 0 0 0 0 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a3 3 0 0 1-3-3V6"/><path d="M21 12h-5v5h5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10h3v10zM11 20V4h3v16zM18 20V7h3v13z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5c-4-3-8-2-9-1v15c2-1 6-2 9 1 3-3 7-2 9-1V4c-1-1-5-2-9 1zM12 5v15"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6z"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.1"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">S</span>
+    <span class="brand-name">Sub2API<small>AI 模型服务控制台</small></span>
+  </div>
+  <nav class="topnav">
+    <span class="item"><svg class="ic" style="width:17px;height:17px"><use href="#i-bell"/></svg></span>
+    <span class="version">v0.2.27</span>
+    <span class="item"><svg class="ic" style="width:16px;height:16px"><use href="#i-chart"/></svg>模型监控</span>
+    <span class="item"><svg class="ic" style="width:16px;height:16px"><use href="#i-book"/></svg>文档</span>
+    <span class="item">简体中文</span>
+    <span class="avatar"><span class="dot">U</span>当前账户</span>
+  </nav>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">账户中心 / 充值与订阅</div>
+      <h1>充值与订阅</h1>
+      <p class="lead">余额按需补充、按量计费；也可选择订阅套餐，获得固定的周期额度。</p>
+    </div>
+    <div class="balance-card">
+      <div class="wallet"><svg class="ic"><use href="#i-wallet"/></svg></div>
+      <div>
+        <div class="balance-label">当前账户余额</div>
+        <div class="balance-value num"><span>$</span>900.01</div>
+      </div>
+      <div class="balance-note">余额充值 · 按量计费<br>订阅套餐 · 独立额度</div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <!-- 充值 -->
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title">
+          <div class="panel-icon"><svg class="ic"><use href="#i-wallet"/></svg></div>
+          <div>
+            <h2>余额充值</h2>
+            <div class="panel-sub">按需补充额度，充值越多赠送越多</div>
+          </div>
+        </div>
+        <span class="quiet-tag">最高赠送 8%</span>
+      </div>
+
+      <div class="section-head">
+        <b>选择充值金额</b>
+        <small>支付金额以人民币计价，到账为美元余额</small>
+      </div>
+      <div class="amount-grid" id="amountGrid"></div>
+
+      <div class="custom-row">
+        <label for="customAmount">自定义金额</label>
+        <div class="input-wrap">
+          <span class="cur">¥</span>
+          <input id="customAmount" type="text" inputmode="decimal" placeholder="输入其他充值金额" aria-label="自定义充值金额">
+          <span class="unit">CNY</span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div class="pay-title">支付方式</div>
+      <div class="pay-list">
+        <button class="pay-chip" type="button">
+          <span class="pay-logo">支</span>支付宝<span class="pay-radio"></span>
+        </button>
+        <span class="pay-hint">实付金额与到账额度实时计算</span>
+      </div>
+
+      <div class="receipt">
+        <div class="receipt-block">
+          <div class="receipt-label">实付金额</div>
+          <div class="receipt-value num"><em>¥</em><span id="receiptPay">1,000.00</span></div>
+        </div>
+        <div class="receipt-block">
+          <div class="receipt-label">赠送额度<span class="mini" id="receiptRate">+8%</span></div>
+          <div class="receipt-value bonus num"><em>+$</em><span id="receiptBonus">80.00</span></div>
+        </div>
+        <div class="receipt-block">
+          <div class="receipt-label">预计到账</div>
+          <div class="receipt-value total num"><em>$</em><span id="receiptTotal">1,080.00</span></div>
+        </div>
+      </div>
+
+      <button class="cta" type="button" id="payBtn">
+        立即充值<span class="price num" id="payPrice">¥1,000.00</span>
+        <svg class="ic" style="width:16px;height:16px"><use href="#i-arrow"/></svg>
+      </button>
+      <div class="caption"><svg class="ic"><use href="#i-shield"/></svg>支付完成后额度自动到账 · 兑换比例 1 CNY ≈ 1.00 USD</div>
+    </section>
+
+    <!-- 订阅 -->
+    <section class="panel subs">
+      <div class="panel-head">
+        <div class="panel-title">
+          <div class="panel-icon"><svg class="ic"><use href="#i-layers"/></svg></div>
+          <div>
+            <h2>订阅套餐</h2>
+            <div class="panel-sub">按使用周期选购，额度与价格一目了然</div>
+          </div>
+        </div>
+        <div class="filters" id="filters">
+          <button class="filter on" data-filter="all" type="button">全部</button>
+          <button class="filter" data-filter="OpenAI" type="button">OpenAI</button>
+          <button class="filter" data-filter="DeepSeek" type="button">DeepSeek</button>
+        </div>
+      </div>
+      <div class="plans-body" id="plansBody"></div>
+      <div class="plans-foot">
+        <span><svg class="ic"><use href="#i-info"/></svg>套餐额度在有效期内按对应周期计算</span>
+        <a href="#" id="planHelp">查看套餐说明 ↗</a>
+      </div>
+    </section>
+  </div>
+
+  <div class="page-foot">
+    <span><svg class="ic"><use href="#i-info"/></svg>订阅额度与账户余额分别计算，具体权益以套餐详情为准</span>
+    <span class="ghost-tag">界面方案预览 v2.1 · 数据沿用线上截图</span>
+  </div>
+</main>
+
+<script>
+const AMOUNTS = [2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+const rateOf = a => a >= 1000 ? .08 : a >= 500 ? .05 : a >= 50 ? .03 : .01;
+const money = n => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const int = n => n.toLocaleString('en-US');
+let selected = 1000;
+
+const grid = document.getElementById('amountGrid');
+function renderAmounts() {
+  grid.innerHTML = AMOUNTS.map((a, i) => {
+    const pct = Math.round(rateOf(a) * 100);
+    const credit = money(a * (1 + rateOf(a)));
+    const wide = a === 5000;
+    const cls = `amt${wide ? ' wide' : ''}${a === selected ? ' on' : ''}`;
+    if (wide) {
+      return `<button type="button" class="${cls}" data-amount="${a}" aria-pressed="${a === selected}">
+        <span class="wide-left">
+          <span class="figure num"><i>¥</i>${int(a)}</span>
+          <span class="credit">到账 $${credit}</span>
+        </span>
+        <span class="wide-right">
+          <span class="best">最划算</span>
+          <span class="bonus">赠 ${pct}%</span>
+        </span>
+      </button>`;
+    }
+    return `<button type="button" class="${cls}" data-amount="${a}" aria-pressed="${a === selected}">
+      <span class="bonus">赠 ${pct}%</span>
+      <span class="figure num"><i>¥</i>${int(a)}</span>
+      <span class="credit">到账 $${credit}</span>
+    </button>`;
+  }).join('');
+}
+
+function selectAmount(a, fromInput = false) {
+  selected = a;
+  renderAmounts();
+  if (!fromInput) document.getElementById('customAmount').value = '';
+  const rate = a > 0 ? rateOf(a) : 0;
+  document.getElementById('receiptPay').textContent = money(a);
+  document.getElementById('receiptBonus').textContent = money(a * rate);
+  document.getElementById('receiptTotal').textContent = money(a * (1 + rate));
+  document.getElementById('receiptRate').textContent = '+' + Math.round(rate * 100) + '%';
+  document.getElementById('receiptRate').style.display = rate > 0 ? '' : 'none';
+  document.getElementById('payPrice').textContent = '¥' + money(a);
+}
+
+grid.addEventListener('click', e => {
+  const b = e.target.closest('[data-amount]');
+  if (!b) return;
+  selectAmount(Number(b.dataset.amount));
+});
+
+const custom = document.getElementById('customAmount');
+custom.addEventListener('input', () => {
+  const v = Number(custom.value.replace(/[^\d.]/g, '')) || 0;
+  if (v > 0) selectAmount(v, true);
+});
+
+const PLANS = [
+  { provider: 'OpenAI', name: '[GPT] 月卡', days: '30 天', perDay: '1.97', price: '59', quota: [null, 200, 600] },
+  { provider: 'OpenAI', name: '[GPT] 周卡', days: '7 天', perDay: '2.13', price: '14.9', quota: [150, 150, 150] },
+  { provider: 'OpenAI', name: '[GPT] 日卡体验', days: '1 天', perDay: '1.90', price: '1.9', quota: [28, 28, 28], featured: true, tag: '尝鲜首选' },
+  { provider: 'DeepSeek', name: '[DS] 月卡（官）', days: '30 天', perDay: '1.97', price: '59', quota: [null, null, 150] },
+  { provider: 'DeepSeek', name: '[DS] 周卡（官）', days: '7 天', perDay: '2.71', price: '19', quota: [null, 40, null] },
+  { provider: 'DeepSeek', name: '[DS] 日卡体验（非官）', days: '1 天', perDay: '1.90', price: '1.9', quota: [18, 18, 18] },
+];
+
+const body = document.getElementById('plansBody');
+function renderPlans(filter = 'all') {
+  const rows = PLANS.filter(p => filter === 'all' || p.provider === filter);
+  body.innerHTML = `<div class="plan-grid">${rows.map(p => {
+    const quotas = p.quota.map((q, i) => q == null ? '' :
+      `<span class="quota-chip"><small>${['日', '周', '月'][i]}</small><b class="num">$${q}</b></span>`).join('');
+    return `<button class="plan-card${p.featured ? ' featured' : ''}" type="button" data-plan="${p.name}">
+      <span class="card-top">
+        <span class="platform ${p.provider.toLowerCase()}">${p.provider}</span>
+        ${p.tag ? `<span class="best-tag">${p.tag}</span>` : ''}
+      </span>
+      <span class="card-name">${p.name}</span>
+      <span class="card-price">
+        <span class="amount num"><sup>$</sup>${p.price}</span>
+        <span class="validity">/ ${p.days} · 日均 $${p.perDay}</span>
+      </span>
+      <span class="quota-chips">${quotas}</span>
+      <span class="card-cta"><span>立即开通
+        <svg class="ic" style="width:13px;height:13px"><use href="#i-arrow"/></svg>
+      </span></span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+document.getElementById('filters').addEventListener('click', e => {
+  const b = e.target.closest('[data-filter]');
+  if (!b) return;
+  document.querySelectorAll('#filters .filter').forEach(x => x.classList.toggle('on', x === b));
+  renderPlans(b.dataset.filter);
+});
+
+document.querySelectorAll('.topnav .item, .topnav .avatar, #planHelp').forEach(el => {
+  el.addEventListener('click', e => e.preventDefault());
+});
+document.getElementById('payBtn').addEventListener('click', () => alert('效果图预览：正式页面会进入支付流程'));
+body.addEventListener('click', e => {
+  const b = e.target.closest('[data-plan]');
+  if (b) alert('效果图预览：' + b.dataset.plan);
+});
+
+renderAmounts();
+renderPlans();
+selectAmount(selected);
+
+// 以 1880 设计宽度等比缩放适配浏览器窗口，保证截图与设计稿一致
+function fit() {
+  const z = Math.min(1, window.innerWidth / 1880);
+  document.documentElement.style.zoom = z;
+}
+fit();
+window.addEventListener('resize', fit);
+</script>
+</body>
+</html>
