@@ -179,8 +179,10 @@ __tests__
 # 本地闭源插件开发目录及构建产物不进入 Sub2API 仓库
 /plugins/
 
-# 本地 AI 助手工作目录（记忆、技能、缓存）不进入仓库
+# 本地 AI 助手工作目录（记忆、技能、缓存、设计稿）不进入仓库
+# .workbuddy-ai/ 是旧目录名，仅保留历史记忆；实际使用 .workbuddy/
 .workbuddy-ai/
+.workbuddy/
 
 # git 仓库损坏时的临时备份目录（恢复验证通过后可手动删除）
 .git.bak-*/
