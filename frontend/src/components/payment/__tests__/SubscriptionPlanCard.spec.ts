@@ -51,6 +51,32 @@ const mountPlanCard = (groupPlatform: string, overrides: Partial<SubscriptionPla
     global: { plugins: [i18n, createPinia()] },
   });
 
+const mountCompactCard = (overrides: Partial<SubscriptionPlan> = {}) =>
+  mount(SubscriptionPlanCard, {
+    props: {
+      density: "compact",
+      plan: {
+        id: 1,
+        group_id: 10,
+        group_platform: "openai",
+        name: "Pro",
+        price: 10,
+        amount: 1000,
+        features: ["Priority support"],
+        rate_multiplier: 1,
+        validity_days: 30,
+        validity_unit: "day",
+        daily_limit_usd: 28,
+        weekly_limit_usd: 200,
+        monthly_limit_usd: 600,
+        supported_model_scopes: [],
+        is_active: true,
+        ...overrides,
+      },
+    },
+    global: { plugins: [i18n, createPinia()] },
+  });
+
 describe("SubscriptionPlanCard", () => {
   it("does not show Antigravity model scopes for OpenAI plans", () => {
     const text = mountPlanCard("openai").text();
@@ -147,5 +173,28 @@ describe("SubscriptionPlanCard", () => {
       "justify-end",
     ]));
     expect(badge?.element.parentElement?.textContent).toContain("/ 30days");
+  });
+
+  it("renders the compact card with quota chips and without the feature list", () => {
+    const wrapper = mountCompactCard();
+    const text = wrapper.text();
+
+    expect(text).toContain("OpenAI");
+    expect(text).toContain("$28");
+    expect(text).toContain("$200");
+    expect(text).toContain("$600");
+    expect(wrapper.findAll('[data-testid="plan-limit-chip"]')).toHaveLength(3);
+    expect(wrapper.get("button").exists()).toBe(true);
+    expect(text).not.toContain("Priority support");
+  });
+
+  it("falls back to a single unlimited quota chip when no period limit is configured", () => {
+    const wrapper = mountCompactCard({
+      daily_limit_usd: null,
+      weekly_limit_usd: null,
+      monthly_limit_usd: null,
+    });
+
+    expect(wrapper.findAll('[data-testid="plan-limit-chip"]')).toHaveLength(1);
   });
 });

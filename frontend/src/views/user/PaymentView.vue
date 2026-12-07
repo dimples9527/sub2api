@@ -681,21 +681,22 @@ const paperCardClass = 'bg-[#fdfbf9] border-[#5e4a6e]/10 dark:bg-[#2a2237] dark:
 // - 3~4 个：紧凑密度（收紧留白、隐藏描述），双栏时两列；
 // - ≥5 个：迷你密度（单行横向排布），双栏时右栏改单列堆叠，靠压缩高度吃掉数量。
 // 单栏（仅订阅可用）时按数量铺 2/3 列。
+/** 套餐卡片密度：≤2 大卡；3~6 双列小卡；再多回到单行迷你列表，避免右栏 sticky 内容高过视口。 */
 const planDensity = computed<'comfortable' | 'compact' | 'mini'>(() => {
   const n = checkout.value.plans.length
   if (n <= 2) return 'comfortable'
-  if (n <= 4) return 'compact'
+  if (n <= 6) return 'compact'
   return 'mini'
 })
 
 const planGridClass = computed(() => {
   if (showTwoColumns.value) {
     if (planDensity.value === 'mini') return 'grid grid-cols-1 gap-3'
-    return 'grid grid-cols-1 gap-4 xl:grid-cols-2'
+    return 'grid grid-cols-1 gap-3 xl:grid-cols-2'
   }
   const n = checkout.value.plans.length
   if (n <= 2) return 'grid grid-cols-1 gap-5 sm:grid-cols-2'
-  return 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
+  return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'
 })
 
 /** 「最划算」= 折算日价最低的套餐；只有一个套餐或都无法换算时不标记，避免硬编一个推荐出来。 */
