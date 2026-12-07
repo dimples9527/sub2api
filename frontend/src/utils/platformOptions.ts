@@ -94,3 +94,17 @@ export function buildPlatformOptions(customPlatforms: CustomPlatform[] = []): Pl
   }
   return options
 }
+
+/**
+ * 分组可选的平台：共享目录里的具体平台 + composite。
+ * 后端 /admin/platforms 只下发具体平台（composite 是分组聚合类型，不是上游），
+ * 且返回值会整体覆盖 CORE_PLATFORM_OPTIONS，所以分组创建、分组筛选这类
+ * 「分组平台」场景必须在这里把 composite 补回来，否则选项会随目录加载而消失。
+ */
+export function withCompositePlatformOption(
+  options: PlatformOption[],
+  compositeLabel: string,
+): PlatformOption[] {
+  const concrete = options.filter((option) => option.value !== 'composite')
+  return [...concrete, { value: 'composite', label: compositeLabel || 'Composite' }]
+}

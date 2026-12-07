@@ -18,15 +18,22 @@ function readSource(path: string): string {
 describe('admin platform filters', () => {
   it('uses the shared platform catalog on the subscriptions page', () => {
     const source = readSource('src/views/admin/SubscriptionsView.vue')
-    expect(source).toContain("import { CORE_PLATFORM_OPTIONS } from '@/utils/platformOptions'")
-    expect(source).toMatch(/const platformFilterOptions[\s\S]*?\.\.\.CORE_PLATFORM_OPTIONS/)
+    expect(source).toContain(
+      "import { CORE_PLATFORM_OPTIONS, withCompositePlatformOption } from '@/utils/platformOptions'"
+    )
+    // 订阅的平台筛选用「分组平台」语义，必须把后端目录不下发的 composite 补回来
+    expect(source).toMatch(/const platformFilterOptions[\s\S]*?withCompositePlatformOption/)
   })
 
   it('uses the shared platform catalog on the groups page', () => {
     const source = readSource('src/views/admin/GroupsView.vue')
     // GroupsView 这个文件统一用双引号，断言不能写死引号风格
-    expect(source).toMatch(/import\s*\{\s*CORE_PLATFORM_OPTIONS\s*\}\s*from\s*['"]@\/utils\/platformOptions['"]/)
-    expect(source).toMatch(/const platformFilterOptions[\s\S]*?\.\.\.CORE_PLATFORM_OPTIONS/)
+    expect(source).toMatch(
+      /import\s*\{[^}]*CORE_PLATFORM_OPTIONS[^}]*\}\s*from\s*['"]@\/utils\/platformOptions['"]/
+    )
+    // 创建/编辑分组的下拉与列表筛选都以共享目录为基础，并补回 composite
+    expect(source).toMatch(/const groupPlatformOptions[\s\S]*?withCompositePlatformOption/)
+    expect(source).toMatch(/const platformFilterOptions[\s\S]*?groupPlatformOptions\.value/)
     // composite 是分组聚合类型、不是具体上游，不能作为复合路由的目标平台
     expect(source).toMatch(/compositeRoutePlatformOptions[\s\S]*?value !== "composite"/)
   })

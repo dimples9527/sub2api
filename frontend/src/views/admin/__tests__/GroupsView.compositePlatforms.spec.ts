@@ -15,10 +15,20 @@ describe('GroupsView Composite route options', () => {
     const source = readFileSync(resolve('src/views/admin/GroupsView.vue'), 'utf8')
 
     // GroupsView 这个文件统一用双引号，断言不能写死引号风格
-    expect(source).toMatch(/import\s*\{\s*CORE_PLATFORM_OPTIONS\s*\}\s*from\s*['"]@\/utils\/platformOptions['"]/)
+    expect(source).toMatch(
+      /import\s*\{[^}]*CORE_PLATFORM_OPTIONS[^}]*\}\s*from\s*['"]@\/utils\/platformOptions['"]/
+    )
     // 复合路由的目标平台必须是具体上游，composite 只能被过滤掉
     expect(source).toMatch(
       /compositeRoutePlatformOptions[\s\S]*?CORE_PLATFORM_OPTIONS\.filter\([\s\S]*?value !== "composite"/
     )
+  })
+
+  it('keeps composite selectable when creating or editing a group', () => {
+    const source = readFileSync(resolve('src/views/admin/GroupsView.vue'), 'utf8')
+
+    // 后端 /admin/platforms 不下发 composite，分组创建/编辑必须把它补回来
+    expect(source).toMatch(/const groupPlatformOptions[\s\S]*?withCompositePlatformOption/)
+    expect(source).toMatch(/const platformOptions[\s\S]*?groupPlatformOptions\.value/)
   })
 })

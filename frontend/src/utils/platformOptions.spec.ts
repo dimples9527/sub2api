@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { applyPlatformCatalog, buildPlatformOptions, CORE_PLATFORM_CODES, CORE_PLATFORM_OPTIONS } from './platformOptions'
+import {
+  applyPlatformCatalog,
+  buildPlatformOptions,
+  CORE_PLATFORM_CODES,
+  CORE_PLATFORM_OPTIONS,
+  withCompositePlatformOption,
+} from './platformOptions'
 
 describe('platform options', () => {
   it('contains all framework core platforms in one stable order', () => {
@@ -63,5 +69,31 @@ describe('platform options', () => {
       value: 'new-framework-platform',
       label: 'New Framework Platform',
     })
+  })
+})
+
+describe('group platform options', () => {
+  it('appends composite after concrete platforms', () => {
+    expect(
+      withCompositePlatformOption([{ value: 'openai', label: 'OpenAI' }], 'Composite'),
+    ).toEqual([
+      { value: 'openai', label: 'OpenAI' },
+      { value: 'composite', label: 'Composite' },
+    ])
+  })
+
+  it('keeps composite last and replaces its label when the catalog already has it', () => {
+    expect(
+      withCompositePlatformOption(
+        [
+          { value: 'composite', label: 'Composite' },
+          { value: 'openai', label: 'OpenAI' },
+        ],
+        '组合',
+      ),
+    ).toEqual([
+      { value: 'openai', label: 'OpenAI' },
+      { value: 'composite', label: '组合' },
+    ])
   })
 })

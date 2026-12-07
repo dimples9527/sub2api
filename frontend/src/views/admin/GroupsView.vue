@@ -4195,7 +4195,7 @@ import type {
   GroupPlatform,
   SubscriptionType,
 } from "@/types";
-import { CORE_PLATFORM_OPTIONS } from "@/utils/platformOptions";
+import { CORE_PLATFORM_OPTIONS, withCompositePlatformOption } from "@/utils/platformOptions";
 import type { Column } from "@/components/common/types";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import TablePageLayout from "@/components/layout/TablePageLayout.vue";
@@ -4528,15 +4528,23 @@ const exclusiveOptions = computed(() => [
   { value: "false", label: t("admin.groups.nonExclusive") },
 ]);
 
-const platformOptions = computed(() =>
-  CORE_PLATFORM_OPTIONS.filter(
-    (option) => !authStore.isSimpleMode || option.value !== "composite",
-  ),
-);
+// 后端平台目录（/admin/platforms）只下发具体平台，会整体覆盖 CORE_PLATFORM_OPTIONS，
+// 所以分组可选的 composite 必须在这里补回；simple 模式不提供 composite 分组。
+const groupPlatformOptions = computed(() => {
+  if (authStore.isSimpleMode) {
+    return CORE_PLATFORM_OPTIONS.filter((option) => option.value !== "composite");
+  }
+  return withCompositePlatformOption(
+    CORE_PLATFORM_OPTIONS,
+    t("admin.groups.platforms.composite"),
+  );
+});
+
+const platformOptions = computed(() => groupPlatformOptions.value);
 
 const platformFilterOptions = computed(() => [
   { value: "", label: t("admin.groups.allPlatforms") },
-  ...CORE_PLATFORM_OPTIONS,
+  ...groupPlatformOptions.value,
 ]);
 
 // composite 是分组聚合类型、不是具体上游，不能作为复合路由的目标平台。

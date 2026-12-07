@@ -906,7 +906,7 @@ import {
   isOneTimeDailyQuota,
   type RemainingDurationParts
 } from '@/utils/subscriptionQuota'
-import { CORE_PLATFORM_OPTIONS } from '@/utils/platformOptions'
+import { CORE_PLATFORM_OPTIONS, withCompositePlatformOption } from '@/utils/platformOptions'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -1153,7 +1153,10 @@ const groupOptions = computed(() => [
 
 const platformFilterOptions = computed(() => [
   { value: '', label: t('admin.subscriptions.allPlatforms') },
-  ...CORE_PLATFORM_OPTIONS,
+  ...withCompositePlatformOption(
+    CORE_PLATFORM_OPTIONS,
+    t('admin.groups.platforms.composite'),
+  ),
 ])
 
 // Group options for assign (only subscription type groups)
