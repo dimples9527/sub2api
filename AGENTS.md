@@ -6,8 +6,9 @@
 
 ## 框架与非框架代码边界
 
-- 本项目约定：模型监控模块、供应商管理模块以及模型广场模块属于非框架业务代码；除上述模块外的代码默认属于框架本身。
+- 本项目约定：模型监控模块、供应商管理模块、模型广场模块以及模型降智检测模块属于非框架业务代码；除上述模块外的代码默认属于框架本身。
 - 模型监控相关的后端路由、处理器、服务、仓储、测试，以及 `frontend/src/views/admin/model-monitor`、模型监控 API 和模型监控静态页面，均按非框架业务代码管理。
+- 模型降智检测相关的后端路由、处理器、服务、仓储、迁移与测试（`backend/internal/**/model_degradation*`、`model_audit_runs` / `model_audit_items` 表及其 `model_audit_*` 迁移），以及 `frontend/src/views/user/ModelDegradationView.vue`、`frontend/src/api/modelDegradation.ts` 与 `modelDegradation` 命名空间下的文案，均按非框架业务代码管理。该类改动若必须触碰框架共享文件（如全局 i18n 文案、路由注册），只允许保留最小接入，并在改动说明中写明原因与范围。
 - 供应商管理相关的后端路由、处理器、服务、仓储、测试，以及 `frontend/src/views/admin/supplier-management`、供应商管理 API，均按非框架业务代码管理。
 - 模型广场相关的后端处理器、路由、测试，以及模型广场前端组件、视图、API 和测试，均按非框架业务代码管理；其中管理端模型广场当前位于 `frontend/src/views/admin/upstream-management/ModelSquareView.vue`，不得仅因目录名称将其误判为框架代码。
 - 新增功能应优先放入对应的非框架业务模块，避免把业务规则、业务数据、页面和模块专用组件写入框架代码。只有在现有程序没有扩展点时，才允许保留最小的框架接入代码，并在改动说明中明确接入原因和范围。
