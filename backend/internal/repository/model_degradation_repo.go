@@ -21,7 +21,7 @@ func NewModelDegradationRepository(db *sql.DB) service.ModelDegradationRepositor
 
 // 带 `r.` 前缀：读历史要 LEFT JOIN users 带出发起者邮箱，不带前缀 id 会二义。
 const modelDegradationRunColumns = `r.id, r.user_id, r.base_url, r.model_id, r.protocol, r.reasoning_effort,
-       r.render_timeout_seconds,
+       r.render_timeout_seconds, r.max_output_tokens,
        r.status, r.verdict, r.logic_passed, r.logic_total, r.render_verdict, r.error_message,
        r.duration_ms, r.created_at, r.completed_at, r.group_id, r.group_name`
 
@@ -42,10 +42,10 @@ func (r *modelDegradationRepository) CreateRun(ctx context.Context, run *service
 
 	query := `
 INSERT INTO model_audit_runs
-    (user_id, base_url, model_id, protocol, reasoning_effort, render_timeout_seconds,
+    (user_id, base_url, model_id, protocol, reasoning_effort, render_timeout_seconds, max_output_tokens,
      status, verdict, logic_passed, logic_total,
      render_verdict, error_message, duration_ms, group_id, group_name)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 RETURNING id, created_at`
 
 	return r.db.QueryRowContext(ctx, query,
@@ -55,6 +55,7 @@ RETURNING id, created_at`
 		run.Protocol,
 		run.ReasoningEffort,
 		run.RenderTimeoutSeconds,
+		run.MaxOutputTokens,
 		run.Status,
 		run.Verdict,
 		run.LogicPassed,
@@ -166,6 +167,7 @@ func (r *modelDegradationRepository) GetRun(ctx context.Context, runID int64) (*
 		&run.Protocol,
 		&run.ReasoningEffort,
 		&run.RenderTimeoutSeconds,
+		&run.MaxOutputTokens,
 		&run.Status,
 		&run.Verdict,
 		&run.LogicPassed,
@@ -256,6 +258,7 @@ ORDER BY r.created_at DESC, r.id DESC`,
 			&run.Protocol,
 			&run.ReasoningEffort,
 			&run.RenderTimeoutSeconds,
+			&run.MaxOutputTokens,
 			&run.Status,
 			&run.Verdict,
 			&run.LogicPassed,

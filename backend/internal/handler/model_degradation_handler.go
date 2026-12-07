@@ -36,8 +36,11 @@ type modelDegradationStartRequest struct {
 	Protocol        string `json:"protocol"`
 	ReasoningEffort string `json:"reasoning_effort"`
 	// RenderTimeoutSeconds 生成题的单题超时（秒）；不传或 0 用服务端默认值（15 分钟）。
-	RenderTimeoutSeconds int      `json:"render_timeout_seconds"`
-	Tasks                []string `json:"tasks"`
+	RenderTimeoutSeconds int `json:"render_timeout_seconds"`
+	// MaxOutputTokens 输出上限（token，含推理 token）；不传或 0 按协议与模型取默认档
+	// （messages: haiku 等老模型 8192、其余 32000；chat / responses: 16000）。
+	MaxOutputTokens int      `json:"max_output_tokens"`
+	Tasks           []string `json:"tasks"`
 	// Questions 本次要跑的具体题目。不传则按 Tasks 跑该类型下的全部预制题。
 	Questions []modelDegradationQuestionRequest `json:"questions"`
 }
@@ -98,16 +101,19 @@ type modelDegradationRunResponse struct {
 	Protocol        string `json:"protocol"`
 	ReasoningEffort string `json:"reasoning_effort"`
 	// RenderTimeoutSeconds 本次检测生成题的单题超时（秒）。
-	RenderTimeoutSeconds int        `json:"render_timeout_seconds"`
-	Status               string     `json:"status"`
-	Verdict              string     `json:"verdict"`
-	LogicPassed          int        `json:"logic_passed"`
-	LogicTotal           int        `json:"logic_total"`
-	RenderVerdict        string     `json:"render_verdict"`
-	ErrorMessage         string     `json:"error_message"`
-	DurationMs           int        `json:"duration_ms"`
-	CreatedAt            time.Time  `json:"created_at"`
-	CompletedAt          *time.Time `json:"completed_at,omitempty"`
+	RenderTimeoutSeconds int `json:"render_timeout_seconds"`
+	// MaxOutputTokens 本次检测实际使用的输出上限（token，含推理 token）。
+	// 新记录一定是解析后的确定值；0 只出现在本次改动之前的历史行上。
+	MaxOutputTokens int        `json:"max_output_tokens"`
+	Status          string     `json:"status"`
+	Verdict         string     `json:"verdict"`
+	LogicPassed     int        `json:"logic_passed"`
+	LogicTotal      int        `json:"logic_total"`
+	RenderVerdict   string     `json:"render_verdict"`
+	ErrorMessage    string     `json:"error_message"`
+	DurationMs      int        `json:"duration_ms"`
+	CreatedAt       time.Time  `json:"created_at"`
+	CompletedAt     *time.Time `json:"completed_at,omitempty"`
 	// Retrying 这轮检测当前是否正有一次自动重试在进行（含退避等待期）。
 	// 只在一轮仍在执行期间可能为 true；前端据此把状态文字切成「重试中」。
 	Retrying bool                           `json:"retrying"`
@@ -146,6 +152,7 @@ func (h *ModelDegradationHandler) Start(c *gin.Context) {
 		Protocol:             req.Protocol,
 		ReasoningEffort:      req.ReasoningEffort,
 		RenderTimeoutSeconds: req.RenderTimeoutSeconds,
+		MaxOutputTokens:      req.MaxOutputTokens,
 		Tasks:                req.Tasks,
 		Questions:            modelDegradationQuestionsFromRequest(req.Questions),
 	})
@@ -442,6 +449,7 @@ func modelDegradationRunToResponse(run *service.ModelDegradationRun, viewerID in
 		Protocol:             run.Protocol,
 		ReasoningEffort:      run.ReasoningEffort,
 		RenderTimeoutSeconds: run.RenderTimeoutSeconds,
+		MaxOutputTokens:      run.MaxOutputTokens,
 		Status:               run.Status,
 		Verdict:              run.Verdict,
 		LogicPassed:          run.LogicPassed,

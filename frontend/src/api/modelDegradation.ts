@@ -56,6 +56,19 @@ export const MODEL_AUDIT_RENDER_TIMEOUT_DEFAULT_MINUTES = 15
 export const MODEL_AUDIT_RENDER_TIMEOUT_MIN_MINUTES = 1
 export const MODEL_AUDIT_RENDER_TIMEOUT_MAX_MINUTES = 60
 
+/**
+ * 输出上限（token，含推理 token）的常用档位。
+ *
+ * 只是常用值，用户可以直接输入区间内的任意整数；不填表示按协议与模型自动取档
+ * （Anthropic 老模型 8192、新一代 32000；chat / responses 16000）。
+ * 区间与后端 modelDegradationMaxOutputTokensMin/Max 一致，改动时要一起改。
+ */
+export const MODEL_AUDIT_MAX_OUTPUT_TOKENS = [8192, 16000, 32000, 64000] as const
+
+/** 输出上限的可调范围（token），与后端 Min/Max 一致。 */
+export const MODEL_AUDIT_MAX_OUTPUT_TOKENS_MIN = 1024
+export const MODEL_AUDIT_MAX_OUTPUT_TOKENS_MAX = 64000
+
 export interface ModelDegradationItem {
   task_type: ModelDegradationTaskType
   task_key: string
@@ -79,6 +92,11 @@ export interface ModelDegradationRun {
   reasoning_effort: ModelDegradationReasoningEffort
   /** 本次检测生成题的单题超时（秒）。 */
   render_timeout_seconds: number
+  /**
+   * 本次检测实际使用的输出上限（token，含推理 token）。
+   * 新记录一定是解析后的确定值；0 只出现在该字段上线之前的历史行上。
+   */
+  max_output_tokens: number
   status: ModelDegradationRunStatus
   verdict: ModelDegradationVerdict
   logic_passed: number
@@ -111,6 +129,11 @@ export interface StartModelDegradationPayload {
   reasoning_effort?: ModelDegradationReasoningEffort
   /** 生成题的单题超时（秒）；不传表示用服务端默认值（15 分钟）。 */
   render_timeout_seconds?: number
+  /**
+   * 输出上限（token，含推理 token）；不传表示按协议与模型自动取档。
+   * 取值需落在 MODEL_AUDIT_MAX_OUTPUT_TOKENS_MIN~MAX 之间。
+   */
+  max_output_tokens?: number
   tasks?: ModelDegradationTaskType[]
   /** 本次要跑的具体题目；不传则按 tasks 跑该类型下的全部预制题。 */
   questions?: ModelDegradationQuestionPayload[]

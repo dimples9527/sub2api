@@ -786,6 +786,14 @@ export default {
       renderTimeoutSearchPlaceholder: 'Type minutes',
       renderTimeoutUnit: '{minutes} min',
       renderTimeoutCreatablePrefix: 'Set',
+      maxOutputTokens: 'Output cap',
+      maxOutputTokensPlaceholder: 'Auto',
+      maxOutputTokensSearchPlaceholder: 'Type a token count',
+      maxOutputTokensUnit: '{tokens} tokens',
+      maxOutputTokensCreatablePrefix: 'Set',
+      // "Auto" = leave it to the server, which picks by protocol and model
+      // (Anthropic legacy models 8192, current ones 32000).
+      maxOutputTokensAuto: 'Auto (by protocol and model)',
       tasks: 'Checks',
       taskLogic: 'Logic questions',
       taskRender: 'Rendering task',
@@ -830,6 +838,8 @@ export default {
       reasoningEffort: 'Thinking level',
       reasoningEffortUnset: 'Not set',
       renderTimeout: 'Rendering timeout',
+      maxOutputTokens: 'Output cap',
+      maxOutputTokensUnset: 'Not recorded',
       renderOk: 'Structurally complete',
       renderGenerated: 'Generated',
       renderDegraded: 'Degraded',
@@ -840,6 +850,8 @@ export default {
       passed: 'Passed',
       failed: 'Failed',
       unknown: 'No response',
+      // The render task hit the output cap midway: partial artwork is kept, but it is incomplete
+      truncated: 'Truncated',
       generated: 'Generated',
       preview: 'Artwork preview'
     },
@@ -914,6 +926,7 @@ export default {
       needQuestion: 'Select or write at least one question',
       needCustomExpected: 'A custom logic question needs an expected answer',
       needRenderTimeout: 'Rendering timeout must be between {min} and {max} minutes',
+      needMaxOutputTokens: 'Output cap must be between {min} and {max} tokens',
       startFailed: 'Failed to start the check',
       modelsFailed: 'Failed to fetch the model list',
       loadTasksFailed: 'Failed to load the question bank',

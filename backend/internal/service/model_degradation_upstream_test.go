@@ -89,6 +89,7 @@ func TestExtractModelDegradationMessagesStreamRequiresMessageStop(t *testing.T) 
 }
 
 // stop_reason=max_tokens 说明输出被本地上限截断：内容不完整，且重试无意义。
+// 已经收到的正文必须随错误一起带出来 —— 整题仍判未响应，但半截作品要留住。
 func TestExtractModelDegradationMessagesStreamRejectsTruncatedOutput(t *testing.T) {
 	raw := "event: content_block_delta\n" +
 		"data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"<svg>\"}}\n\n" +
@@ -104,6 +105,7 @@ func TestExtractModelDegradationMessagesStreamRejectsTruncatedOutput(t *testing.
 	require.ErrorAs(t, err, &upstreamErr)
 	require.Contains(t, upstreamErr.Message, "max_tokens")
 	require.False(t, upstreamErr.Retryable)
+	require.Equal(t, "<svg>", modelDegradationPartialOutput(err))
 }
 
 // 空响应要给明确诊断，不能静默返回空字符串被当成「模型没产出」。

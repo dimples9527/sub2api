@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -64,20 +65,26 @@ const (
 	modelDegradationModelsTimeout = 20 * time.Second
 	// Anthropic Messages 必须显式声明 API 版本，缺失会直接 400。
 	modelDegradationAnthropicVersion = "2023-06-01"
-	// Anthropic Messages 的 max_tokens 是必填项。
+	// Anthropic Messages 的 max_tokens 是必填项，且各代模型的上限并不一致：
+	// 老 haiku / claude-2 / claude-3 只有 4096 或 8192，传超了直接 400；
+	// 新一代 opus / sonnet 能到 32k 以上。因此这里分两档，默认值按模型名现算
+	// （见 modelDegradationDefaultMaxOutputTokens），而不是像 chat / responses
+	// 那样只用一个统一常量。
 	//
-	// 取 8192 而不是跟 chat / responses 一样用 16000：Anthropic 各代模型的
-	// max_tokens 上限不一致（老 haiku 只有 4096/8192），传超了直接 400，
-	// 而 8192 是所有在用模型都能接受的最大公约数，约合 28KB 源码 ——
-	// 生成题的实测输出在 11~31KB，够用。
-	//
-	// 也不能沿用原先的 4096：那是按「回答很短」估的，只够 12~16KB，
-	// 稍长一点就会被 stop_reason=max_tokens 截成半截 SVG（见流式解析里的处理）。
-	modelDegradationAnthropicMaxTokens = 8192
+	// 为什么不能统一压到 8192：opus 这类模型把思考与正文算进同一个预算，生成题
+	// 又要求整份 SVG 源码（实测 11~31KB），8192 很容易在生成中途撞顶，整题只剩
+	// 「未响应」（生产实测 claude-opus-5-5 跑到 98s 被截断）。也不能统一抬到 32k：
+	// 老 haiku 会直接 400，把本来能跑的模型跑成失败。
+	modelDegradationAnthropicMaxTokensLegacy = 8192
+	modelDegradationAnthropicMaxTokensModern = 32000
 	// chat / responses 的输出上限（含推理 token）。对齐 manxue-ai 的默认值：
 	// 不封顶时推理模型会按模型自身极限思考生成（可达 128k），单题明显更慢、
 	// 更容易撞上超时；封顶后思考与生成的总量可控。
 	modelDegradationMaxOutputTokens = 16000
+	// 每轮可覆盖的输出上限范围（token）。下限比逻辑题的一句话还小就没有意义；
+	// 上限取 64000：再高的取值已超出在用模型的实际能力，只会换回一次 400。
+	modelDegradationMaxOutputTokensMin = 1024
+	modelDegradationMaxOutputTokensMax = 64000
 	// 各协议在 Base URL 之后要拼的终端路径。
 	modelDegradationChatCompletionsPath = "/chat/completions"
 	modelDegradationResponsesPath       = "/responses"
@@ -116,6 +123,75 @@ func normalizeModelDegradationRenderTimeout(seconds int) (int, error) {
 		return 0, fmt.Errorf("生成题超时需在 %d~%d 分钟之间", minSeconds/60, maxSeconds/60)
 	}
 	return seconds, nil
+}
+
+// normalizeModelDegradationMaxOutputTokens 校验并归一化每轮覆盖的输出上限（token）。
+//
+// 0 合法且含义是「不指定」—— 具体数值由协议与模型名决定（见
+// modelDegradationDefaultMaxOutputTokens）。其余取值必须落在可调范围内：
+// 放行一个超出模型能力的值只会换回一次难懂的 400，不如在这里明确拒绝。
+func normalizeModelDegradationMaxOutputTokens(tokens int) (int, error) {
+	if tokens <= 0 {
+		return 0, nil
+	}
+	if tokens < modelDegradationMaxOutputTokensMin || tokens > modelDegradationMaxOutputTokensMax {
+		return 0, fmt.Errorf(
+			"输出上限需在 %d~%d tokens 之间",
+			modelDegradationMaxOutputTokensMin,
+			modelDegradationMaxOutputTokensMax,
+		)
+	}
+	return tokens, nil
+}
+
+// modelDegradationLegacyClaudePattern 匹配「只能收 8192 max_tokens」的老一代 Claude。
+//
+// claude-2 / claude-2.1 / claude-3 / claude-3-5-sonnet / claude-instant 都在这一代；
+// 后面必须紧跟分隔符或结尾，否则 claude-35 之类的幻名会被误判进来。
+var modelDegradationLegacyClaudePattern = regexp.MustCompile(`claude-(?:2|3)(?:$|[-._@:])`)
+
+// modelDegradationAnthropicNeedsLegacyMaxTokens 判断这个名字是否属于「只能收 8192」的一代。
+//
+// 名字里带 haiku 的一律保守：haiku 各代的上限普遍比 opus / sonnet 低一档。
+// 认不出的名字按新一代处理 —— 这条链路本来就只在 Anthropic 协议下使用，绝大多数是
+// Claude 家族；万一遇到真的老模型，上游会明确回 400 参数错误，比默认撞顶更好定位。
+func modelDegradationAnthropicNeedsLegacyMaxTokens(modelID string) bool {
+	name := strings.ToLower(strings.TrimSpace(modelID))
+	if name == "" {
+		return false
+	}
+	if strings.Contains(name, "haiku") || strings.Contains(name, "instant") {
+		return true
+	}
+	return modelDegradationLegacyClaudePattern.MatchString(name)
+}
+
+// modelDegradationDefaultMaxOutputTokens 按协议与模型给出默认输出上限（token）。
+//
+// chat / responses 沿用统一值；messages 按模型分两档（见常量处的说明）。
+func modelDegradationDefaultMaxOutputTokens(protocol, modelID string) int {
+	if protocol != ModelDegradationProtocolMessages {
+		return modelDegradationMaxOutputTokens
+	}
+	if modelDegradationAnthropicNeedsLegacyMaxTokens(modelID) {
+		return modelDegradationAnthropicMaxTokensLegacy
+	}
+	return modelDegradationAnthropicMaxTokensModern
+}
+
+// modelDegradationEffectiveMaxOutputTokens 本次请求实际使用的输出上限：
+// 用户显式指定优先，否则按协议与模型取默认档。
+func modelDegradationEffectiveMaxOutputTokens(protocol, modelID string, configured int) int {
+	if configured > 0 {
+		return configured
+	}
+	return modelDegradationDefaultMaxOutputTokens(protocol, modelID)
+}
+
+// maxOutputTokens 本次检测实际使用的输出上限。入参在校验阶段已解析成确定值，
+// 这里再兜一次默认档，避免老调用方（不带该字段）拿到 0 传给上游。
+func (in ModelDegradationInput) maxOutputTokens() int {
+	return modelDegradationEffectiveMaxOutputTokens(in.Protocol, in.ModelID, in.MaxOutputTokens)
 }
 
 // modelDegradationTerminalPaths 已知的终端路径，用来剥掉用户可能直接粘进来的完整端点。
@@ -237,6 +313,7 @@ func (s *ModelDegradationService) Start(ctx context.Context, userID int64, input
 		Protocol:             normalized.Protocol,
 		ReasoningEffort:      normalized.ReasoningEffort,
 		RenderTimeoutSeconds: normalized.RenderTimeoutSeconds,
+		MaxOutputTokens:      normalized.MaxOutputTokens,
 		Status:               ModelDegradationStatusRunning,
 		Verdict:              ModelDegradationVerdictUnknown,
 	}
@@ -467,6 +544,14 @@ func (s *ModelDegradationService) validateInput(input ModelDegradationInput) (Mo
 		return ModelDegradationInput{}, err
 	}
 
+	// 输出上限在校验阶段就解析成确定值：这样落库、构建请求、界面展示三处
+	// 看到的是同一个数字，不会再各自推一遍默认档。
+	maxOutputTokens, err := normalizeModelDegradationMaxOutputTokens(input.MaxOutputTokens)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	maxOutputTokens = modelDegradationEffectiveMaxOutputTokens(protocol, modelID, maxOutputTokens)
+
 	// 题目在入参校验阶段就定下来：这样「题号不存在 / 没填期望答案」这类错误
 	// 会在建 run 记录之前以 400 返回，而不是变成一个跑完才发现失败的记录。
 	questions, err := resolveModelDegradationQuestions(input.Tasks, input.Questions)
@@ -481,6 +566,7 @@ func (s *ModelDegradationService) validateInput(input ModelDegradationInput) (Mo
 		Protocol:             protocol,
 		ReasoningEffort:      effort,
 		RenderTimeoutSeconds: renderTimeout,
+		MaxOutputTokens:      maxOutputTokens,
 		Tasks:                input.Tasks,
 		Questions:            questions,
 	}, nil
@@ -650,6 +736,13 @@ func (s *ModelDegradationService) runRenderTask(ctx context.Context, runID int64
 	if err != nil {
 		item.Verdict = ModelDegradationItemUnknown
 		item.Detail = modelDegradationFailureDetail(err)
+		// 撞上本地上限时保留已生成的那半截：整题仍判未响应（作品确实不完整），
+		// 但横评时能看出模型画到哪一步，也便于判断是上限太小还是模型跑偏。
+		// 明细里补上本次实际上限，用户才知道该往哪里调。
+		if partial := modelDegradationPartialOutput(err); partial != "" {
+			item.Response = partial
+			item.Detail = fmt.Sprintf("%s（本次上限 %d tokens）", item.Detail, input.maxOutputTokens())
+		}
 		return item
 	}
 
@@ -689,6 +782,10 @@ type modelDegradationUpstreamRequest struct {
 func buildModelDegradationUpstreamRequest(input ModelDegradationInput, prompt string) (modelDegradationUpstreamRequest, error) {
 	headers := map[string]string{"Content-Type": "application/json"}
 
+	// 输出上限：用户显式指定优先，否则按协议与模型取默认档（见常量处的说明）。
+	// 三种协议用三种字段名，但语义相同，所以只算一次。
+	maxOutputTokens := input.maxOutputTokens()
+
 	var (
 		terminalPath string
 		payload      map[string]any
@@ -708,7 +805,7 @@ func buildModelDegradationUpstreamRequest(input ModelDegradationInput, prompt st
 		headers["Accept"] = "text/event-stream"
 		payload = map[string]any{
 			"model":      input.ModelID,
-			"max_tokens": modelDegradationAnthropicMaxTokens,
+			"max_tokens": maxOutputTokens,
 			"stream":     true,
 			"messages": []map[string]string{
 				{"role": "user", "content": prompt},
@@ -732,7 +829,7 @@ func buildModelDegradationUpstreamRequest(input ModelDegradationInput, prompt st
 			"input":  prompt,
 			"stream": true,
 			// 对齐 manxue-ai：给输出封顶（含推理 token），并声明不留存会话。
-			"max_output_tokens": modelDegradationMaxOutputTokens,
+			"max_output_tokens": maxOutputTokens,
 			"store":             false,
 		}
 		if input.ReasoningEffort != "" {
@@ -750,7 +847,7 @@ func buildModelDegradationUpstreamRequest(input ModelDegradationInput, prompt st
 			},
 			"stream": false,
 			// 对齐 manxue-ai：max_completion_tokens 给输出封顶（含推理 token）。
-			"max_completion_tokens": modelDegradationMaxOutputTokens,
+			"max_completion_tokens": maxOutputTokens,
 		}
 		// 未指定推理程度时不带该字段：上游未必接受这个参数，
 		// 无谓地传一个值只会把「上游不支持」变成一次莫名其妙的 400。

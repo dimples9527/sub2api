@@ -68,6 +68,12 @@ type modelDegradationUpstreamError struct {
 	Status int
 	// Retryable 这次失败是否值得重跑。
 	Retryable bool
+	// Partial 输出被本地上限（max_tokens）截断时，已经收到的正文。
+	//
+	// 只在「截断」这一类失败上非空：整轮判定仍是未响应，但半截作品要留给用户看 ——
+	// 横评时能看出模型画到哪一步，也便于判断到底是上限太小还是模型本身跑偏。
+	// 其它失败（网络中断、上游报错）拿不到可信的正文，这里保持为空。
+	Partial string
 }
 
 func (e *modelDegradationUpstreamError) Error() string { return e.Message }
@@ -305,6 +311,21 @@ func modelDegradationFailureDetail(err error) string {
 		return upstreamErr.Message
 	}
 	return "上游请求失败：" + err.Error()
+}
+
+// modelDegradationPartialOutput 取出「被输出上限截断」时已经收到的正文。
+//
+// 只有截断这一类失败会带 Partial：其余失败（网络中断、上游报错）拿到的半截内容
+// 不可信，宁可不展示，也不要把解析到一半的东西当作品。
+func modelDegradationPartialOutput(err error) string {
+	if err == nil {
+		return ""
+	}
+	var upstreamErr *modelDegradationUpstreamError
+	if errors.As(err, &upstreamErr) {
+		return strings.TrimSpace(upstreamErr.Partial)
+	}
+	return ""
 }
 
 // diagnoseModelDegradationBodyError 2xx 响应体里带着上游错误对象。
@@ -567,11 +588,14 @@ func extractModelDegradationMessagesStream(raw []byte) (string, error) {
 		case "message_delta":
 			// 达到 max_tokens 时上游会正常收尾（有 message_stop），但内容是半截的。
 			// 本地参数决定的上限，重试只会再烧一次额度，所以不标记可重试。
+			// 已收到的正文随错误一起带出去：整题仍判未响应，但半截作品要留住，
+			// 否则用户只看到「未响应」，无从判断是上限太小还是模型跑偏。
 			if event.Delta.StopReason == "max_tokens" {
 				return "", &modelDegradationUpstreamError{
 					Message:   "上游输出达到 max_tokens 上限，作品可能不完整，请调高输出上限或换更短的题目",
 					Status:    200,
 					Retryable: false,
+					Partial:   builder.String(),
 				}
 			}
 		case "message_stop":

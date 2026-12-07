@@ -297,6 +297,20 @@
                     :search-placeholder="t('modelDegradation.form.renderTimeoutSearchPlaceholder')"
                   />
                 </div>
+                <div class="ma-field">
+                  <span class="ma-label">{{ t('modelDegradation.form.maxOutputTokens') }}</span>
+                  <Select
+                    v-model="form.maxOutputTokens"
+                    :options="maxOutputTokensOptions"
+                    :placeholder="t('modelDegradation.form.maxOutputTokensPlaceholder')"
+                    :aria-label="t('modelDegradation.form.maxOutputTokens')"
+                    :disabled="busy"
+                    searchable
+                    creatable
+                    :creatable-prefix="t('modelDegradation.form.maxOutputTokensCreatablePrefix')"
+                    :search-placeholder="t('modelDegradation.form.maxOutputTokensSearchPlaceholder')"
+                  />
+                </div>
               </div>
               <div class="ma-submit">
                 <button
@@ -492,6 +506,10 @@
                   <div>
                     <dt>{{ t('modelDegradation.metrics.renderTimeout') }}</dt>
                     <dd>{{ renderTimeoutLabel(currentRun.render_timeout_seconds) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('modelDegradation.metrics.maxOutputTokens') }}</dt>
+                    <dd>{{ maxOutputTokensLabel(currentRun.max_output_tokens) }}</dd>
                   </div>
                   <div>
                     <dt>{{ t('modelDegradation.metrics.duration') }}</dt>
@@ -1012,6 +1030,9 @@ import Icon from '@/components/icons/Icon.vue'
 import Input from '@/components/common/Input.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import modelDegradationAPI, {
+  MODEL_AUDIT_MAX_OUTPUT_TOKENS,
+  MODEL_AUDIT_MAX_OUTPUT_TOKENS_MAX,
+  MODEL_AUDIT_MAX_OUTPUT_TOKENS_MIN,
   MODEL_AUDIT_PROTOCOLS,
   MODEL_AUDIT_REASONING_EFFORTS,
   MODEL_AUDIT_RENDER_TIMEOUT_DEFAULT_MINUTES,
@@ -1098,12 +1119,27 @@ const readRenderTimeoutMinutes = (raw: unknown): string => {
   return String(parsed)
 }
 
+// 输出上限同样是「档位 + 允许手输」：只有空串（不指定）与区间内的整数合法，
+// 存坏的怪值一律退回不指定，别把一个必然被后端拒绝的值填回输入框。
+const readMaxOutputTokens = (raw: unknown): string => {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (trimmed === '') return ''
+  const parsed = Number(trimmed)
+  if (!Number.isInteger(parsed)) return ''
+  if (parsed < MODEL_AUDIT_MAX_OUTPUT_TOKENS_MIN || parsed > MODEL_AUDIT_MAX_OUTPUT_TOKENS_MAX) {
+    return ''
+  }
+  return String(parsed)
+}
+
 const readLastSelection = (): {
   baseUrl: string
   protocol: ModelDegradationProtocol
   modelId: string
   reasoningEffort: ModelDegradationReasoningEffort
   renderTimeoutMinutes: string
+  maxOutputTokens: string
   renderScene: string
 } => {
   const empty = {
@@ -1117,6 +1153,9 @@ const readLastSelection = (): {
     // 空串仅作为「不指定」选项保留，不再是默认值。
     reasoningEffort: 'medium' as ModelDegradationReasoningEffort,
     renderTimeoutMinutes: String(MODEL_AUDIT_RENDER_TIMEOUT_DEFAULT_MINUTES),
+    // 空串 = 不指定输出上限，由服务端按协议与模型分档（messages 老模型 8192、
+    // 新一代 32000；chat / responses 16000）。
+    maxOutputTokens: '',
     // 空串 = 不限定场景（默认）。场景池由后端下发，前端不硬编码场景名。
     renderScene: ''
   }
@@ -1125,16 +1164,25 @@ const readLastSelection = (): {
     if (!raw) return empty
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return empty
-    const { v, baseUrl, protocol, modelId, reasoningEffort, renderTimeoutMinutes, renderScene } =
-      parsed as {
-        v?: unknown
-        baseUrl?: unknown
-        protocol?: unknown
-        modelId?: unknown
-        reasoningEffort?: unknown
-        renderTimeoutMinutes?: unknown
-        renderScene?: unknown
-      }
+    const {
+      v,
+      baseUrl,
+      protocol,
+      modelId,
+      reasoningEffort,
+      renderTimeoutMinutes,
+      maxOutputTokens,
+      renderScene
+    } = parsed as {
+      v?: unknown
+      baseUrl?: unknown
+      protocol?: unknown
+      modelId?: unknown
+      reasoningEffort?: unknown
+      renderTimeoutMinutes?: unknown
+      maxOutputTokens?: unknown
+      renderScene?: unknown
+    }
     // 档位必须仍在本版枚举里：旧版本存下的值（含空串）退回默认 medium，
     // 否则会把一个上游不认识的参数发出去，白白换回一次 400。
     const effort =
@@ -1156,6 +1204,7 @@ const readLastSelection = (): {
       // 免得界面上显示一个不会被发送的值（与切到该协议时的清空处理一致）。
       reasoningEffort: savedProtocol === 'messages' ? '' : effort,
       renderTimeoutMinutes: readRenderTimeoutMinutes(renderTimeoutMinutes),
+      maxOutputTokens: readMaxOutputTokens(maxOutputTokens),
       // 只有 v2 及以上的数据里，场景才确定是用户自己选的；v1（无版本字段）的
       // renderScene 混着上一版的默认值，按不限定场景处理（见 LAST_SELECTION_VERSION）。
       renderScene:
@@ -1182,6 +1231,9 @@ const form = reactive({
   // 生成题单题超时（分钟）。存字符串而不是数字：下拉是 creatable 的，
   // 用户手输时输入框会经过 "1"、"15" 这类半成品，用数字存会把输入卡住。
   renderTimeoutMinutes: lastSelection.renderTimeoutMinutes,
+  // 输出上限（token）。空串 = 不指定，服务端按协议与模型分档；
+  // 存字符串的理由同超时：creatable 下拉里会经过 "32" 这类半成品。
+  maxOutputTokens: lastSelection.maxOutputTokens,
   // 生成题的场景。空串 = 不限定场景（默认），选了才写进题面；切换后落盘。
   renderScene: lastSelection.renderScene,
   // 页签单选，一轮只跑一类。默认逻辑题：它最快、结果最直观，需要时切到生成题。
@@ -1199,6 +1251,7 @@ const persistLastSelection = () => {
         modelId: form.modelId,
         reasoningEffort: form.reasoningEffort,
         renderTimeoutMinutes: form.renderTimeoutMinutes,
+        maxOutputTokens: form.maxOutputTokens,
         renderScene: form.renderScene
       })
     )
@@ -1237,6 +1290,7 @@ watch(
     form.modelId,
     form.reasoningEffort,
     form.renderTimeoutMinutes,
+    form.maxOutputTokens,
     form.renderScene
   ],
   persistLastSelection
@@ -1262,6 +1316,18 @@ const renderTimeoutOptions = computed<SelectOption[]>(() =>
     label: t('modelDegradation.form.renderTimeoutUnit', { minutes })
   }))
 )
+
+// 输出上限：常用档位 + 「自动」（空串 = 交给服务端按协议与模型分档），
+// 同时允许手输区间内的任意整数。档位与区间跟后端 modelDegradationMaxOutputTokens* 同源。
+const maxOutputTokensOptions = computed<SelectOption[]>(() => [
+  { value: '', label: t('modelDegradation.form.maxOutputTokensAuto') },
+  ...MODEL_AUDIT_MAX_OUTPUT_TOKENS.map((tokens) => ({
+    value: String(tokens),
+    label: t('modelDegradation.form.maxOutputTokensUnit', {
+      tokens: tokens.toLocaleString('en-US')
+    })
+  }))
+])
 
 const running = ref(false)
 const currentRun = ref<ModelDegradationRun | null>(null)
@@ -2292,6 +2358,8 @@ const copyRunSummary = (run: ModelDegradationRun) => {
     `${t('modelDegradation.metrics.reasoningEffort')}: ${effortLabel(run.reasoning_effort)}`,
     `${t('modelDegradation.metrics.logic')}: ${run.logic_passed}/${run.logic_total}`,
     `${t('modelDegradation.metrics.render')}: ${renderVerdictLabel(run.render_verdict)}`,
+    // 带上输出上限：输出被截断时，这张摘要能直接说明当时卡在哪个数上。
+    `${t('modelDegradation.metrics.maxOutputTokens')}: ${maxOutputTokensLabel(run.max_output_tokens)}`,
     `${t('modelDegradation.metrics.duration')}: ${formatDuration(run.duration_ms)}`,
     formatDateTime(run.created_at),
     `${t('modelDegradation.history.upstream')}: ${run.base_url}`,
@@ -2392,6 +2460,18 @@ const formatDuration = (ms: number) => {
 const renderTimeoutLabel = (seconds: number) =>
   t('modelDegradation.form.renderTimeoutUnit', { minutes: Math.round(seconds / 60) })
 
+// 结果面板里的「输出上限」：库里存的是解析后的 token 数。
+// 0 只出现在该字段上线之前的历史行上 —— 那不叫「没设上限」，只是没记下来。
+const maxOutputTokensLabel = (tokens: number) => {
+  if (!tokens || tokens <= 0) return t('modelDegradation.metrics.maxOutputTokensUnset')
+  return t('modelDegradation.form.maxOutputTokensUnit', { tokens: tokens.toLocaleString('en-US') })
+}
+
+// 被输出上限截断的生成题：明明产出了一部分源码，标签就不能再说「未响应」，
+// 否则用户看不出「跑到一半被砍」和「压根没回」的区别。
+const isTruncatedRenderItem = (item: ModelDegradationItem) =>
+  item.task_type === 'render' && item.verdict !== 'generated' && !!item.response.trim()
+
 const itemBadgeClass = (item: ModelDegradationItem) => {
   if (item.verdict === 'ok') return 'is-ok'
   if (item.verdict === 'degraded') return 'is-degraded'
@@ -2403,6 +2483,7 @@ const itemBadgeLabel = (item: ModelDegradationItem) => {
   if (item.verdict === 'ok') return t('modelDegradation.item.passed')
   if (item.verdict === 'degraded') return t('modelDegradation.item.failed')
   if (item.verdict === 'generated') return t('modelDegradation.item.generated')
+  if (isTruncatedRenderItem(item)) return t('modelDegradation.item.truncated')
   return t('modelDegradation.item.unknown')
 }
 
@@ -2569,6 +2650,24 @@ const handleStart = async () => {
     )
     return
   }
+  // 输出上限同样是 creatable 下拉：空串表示交给服务端分档，其余必须是区间内的整数。
+  // 越界的值会被后端直接 400，先在本地说清楚。
+  const maxOutputTokensRaw = (form.maxOutputTokens ?? '').trim()
+  const maxOutputTokens = Number(maxOutputTokensRaw)
+  if (
+    maxOutputTokensRaw !== '' &&
+    (!Number.isInteger(maxOutputTokens) ||
+      maxOutputTokens < MODEL_AUDIT_MAX_OUTPUT_TOKENS_MIN ||
+      maxOutputTokens > MODEL_AUDIT_MAX_OUTPUT_TOKENS_MAX)
+  ) {
+    appStore.showError(
+      t('modelDegradation.errors.needMaxOutputTokens', {
+        min: MODEL_AUDIT_MAX_OUTPUT_TOKENS_MIN,
+        max: MODEL_AUDIT_MAX_OUTPUT_TOKENS_MAX
+      })
+    )
+    return
+  }
   if (selectedQuestions.value.length === 0) {
     appStore.showError(t('modelDegradation.errors.needQuestion'))
     return
@@ -2601,6 +2700,8 @@ const handleStart = async () => {
       reasoning_effort: form.reasoningEffort || undefined,
       // 只跑逻辑题时不带：这项对逻辑题不生效，写进记录里只会是噪音。
       render_timeout_seconds: needsRender ? renderTimeoutMinutes * 60 : undefined,
+      // 空串表示不指定，由服务端按协议与模型分档 —— 不带该字段即可。
+      max_output_tokens: maxOutputTokensRaw ? maxOutputTokens : undefined,
       tasks: form.tasks,
       questions
     })
@@ -3503,18 +3604,22 @@ onUnmounted(() => {
   align-items: flex-end;
   justify-content: space-between;
   gap: 14px 16px;
-  /* 四个下拉加两个按钮在窄卡片里放不下：允许换行，别把按钮挤到卡片外面。 */
+  /* 五个下拉加两个按钮在窄卡片里放不下：允许换行，别把按钮挤到卡片外面。 */
   flex-wrap: wrap;
 }
 
 .ma-selects {
   display: grid;
-  /* 四个下拉的宽度上限。用 minmax 而不是固定值：卡片在 1101px 附近最窄，
+  /* 五个下拉的宽度上限。用 minmax 而不是固定值：卡片在 1101px 附近最窄，
      固定宽会整块溢出（flex-wrap 只能挪整块，救不了比一行还宽的单个元素）。
      上限整体收窄过一轮：多了「生成题超时」这一列后，四个下拉的总宽一旦超过
      卡片内容宽，flex 换行会把两个按钮整块挤到下一行（换行按「不收缩的假设宽度」
-     判定，跟能不能挤下无关）。收窄后仍保持原有的换行时机。 */
-  grid-template-columns: minmax(0, 158px) minmax(0, 152px) minmax(0, 104px) minmax(0, 96px);
+     判定，跟能不能挤下无关）。收窄后仍保持原有的换行时机。
+     再收窄一轮：新增「输出上限」后列数从四变五，各列上限同步下调，
+     总宽只涨约 80px，换来的是宽屏上仍能一行放下全部下拉。 */
+  grid-template-columns:
+    minmax(0, 150px) minmax(0, 146px) minmax(0, 94px)
+    minmax(0, 92px) minmax(0, 100px);
   gap: 10px;
 }
 
@@ -5409,7 +5514,8 @@ onUnmounted(() => {
   }
 
   .ma-selects {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* 五个下拉在窄屏一行排不下：三列两行，比五列硬挤更可读。 */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .ma-submit {

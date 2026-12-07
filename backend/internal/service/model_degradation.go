@@ -126,15 +126,19 @@ type ModelDegradationRun struct {
 	// RenderTimeoutSeconds 本次检测生成题的单题超时（秒）。0 表示调用方没指定、按默认值处理。
 	// 取值范围见 modelDegradationRenderTaskTimeoutMin/Max。
 	RenderTimeoutSeconds int
-	Status               string
-	Verdict              string
-	LogicPassed          int
-	LogicTotal           int
-	RenderVerdict        string
-	ErrorMessage         string
-	DurationMs           int
-	CreatedAt            time.Time
-	CompletedAt          *time.Time
+	// MaxOutputTokens 本次检测实际使用的输出上限（token，含推理 token）。
+	// 落库的是解析后的确定值：没指定时也按协议与模型填上默认档 ——
+	// 历史记录里必须看得出「这一轮的上限是多少」，否则输出被截断时无法归因。
+	MaxOutputTokens int
+	Status          string
+	Verdict         string
+	LogicPassed     int
+	LogicTotal      int
+	RenderVerdict   string
+	ErrorMessage    string
+	DurationMs      int
+	CreatedAt       time.Time
+	CompletedAt     *time.Time
 	// Retrying 这轮检测当前是否正有一次自动重试在进行（含退避等待期）。
 	// 只活在内存里：读取详情时由服务层补齐，不落库；重试结束即恢复 false。
 	Retrying bool
@@ -202,6 +206,10 @@ type ModelDegradationInput struct {
 	// RenderTimeoutSeconds 生成题的单题超时（秒）；0 或负数表示用默认值。
 	// 超出 modelDegradationRenderTaskTimeoutMin/Max 会被拒绝。
 	RenderTimeoutSeconds int
+	// MaxOutputTokens 输出上限（token，含推理 token）；0 表示不指定，
+	// 按协议与模型取默认档（messages: haiku 等老模型 8192，其余 32000；
+	// chat / responses: 16000）。超出 modelDegradationMaxOutputTokensMin/Max 会被拒绝。
+	MaxOutputTokens int
 	// Tasks 指定要跑的检测项，为空表示全部。取值见 ModelDegradationTaskLogic / ModelDegradationTaskRender。
 	// 仅在 Questions 为空时生效 —— 那时每个选中的类型跑它的第一道预制题（老调用方的行为）。
 	Tasks []string
