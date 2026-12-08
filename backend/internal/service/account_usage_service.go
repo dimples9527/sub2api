@@ -63,6 +63,10 @@ type UsageLogRepository interface {
 	// GetBatchGroupOutputTPS 批量聚合多个分组的输出 TPS（平均值 + 最大值）。
 	// 统计范围为分组下所有用户的全部请求，不按密钥或用户过滤。
 	GetBatchGroupOutputTPS(ctx context.Context, groupIDs []int64, startTime, endTime time.Time) (map[int64]*usagestats.BatchGroupOutputTPS, error)
+	// RecentCacheHitRates 计算指定使用记录所在「近期窗口」的加权缓存命中率
+	// （窗口见 RecentCacheWindowSeconds，聚合维度见 RecentCacheScope）。
+	// userID > 0 时只统计该用户名下的记录。
+	RecentCacheHitRates(ctx context.Context, logIDs []int64, userID int64, scope RecentCacheScope) (map[int64]RecentCacheHitRate, error)
 
 	// User dashboard stats
 	GetUserDashboardStats(ctx context.Context, userID int64) (*usagestats.UserDashboardStats, error)

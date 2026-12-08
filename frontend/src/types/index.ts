@@ -1865,6 +1865,10 @@ export interface UsageLog {
   output_tokens: number
   cache_creation_tokens: number
   cache_read_tokens: number
+  /** 近 5 分钟「同 API Key + 同会话」（普通用户）/「同分组」（管理员）的加权缓存命中率，0~1；无样本时缺省 */
+  recent_cache_hit_rate?: number | null
+  /** 上述窗口内参与聚合的成功请求数 */
+  recent_cache_requests?: number
   cache_creation_5m_tokens: number
   cache_creation_1h_tokens: number
   cache_creation_30m_tokens?: number

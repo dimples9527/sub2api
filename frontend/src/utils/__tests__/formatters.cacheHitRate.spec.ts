@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeCacheHitRate, formatCacheHitRate } from '../formatters'
+import { computeCacheHitRate, formatCacheHitRate, formatRatePercent } from '../formatters'
 
 describe('computeCacheHitRate', () => {
   it('divides cache read by new input plus cache read plus cache creation', () => {
@@ -40,5 +40,20 @@ describe('formatCacheHitRate', () => {
 
   it('renders a dash when there is no token input', () => {
     expect(formatCacheHitRate({ input_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 })).toBe('-')
+  })
+})
+
+describe('formatRatePercent', () => {
+  it('formats a 0~1 ratio the same way as per-row rates', () => {
+    expect(formatRatePercent(0.783)).toBe('78.3%')
+    expect(formatRatePercent(1)).toBe('100%')
+    expect(formatRatePercent(0)).toBe('0%')
+  })
+
+  it('returns a dash for absent or invalid values', () => {
+    expect(formatRatePercent(null)).toBe('-')
+    expect(formatRatePercent(undefined)).toBe('-')
+    expect(formatRatePercent(Number.NaN)).toBe('-')
+    expect(formatRatePercent(-0.1)).toBe('-')
   })
 })

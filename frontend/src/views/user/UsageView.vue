@@ -242,6 +242,7 @@ import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import Icon from '@/components/icons/Icon.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { useRecentCacheHitRate } from '@/composables/useRecentCacheHitRate'
 import { formatReasoningEffort } from '@/utils/format'
 import { formatCacheHitRate } from '@/utils/formatters'
 import { getBillingModeLabel, getDisplayBillingMode as resolveDisplayBillingMode } from '@/utils/billingMode'
@@ -269,6 +270,8 @@ type EndpointSource = 'inbound' | 'upstream' | 'path'
 
 const usageStats = ref<UsageStatsResponse | null>(null)
 const usageLogs = ref<UsageLog[]>([])
+// 近期缓存命中率：同 API Key + 同会话口径，列表渲染后异步补齐
+const recentCacheHitRate = useRecentCacheHitRate(usageLogs, 'session')
 const trendData = ref<TrendDataPoint[]>([])
 const requestedModelStats = ref<ModelStat[]>([])
 const groupStats = ref<GroupStat[]>([])
@@ -462,6 +465,8 @@ const loadLogs = async () => {
     if (!controller.signal.aborted) {
       usageLogs.value = res.items
       pagination.total = res.total
+      // 派生指标单独取，不阻塞列表渲染；失败时该行小字不展示
+      void recentCacheHitRate.attach(controller.signal)
     }
   } catch (error: any) {
     if (error?.name !== 'AbortError' && error?.code !== 'ERR_CANCELED') {

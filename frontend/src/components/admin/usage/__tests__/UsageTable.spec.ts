@@ -81,6 +81,9 @@ const messages: Record<string, string> = {
   'usage.cacheHitRate': 'Cache Hit Rate',
   'usage.cacheHitShort': 'Hit',
   'usage.cacheHitRateHint': 'Cache hit rate = cache read / (new input + cache read + cache creation)',
+  'usage.recentCacheShort': 'Last 30m',
+  'usage.recentCacheLabel': 'Last 30m hit rate',
+  'usage.recentCacheHint': 'Weighted cache hit rate over the last 30 minutes',
   'admin.usage.billingModeToken': 'Token',
   'admin.usage.billingModePerRequest': 'Per request',
   'admin.usage.billingModeImage': 'Image',
@@ -194,6 +197,54 @@ describe('admin UsageTable tooltip', () => {
     })
     try {
       expect(wrapper.get('[data-testid="cache-hit-rate-badge"]').text()).toBe('Hit 99.76%')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the recent-window hit rate under cache tokens when the backend provides it', () => {
+    const row = {
+      ...baseImageRow,
+      image_count: 0,
+      billing_mode: 'token',
+      input_tokens: 84580,
+      cache_read_tokens: 5860,
+      cache_creation_tokens: 0,
+      recent_cache_hit_rate: 0.783,
+      recent_cache_requests: 12,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [{ key: 'tokens', label: 'Tokens' }] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      // 有缓存 token 的行：近期命中率并进缓存行，不额外占一行高度
+      expect(wrapper.get('[data-testid="recent-cache-hit-rate"]').text()).toContain('Last 30m 78.3%')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps the recent-window hit rate visible when the row itself has no cache tokens', () => {
+    const row = {
+      ...baseImageRow,
+      image_count: 0,
+      billing_mode: 'token',
+      input_tokens: 12400,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      recent_cache_hit_rate: 0,
+      recent_cache_requests: 4,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [{ key: 'tokens', label: 'Tokens' }] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      expect(wrapper.find('[data-testid="cache-hit-rate-badge"]').exists()).toBe(false)
+      const recent = wrapper.get('[data-testid="recent-cache-hit-rate"]').text()
+      expect(recent).toContain('Last 30m')
+      expect(recent).toContain('0%')
     } finally {
       wrapper.unmount()
     }
