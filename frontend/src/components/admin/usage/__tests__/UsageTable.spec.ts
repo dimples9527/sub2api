@@ -78,6 +78,9 @@ const messages: Record<string, string> = {
   'usage.stream': 'Stream',
   'usage.sync': 'Sync',
   'usage.nativeCompactionV2': 'Compaction',
+  'usage.cacheHitRate': 'Cache Hit Rate',
+  'usage.cacheHitShort': 'Hit',
+  'usage.cacheHitRateHint': 'Cache hit rate = cache read / (new input + cache read + cache creation)',
   'admin.usage.billingModeToken': 'Token',
   'admin.usage.billingModePerRequest': 'Per request',
   'admin.usage.billingModeImage': 'Image',
@@ -171,6 +174,26 @@ describe('admin UsageTable tooltip', () => {
       expect(text).toContain('2,390')
       expect(text).not.toContain('5m')
       expect(text).not.toMatch(/\b1h\b/)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the per-request cache hit rate next to cache tokens', () => {
+    const row = {
+      ...baseImageRow,
+      image_count: 0,
+      billing_mode: 'token',
+      input_tokens: 497,
+      cache_read_tokens: 205568,
+      cache_creation_tokens: 0,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [{ key: 'tokens', label: 'Tokens' }] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      expect(wrapper.get('[data-testid="cache-hit-rate-badge"]').text()).toBe('Hit 99.76%')
     } finally {
       wrapper.unmount()
     }

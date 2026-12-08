@@ -380,6 +380,8 @@ export default {
     cacheBreakdown: '缓存 Token 明细',
     cacheCreationTokensLabel: '缓存创建',
     cacheReadTokensLabel: '缓存读取',
+    cacheHitShort: '命中',
+    cacheHitRateHint: '缓存命中率 = 缓存读取 ÷（新输入 + 缓存读取 + 缓存创建）',
     totalCost: '总消费',
     standardCost: '标准',
     actualCost: '实际',

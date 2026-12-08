@@ -375,6 +375,8 @@ export default {
     cacheBreakdown: 'Cache Token Breakdown',
     cacheCreationTokensLabel: 'Cache Creation',
     cacheReadTokensLabel: 'Cache Read',
+    cacheHitShort: 'Hit',
+    cacheHitRateHint: 'Cache hit rate = cache read / (new input + cache read + cache creation)',
     totalCost: 'Total Cost',
     standardCost: 'Standard',
     actualCost: 'Actual',
