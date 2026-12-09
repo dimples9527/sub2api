@@ -379,7 +379,7 @@ export default {
     cacheHitRateHint: 'Cache hit rate = cache read / (new input + cache read + cache creation)',
     recentCacheShort: 'Last 30m',
     recentCacheLabel: 'Last 30m hit rate',
-    recentCacheHint: 'Weighted cache hit rate over the last 30 minutes (same session / same group); cache creation counts as input but not as a hit',
+    recentCacheHint: 'Average of per-request hit rates over the last 30 minutes (same session / same group), unweighted by tokens; cache creation counts as input but not as a hit',
     totalCost: 'Total Cost',
     standardCost: 'Standard',
     actualCost: 'Actual',

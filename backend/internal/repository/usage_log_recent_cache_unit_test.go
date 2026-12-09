@@ -50,9 +50,10 @@ func TestRecentCacheHitRatesUserScopeUsesSessionWindow(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// 10:00 的窗口：[09:30, 10:00]，样本输入 500+400、命中 500+200
+	// 10:00 的窗口：[09:30, 10:00]，两条样本按「各请求命中率」平均
+	// (500/1000 + 200/600) / 2
 	require.NotNil(t, result[11].Rate)
-	require.InDelta(t, 700.0/1600.0, *result[11].Rate, 1e-9)
+	require.InDelta(t, (0.5+200.0/600.0)/2, *result[11].Rate, 1e-9)
 	require.Equal(t, 2, result[11].Requests)
 
 	// 09:40 的窗口：[09:10, 09:40]，只剩 09:35 一条样本
@@ -163,5 +164,43 @@ func TestRecentCacheHitRatesNoopOnEmptyInput(t *testing.T) {
 	result, err := repo.RecentCacheHitRates(context.Background(), nil, 0, service.RecentCacheScopeGroup)
 	require.NoError(t, err)
 	require.Empty(t, result)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 一条超大新输入不应该把窗口均值打到接近 0：按请求平均时它只占一票。
+// 对应线上现象：窗口内 39 万 token 的新输入 + 两条 2.7K 缓存读取的小请求，
+// token 加权只有 1.4%，而各请求平均是 51.8%。
+func TestRecentCacheHitRatesAveragesPerRequestNotPerToken(t *testing.T) {
+	db, mock := newSQLMock(t)
+	repo := &usageLogRepository{sql: db}
+
+	window := time.Duration(service.RecentCacheWindowSeconds) * time.Second
+	at10 := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	big := at10.Add(-5 * time.Minute)
+	small := at10.Add(-2 * time.Minute)
+
+	mock.ExpectQuery(regexp.QuoteMeta("WHERE id = ANY($1)")).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(recentCacheTargetRows().AddRow(int64(51), int64(3), nil, nil, at10))
+
+	mock.ExpectQuery(regexp.QuoteMeta("WHERE api_key_id = $1")).
+		WithArgs(int64(3), nil, at10.Add(-window), at10).
+		WillReturnRows(recentCacheSampleRows().
+			AddRow(big, int64(392139), int64(0), int64(0)).
+			AddRow(small, int64(775), int64(2700), int64(0)).
+			AddRow(at10, int64(775), int64(2700), int64(0)))
+
+	result, err := repo.RecentCacheHitRates(
+		context.Background(), []int64{51}, 0, service.RecentCacheScopeAPIKeySession,
+	)
+	require.NoError(t, err)
+
+	require.NotNil(t, result[51].Rate)
+	expected := (0.0 + 2700.0/3475.0 + 2700.0/3475.0) / 3
+	require.InDelta(t, expected, *result[51].Rate, 1e-9)
+	require.InDelta(t, 0.5179, *result[51].Rate, 1e-4)
+	// 同一窗口按 token 加权只有 1.37%，正是"突然腰斩"的来源
+	require.Less(t, 5400.0/393614.0, 0.02)
+	require.Equal(t, 3, result[51].Requests)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

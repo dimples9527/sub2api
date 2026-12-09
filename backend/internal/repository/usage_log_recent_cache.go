@@ -35,7 +35,7 @@ type recentCacheSample struct {
 	creation  int64
 }
 
-// RecentCacheHitRates 计算指定使用记录各自所在「近期窗口」的加权缓存命中率。
+// RecentCacheHitRates 计算指定使用记录各自所在「近期窗口」的平均缓存命中率。
 //
 // 口径（与 service.RecentCacheScope 对应）：
 //   - 普通用户：同一 api_key_id + 同一 session_id 的请求；未传会话标识的记录归入
@@ -201,7 +201,13 @@ func (r *usageLogRepository) recentCacheSamples(
 	return samples, nil
 }
 
-// applyRecentCacheWindow 用前缀和 + 二分，为每条目标记录取它自己窗口内的合计。
+// applyRecentCacheWindow 用前缀和 + 二分，为每条目标记录取它自己窗口内的平均命中率。
+//
+// 口径是「窗口内各次请求命中率的简单平均」，不是 token 加权：
+// 加权口径下一条 39 万 token 的新输入就能把 77% 的均值压到 0.7%，一条 39 万 token
+// 的缓存读取又能把它抬回 33%，相邻记录看起来像"腰斩"，失去参考价值。
+// 简单平均下超大请求和普通请求各算一票，读数稳定得多；没有 token 输入的请求
+// （失败占位、按次计费）不参与平均。
 func applyRecentCacheWindow(
 	result map[int64]service.RecentCacheHitRate,
 	chunk []recentCacheTarget,
@@ -212,14 +218,24 @@ func applyRecentCacheWindow(
 		return
 	}
 	times := make([]time.Time, len(samples))
-	prefixInput := make([]int64, len(samples)+1)
-	prefixRead := make([]int64, len(samples)+1)
-	prefixCreation := make([]int64, len(samples)+1)
+	// 前缀：各请求命中率之和，以及参与平均的请求数（有 token 输入的请求）
+	prefixRateSum := make([]float64, len(samples)+1)
+	prefixRatedCount := make([]int, len(samples)+1)
 	for i := range samples {
 		times[i] = samples[i].at
-		prefixInput[i+1] = prefixInput[i] + samples[i].input
-		prefixRead[i+1] = prefixRead[i] + samples[i].cacheRead
-		prefixCreation[i+1] = prefixCreation[i] + samples[i].creation
+		prefixRateSum[i+1] = prefixRateSum[i]
+		prefixRatedCount[i+1] = prefixRatedCount[i]
+		// 与列表/卡片同一口径：缓存写入计入输入侧但不算命中。
+		totalInput := samples[i].input + samples[i].cacheRead + samples[i].creation
+		if totalInput <= 0 {
+			continue
+		}
+		rate := float64(samples[i].cacheRead) / float64(totalInput)
+		if rate > 1 {
+			rate = 1
+		}
+		prefixRateSum[i+1] += rate
+		prefixRatedCount[i+1]++
 	}
 
 	for _, target := range chunk {
@@ -233,18 +249,10 @@ func applyRecentCacheWindow(
 			continue
 		}
 
-		inputTokens := prefixInput[hi] - prefixInput[lo]
-		cacheRead := prefixRead[hi] - prefixRead[lo]
-		cacheCreation := prefixCreation[hi] - prefixCreation[lo]
-
 		hit := service.RecentCacheHitRate{Requests: hi - lo}
-		// 与列表/卡片同一口径：缓存写入计入输入侧但不算命中。
-		totalInput := inputTokens + cacheRead + cacheCreation
-		if totalInput > 0 {
-			rate := float64(cacheRead) / float64(totalInput)
-			if rate > 1 {
-				rate = 1
-			}
+		ratedCount := prefixRatedCount[hi] - prefixRatedCount[lo]
+		if ratedCount > 0 {
+			rate := (prefixRateSum[hi] - prefixRateSum[lo]) / float64(ratedCount)
 			hit.Rate = &rate
 		}
 		result[target.id] = hit

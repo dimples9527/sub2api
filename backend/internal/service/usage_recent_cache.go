@@ -24,13 +24,13 @@ const RecentCacheWindowSeconds = 1800
 
 // RecentCacheHitRate 是一条使用记录所在「近期窗口」的聚合结果。
 type RecentCacheHitRate struct {
-	// Rate 是加权缓存命中率（0~1）；窗口内没有 token 输入时为 nil。
+	// Rate 是窗口内各次请求命中率的简单平均（0~1）；窗口内没有 token 输入时为 nil。
 	Rate *float64
 	// Requests 是窗口内参与聚合的成功请求数（供诊断，前端不展示）。
 	Requests int
 }
 
-// RecentCacheHitRatesForLogs 计算指定使用记录各自所在窗口的加权缓存命中率。
+// RecentCacheHitRatesForLogs 计算指定使用记录各自所在窗口的平均缓存命中率。
 //
 // 这是使用记录页的派生指标，独立于列表接口：前端拿到当前页记录后按 id 单独取，
 // 因此不需要改动列表 DTO，也不会拖慢导出等批量路径。

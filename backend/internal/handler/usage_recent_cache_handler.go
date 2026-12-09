@@ -18,13 +18,13 @@ const maxRecentCacheLogIDs = 100
 // recentCacheHitRateItem 是单条使用记录的近期窗口命中率。
 type recentCacheHitRateItem struct {
 	ID int64 `json:"id"`
-	// Rate 为加权缓存命中率（0~1）；窗口内没有 token 输入时为 null。
+	// Rate 为窗口内各次请求命中率的简单平均（0~1）；窗口内没有 token 输入时为 null。
 	Rate *float64 `json:"rate"`
 	// Requests 为窗口内参与聚合的成功请求数（供诊断，页面不展示）。
 	Requests int `json:"requests"`
 }
 
-// RecentCacheHitRates 返回当前用户指定使用记录所在窗口的加权缓存命中率。
+// RecentCacheHitRates 返回当前用户指定使用记录所在窗口的平均缓存命中率。
 //
 // 聚合口径：同 API Key + 同会话、窗口端点取记录自身时间、长度见
 // service.RecentCacheWindowSeconds。只允许查询本人记录。

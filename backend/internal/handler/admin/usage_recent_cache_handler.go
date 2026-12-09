@@ -18,13 +18,13 @@ const maxRecentCacheLogIDs = 100
 // adminRecentCacheHitRateItem 是单条使用记录的近期窗口命中率。
 type adminRecentCacheHitRateItem struct {
 	ID int64 `json:"id"`
-	// Rate 为加权缓存命中率（0~1）；窗口内没有 token 输入时为 null。
+	// Rate 为窗口内各次请求命中率的简单平均（0~1）；窗口内没有 token 输入时为 null。
 	Rate *float64 `json:"rate"`
 	// Requests 为窗口内参与聚合的成功请求数（供诊断，页面不展示）。
 	Requests int `json:"requests"`
 }
 
-// RecentCacheHitRates 返回指定使用记录所在窗口的加权缓存命中率（分组口径）。
+// RecentCacheHitRates 返回指定使用记录所在窗口的平均缓存命中率（分组口径）。
 //
 // 聚合口径：同 group_id 下所有用户的请求、窗口端点取记录自身时间、长度见
 // service.RecentCacheWindowSeconds。受限管理员不开放该接口：分组聚合会暴露

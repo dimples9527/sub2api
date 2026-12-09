@@ -384,7 +384,7 @@ export default {
     cacheHitRateHint: '缓存命中率 = 缓存读取 ÷（新输入 + 缓存读取 + 缓存创建）',
     recentCacheShort: '近30m',
     recentCacheLabel: '近 30 分钟命中率',
-    recentCacheHint: '近 30 分钟窗口内的加权缓存命中率（同会话 / 同分组），缓存写入计入输入侧但不算命中',
+    recentCacheHint: '近 30 分钟窗口内各次请求命中率的平均值（同会话 / 同分组），按请求平均、不做 token 加权；缓存写入计入输入侧但不算命中',
     totalCost: '总消费',
     standardCost: '标准',
     actualCost: '实际',
