@@ -29,7 +29,7 @@
         <LoadingSpinner />
       </div>
       <template v-else-if="stats">
-        <OrderStatsCards :stats="stats" />
+        <OrderStatsCards :stats="stats" :days="days" />
         <DailyRevenueChart :data="stats.daily_series || []" :loading="loading" />
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div class="card p-4">

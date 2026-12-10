@@ -152,6 +152,11 @@ type DashboardStats struct {
 	AvgAmount     CurrencyAmounts `json:"avg_amount"`
 	PendingOrders int             `json:"pending_orders"`
 
+	// 全量口径统计：统计范围覆盖全部历史数据，不随查询的时间范围（days）变化。
+	AllTimeAmount        CurrencyAmounts `json:"all_time_amount"`
+	BonusAmountTotal     float64         `json:"bonus_amount_total"`
+	AffiliateRebateTotal float64         `json:"affiliate_rebate_total"`
+
 	DailySeries    []DailyStats        `json:"daily_series"`
 	PaymentMethods []PaymentMethodStat `json:"payment_methods"`
 	TopUsers       TopUsersByCurrency  `json:"top_users"`
@@ -199,6 +204,10 @@ type PaymentService struct {
 	resumeService            *PaymentResumeService
 	affiliateService         *AffiliateService
 	notificationEmailService *NotificationEmailService
+
+	// allTimeStatsMu 保护 allTimeStatsCache，避免全量口径统计被并发重复计算。
+	allTimeStatsMu    sync.Mutex
+	allTimeStatsCache *allTimeStatsSnapshot
 }
 
 func NewPaymentService(entClient *dbent.Client, registry *payment.Registry, loadBalancer payment.LoadBalancer, redeemService *RedeemService, subscriptionSvc *SubscriptionService, configService *PaymentConfigService, userRepo UserRepository, groupRepo GroupRepository, affiliateService *AffiliateService) *PaymentService {

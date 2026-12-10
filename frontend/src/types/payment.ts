@@ -285,6 +285,13 @@ export interface DashboardStats {
   today_count: number
   total_count: number
   avg_amount: CurrencyAmounts
+  pending_orders: number
+  /** 全量口径：全部历史已支付订单收入，不随时间范围变化 */
+  all_time_amount: CurrencyAmounts
+  /** 全量口径：充值赠送总额（USD） */
+  bonus_amount_total: number
+  /** 全量口径：邀请返利总额（USD） */
+  affiliate_rebate_total: number
   daily_series: DailyPaymentStats[]
   payment_methods: PaymentMethodStats[]
   top_users: Record<string, TopUserPaymentStats[]>

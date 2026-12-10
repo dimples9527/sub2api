@@ -50,7 +50,110 @@ func (s *PaymentService) GetDashboardStats(ctx context.Context, days int) (*Dash
 	st.PaymentMethods = buildMethodDistribution(orders)
 	st.TopUsers = buildTopUsers(orders)
 
+	if err := s.fillAllTimeStats(ctx, st); err != nil {
+		return nil, err
+	}
+
 	return st, nil
+}
+
+// allTimeStatsCacheTTL 控制全量口径统计（所有收入、充值赠送总额、邀请返利总额）的缓存时长。
+// 这三项覆盖全部历史数据、变化缓慢，短缓存可避免每次刷新都做全表扫描。
+const allTimeStatsCacheTTL = 60 * time.Second
+
+// allTimeStatsSnapshot 是一次全量口径统计的计算结果。
+type allTimeStatsSnapshot struct {
+	amounts     CurrencyAmounts
+	bonusTotal  float64
+	rebateTotal float64
+	expiresAt   time.Time
+}
+
+// fillAllTimeStats 汇总全量口径指标：所有已支付订单收入、充值赠送总额与邀请返利总额。
+// 这三项统计范围覆盖全部历史数据，不受查询时间范围（days）影响。
+func (s *PaymentService) fillAllTimeStats(ctx context.Context, st *DashboardStats) error {
+	snapshot, err := s.getAllTimeStats(ctx)
+	if err != nil {
+		return err
+	}
+	st.AllTimeAmount = snapshot.amounts
+	st.BonusAmountTotal = snapshot.bonusTotal
+	st.AffiliateRebateTotal = snapshot.rebateTotal
+	return nil
+}
+
+// getAllTimeStats 读取全量口径统计，命中缓存时直接返回，未命中时计算并回填缓存。
+func (s *PaymentService) getAllTimeStats(ctx context.Context) (*allTimeStatsSnapshot, error) {
+	s.allTimeStatsMu.Lock()
+	defer s.allTimeStatsMu.Unlock()
+
+	if cached := s.allTimeStatsCache; cached != nil && time.Now().Before(cached.expiresAt) {
+		return cached, nil
+	}
+
+	snapshot, err := s.computeAllTimeStats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	snapshot.expiresAt = time.Now().Add(allTimeStatsCacheTTL)
+	s.allTimeStatsCache = snapshot
+	return snapshot, nil
+}
+
+func (s *PaymentService) computeAllTimeStats(ctx context.Context) (*allTimeStatsSnapshot, error) {
+	paidStatuses := []string{OrderStatusCompleted, OrderStatusPaid, OrderStatusRecharging}
+
+	allOrders, err := s.entClient.PaymentOrder.Query().
+		Where(paymentorder.StatusIn(paidStatuses...)).
+		Select(
+			paymentorder.FieldPayAmount,
+			paymentorder.FieldBonusAmount,
+			paymentorder.FieldProviderSnapshot,
+		).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	allTime := make(CurrencyAmounts)
+	var bonusTotal float64
+	for _, o := range allOrders {
+		allTime[PaymentOrderCurrency(o)] += o.PayAmount
+		bonusTotal += o.BonusAmount
+	}
+	roundCurrencyAmounts(allTime)
+
+	rebateTotal, err := s.sumAffiliateRebate(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return &allTimeStatsSnapshot{
+		amounts:     allTime,
+		bonusTotal:  roundAmount(bonusTotal),
+		rebateTotal: roundAmount(rebateTotal),
+	}, nil
+}
+
+// sumAffiliateRebate 统计全部邀请返利流水（action='accrue'）的累计额度。
+func (s *PaymentService) sumAffiliateRebate(ctx context.Context) (float64, error) {
+	rows, err := s.entClient.QueryContext(ctx,
+		`SELECT COALESCE(SUM(amount), 0)::double precision FROM user_affiliate_ledger WHERE action = 'accrue'`)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var total float64
+	if rows.Next() {
+		if err := rows.Scan(&total); err != nil {
+			return 0, err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	return total, nil
 }
 
 func computeBasicStats(st *DashboardStats, orders []*dbent.PaymentOrder, todayStart time.Time) {
