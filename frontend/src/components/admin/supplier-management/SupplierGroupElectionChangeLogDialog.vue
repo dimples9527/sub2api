@@ -870,7 +870,7 @@ function decisionFor(section: LogSection, log: SupplierGroupElectionChangeLog) {
 
 // 原因列的分类结论：把散文收敛成一眼可辨的色标签。kind 决定颜色，label 是短标签。
 type ReasonBadgeKind =
-  | 'elected' | 'required' | 'keep-alive' | 'locked' | 'converged' | 'consolidated' | 'upstream' | 'not-elected' | 'test-failed' | 'no-election'
+  | 'elected' | 'required' | 'keep-alive' | 'locked' | 'converged' | 'consolidated' | 'upstream' | 'not-elected' | 'test-stale' | 'test-failed' | 'no-election'
 interface ReasonBadge {
   kind: ReasonBadgeKind
   label: string
@@ -938,6 +938,40 @@ function classifyReason(
       note: `本组在任账号中无可用支持者，补选本账号覆盖：${decision.required_models.join('、')}`,
     }
   }
+  // 「测试结果过期」与「测试失败达阈值」都必须排在 locked 之前：
+  // 锁定组里被关掉的成员同样带 locked（本组本轮没做择优），先判 locked 会把一条
+  // 「测试成功早已过期 / 连续失败达阈值而关闭」的记录标成「在任者正常，本轮未换人」，
+  // 与同一行的「关闭调度」自相矛盾。2026-12-10 生产实例：09:44 那批 2 条都是这样被掩盖的，
+  // 用户看到「在任者正常」却同时看到「开 → 关」，只能去猜原因。
+  //
+  // 两者都只在「本轮真的把它从开拨到关」时才成立（closedNow）：before === after 的行是
+  // 「组内无备选，保持现状」或「连续失败未达阈值，暂不关闭」，必须继续往下走到账号级
+  // reason 兜底 —— 否则未达阈值的行会被这里提前标成「已达阈值」，比原来的错误更误导。
+  const closedNow = log.schedulable_before === true && log.schedulable_after === false
+  if (decision.test_stale && closedNow) {
+    // 优先用账号级原因：后端文案里带具体小时数（阈值），比前端写死的说明更准。
+    return {
+      badge: { kind: 'test-stale', label: '测试过期' },
+      note: log.reason || '最近一次测试成功已超过 24 小时未复测，结果失效',
+    }
+  }
+  if (decision.test_failed && closedNow) {
+    // 失败闸门是按「连续失败轮次」说话的：只标「测试失败」，看不出这是第几次失败、
+    // 还要几次才关 —— 而它正是「为什么是现在关、不是上一轮」的答案。
+    // 次数取自后端逐组依据（failed_count 含本轮，已按阈值封顶），阈值同源给出。
+    // 末尾必须点出「已达阈值」：这一行的「测试状态」是「失败」、结论是「关闭」，
+    // 而含未切换视图里同一账号的上一行写的是「连续失败 N/M 次，未达阈值，暂不关闭」——
+    // 只有把两侧的阈值结论都写出来，两条对照着读才能看出「是攒够次数才关的」，
+    // 否则用户只会看到「失败」就关，以为一次失败就动手。
+    // ⚠️ 旧运行记录里没有这两个字段，此时不能显示成「失败 0 次」；但也别退回空白 ——
+    // 能走到这一行说明 before !== after（「本该动却没动」在下面已降级返回），
+    // 而测试失败且真的动了只有「关」这一种，所以「已达阈值」是必然结论，只是给不出具体第几次。
+    const failed = decision.failed_count
+    const note = typeof failed === 'number' && failed > 0
+      ? `连续失败 ${failed}${decision.failure_threshold ? `/${decision.failure_threshold}` : ''} 次，已达阈值`
+      : '连续失败已达阈值'
+    return { badge: { kind: 'test-failed', label: '测试失败' }, note }
+  }
   if (decision.locked) return { badge: { kind: 'locked', label: '健康锁定' }, note: '在任者正常，本轮未换人' }
   // 保底开启必须排在 elected 之前：它也带 elected（保底同样是一种入选），但综合分不是前 N ——
   // 多数情况它压根没参选（全失败/全未测），标成「择优入选」会让日志看起来像择优算错了。
@@ -948,23 +982,9 @@ function classifyReason(
   if (log.schedulable_before === log.schedulable_after) return { badge: null, note: '' }
   // 本组没选它、账号却开着（靠别的分组当选）：必须点破，否则「开启调度」与「未入选」并列会读成自相矛盾。
   if (log.direction === 'enabled') return { badge: { kind: 'not-elected', label: '本组未入选' }, note: '该账号在其它分组当选' }
-  if (decision.test_failed) {
-    // 失败闸门是按「连续失败轮次」说话的：只标「测试失败」，看不出这是第几次失败、
-    // 还要几次才关 —— 而它正是「为什么是现在关、不是上一轮」的答案。
-    // 次数取自后端逐组依据（failed_count 含本轮，已按阈值封顶），阈值同源给出。
-    // 末尾必须点出「已达阈值」：这一行的「测试状态」是「失败」、结论是「关闭」，
-    // 而含未切换视图里同一账号的上一行写的是「连续失败 N/M 次，未达阈值，暂不关闭」——
-    // 只有把两侧的阈值结论都写出来，两条对照着读才能看出「是攒够次数才关的」，
-    // 否则用户只会看到「失败」就关，以为一次失败就动手。
-    // ⚠️ 旧运行记录里没有这两个字段，此时不能显示成「失败 0 次」；但也别退回空白 ——
-    // 能走到这一行说明 before !== after（「本该动却没动」在上面已降级返回），
-    // 而测试失败且真的动了只有「关」这一种，所以「已达阈值」是必然结论，只是给不出具体第几次。
-    const failed = decision.failed_count
-    const note = typeof failed === 'number' && failed > 0
-      ? `连续失败 ${failed}${decision.failure_threshold ? `/${decision.failure_threshold}` : ''} 次，已达阈值`
-      : '连续失败已达阈值'
-    return { badge: { kind: 'test-failed', label: '测试失败' }, note }
-  }
+  // 「测试失败达阈值」的判定已上移到 locked 之前（带 closedNow 条件）：
+  // 留在这里会被锁定 / 保底 / 入选三档先截走，一条「锁定组里失败达阈值被关」的记录
+  // 就只能显示成「在任者正常，本轮未换人」。
   if (decision.scored) return { badge: { kind: 'not-elected', label: '未入选' }, note: '' }
   return { badge: { kind: 'no-election', label: '未参与择优' }, note: '' }
 }
@@ -2102,6 +2122,15 @@ watch(() => props.accountId, () => {
   border-color: color-mix(in srgb, #0d9488 35%, var(--sp-election-log-line));
   background: color-mix(in srgb, #0d9488 8%, var(--sp-election-log-panel));
   color: #0d9488;
+}
+
+/* 测试过期：石板灰蓝。它既不是「坏了」（不红）也不是「开多了」（不琥珀）——
+   最后一次结果是成功的，只是没人再复核，处置动作是「去补一次测试」，
+   与 is-test-failed 的「等它翻盘」、is-converged 的「本组开多了」都不同。 */
+.sp-election-log-reason-badge.is-test-stale {
+  border-color: color-mix(in srgb, #64748b 40%, var(--sp-election-log-line));
+  background: color-mix(in srgb, #64748b 10%, var(--sp-election-log-panel));
+  color: #64748b;
 }
 
 .sp-election-log-reason-badge.is-test-failed {

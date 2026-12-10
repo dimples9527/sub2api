@@ -250,6 +250,14 @@ export interface SupplierGroupSchedulingElectionResult {
   required_model_uncovered_count?: number
   /** 必需模型断供的明细告警。旧运行记录没有这个字段。 */
   required_model_warnings?: SupplierGroupSchedulingElectionRequiredModelWarning[]
+  /**
+   * 分组配置的默认账号已不在该分组（被删除 / 停用 / 移出）的数量。
+   * 本轮已按「未配置默认账号」回退到锁定或择优，调度结果正确 —— 但要让人看见，
+   * 否则这条配置会永远静默失效。旧运行记录没有这个字段。
+   */
+  default_account_missing_count?: number
+  /** 悬空默认账号的明细，管理员照它去配置弹窗里清掉那一条。旧运行记录没有这个字段。 */
+  default_account_warnings?: SupplierGroupSchedulingElectionDefaultAccountMissingWarning[]
   /** 演练模式：本轮处于演练配置下（总开关打开或配了演练分组）。旧运行记录没有这个字段。 */
   dry_run?: boolean
   /** 演练模式下「本应开启但没有真改」的账号数。旧运行记录没有这个字段。 */
@@ -265,6 +273,17 @@ export interface SupplierGroupSchedulingElectionRequiredModelWarning {
   group_name?: string
   model: string
   failed_account_ids?: number[]
+}
+
+/**
+ * 分组配置的默认账号已不在该分组：账号被删除 / 停用 / 移出后，
+ * config_json 里那条 group_id → account_id 不会自动清理，本轮按未配置处理并在这里报出来。
+ * 不带账号名：账号已删时名字也查不到，显示 ID 才能让管理员去配置弹窗里定位。
+ */
+export interface SupplierGroupSchedulingElectionDefaultAccountMissingWarning {
+  group_id: number
+  group_name?: string
+  account_id: number
 }
 
 export interface SupplierProviderRechargeSyncResult {
@@ -572,6 +591,14 @@ export interface SupplierGroupElectionDecisionDetail {
    * 不单独标出来日志看起来像择优算错了。
    */
   keep_alive?: boolean
+  /**
+   * true 表示该账号在本组的「测试成功」已过期：超过 24 小时未复测、且健康计数为 0，
+   * 本轮失去参选资格并会被主动关闭。
+   * 它和 test_failed 互斥（最后一次测试是成功的），scored 也是 false，不单独标出来
+   * 前端只能落到「未参与择优」—— 而「状态看着成功、席位却被收走」正是最需要解释的一类。
+   * 旧运行记录没有这个字段，缺省时按原有分类降级。
+   */
+  test_stale?: boolean
   /** true 表示该账号在该组当前是测试失败状态。 */
   test_failed?: boolean
   /**

@@ -479,6 +479,14 @@ type SupplierGroupSchedulingElectionDecisionDetail struct {
 	// 兜底开它一个。它与 Elected 同时为真（保底也是一种入选），但综合分不是 TopN ——
 	// 多数情况它压根没参选（全失败/全未测），不标出来日志看起来像择优算错了。
 	KeepAlive bool `json:"keep_alive,omitempty"`
+	// TestStale 表示该账号在本组的「测试成功」已过期（超过 supplierGroupElectionTestResultMaxAge
+	// 未复测、且健康计数为 0），本轮失去参选资格并会被主动关闭。
+	//
+	// 为什么必须单独标出来：这类账号的 TestFailed 是 false（它最后一次测试是成功的），
+	// Scored 也是 false（已失去资格、没进参选池），落进任何既有分类都会给出误导结论 ——
+	// 前端只能读到「未参与择优」，而这恰恰是最需要解释的一类：数据看着是成功的、席位却被收走。
+	// 与 UpstreamUnavailable 的区别：那一类是上游表查得到的当前事实，这一条只有时间戳可依据。
+	TestStale bool `json:"test_stale,omitempty"`
 	// TestFailed 表示该账号在该组当前是测试失败状态。
 	TestFailed bool `json:"test_failed,omitempty"`
 	// FailedCount / FailureThreshold 是失败闸门的进度：连续失败到第几轮、到第几轮才关。
@@ -527,6 +535,16 @@ type SupplierGroupSchedulingElectionResult struct {
 	// 的情况。这不是失败（本轮仍让能用的账号生效），但必须被看见——否则某个模型静默断供、无人知晓。
 	RequiredModelUncoveredCount int                                                   `json:"required_model_uncovered_count"`
 	RequiredModelWarnings       []SupplierGroupSchedulingElectionRequiredModelWarning `json:"required_model_warnings,omitempty"`
+	// DefaultAccountMissingCount / DefaultAccountWarnings 记录「分组配置的默认账号已不在该分组」的配置漂移。
+	//
+	// 这不是失败：本轮已按「未配置默认账号」处理、回退到锁定或择优，调度结果依然正确。
+	// 但必须被看见 —— 账号被删除 / 停用 / 移出分组后，config_json 里那条 group_id → account_id
+	// 不会自动清理（纯 JSONB 映射，没有外键级联），不留痕迹它就会永远静默失效：
+	// 管理员以为指定的主账号还在生效，实际早就按普通择优在跑。
+	// 不回写任务配置是有意的：回写属于另一条链路，多实例并发跑同一任务时互相覆盖更糟，
+	// 这里只把「哪条配置失效了」摆出来，清理由管理员在配置弹窗里做。
+	DefaultAccountMissingCount int                                                           `json:"default_account_missing_count"`
+	DefaultAccountWarnings     []SupplierGroupSchedulingElectionDefaultAccountMissingWarning `json:"default_account_warnings,omitempty"`
 	// DryRun 表示本轮处于演练配置下（总开关打开或配了演练分组）。
 	// 放在结果顶层而不是只留在明细里，是因为运行列表默认只显示一行摘要，必须一眼看出这轮没生效。
 	DryRun bool `json:"dry_run,omitempty"`
@@ -547,6 +565,20 @@ type SupplierGroupSchedulingElectionRequiredModelWarning struct {
 	GroupName        string  `json:"group_name,omitempty"`
 	Model            string  `json:"model"`
 	FailedAccountIDs []int64 `json:"failed_account_ids,omitempty"`
+}
+
+// SupplierGroupSchedulingElectionDefaultAccountMissingWarning 是一条「分组配置的默认账号已不在该分组」的告警。
+//
+// 触发条件：config.DefaultAccountByGroup 给了该组一个账号 ID，但本组成员里根本没有这个 ID
+// （账号被删除 / 停用，或已从该分组移除）。这时本轮按「未配置默认账号」处理，
+// 回退到在任者健康锁定或正常择优 —— 绝不拿一条失效配置去关现有账号。
+//
+// AccountName 刻意不带：账号已经被删除时名字也查不到，带上反而会出现「#123（空）」这种半截信息；
+// 前端直接显示 ID，管理员能照着去配置弹窗里定位并清掉那一条。
+type SupplierGroupSchedulingElectionDefaultAccountMissingWarning struct {
+	GroupID   int64  `json:"group_id"`
+	GroupName string `json:"group_name,omitempty"`
+	AccountID int64  `json:"account_id"`
 }
 
 // 调度切换日志的方向。明细里能靠 schedulable_before/after 自己推，但列表要能按方向筛，
@@ -1108,10 +1140,16 @@ func (s *SupplierGroupSchedulingElectionService) Run(ctx context.Context, config
 		defaultAccountID, hasDefaultAccount := config.DefaultAccountByGroup[groupID]
 		defaultPicked := false
 		if hasDefaultAccount && defaultAccountID > 0 {
+			// foundInGroup 区分两种「没选中默认账号」：
+			//   · 在组成员里但没资格（失败 / 结果过期 / 上游停用）—— 正常回退，不告警，下一轮它恢复就自动切回；
+			//   · 压根不在组成员里（账号被删除 / 停用 / 移出分组）—— 配置已悬空，必须告警，
+			//     否则它会永远静默失效，管理员以为默认账号还在生效。
+			foundInGroup := false
 			for _, member := range groupMembers {
 				if member.AccountID != defaultAccountID {
 					continue
 				}
+				foundInGroup = true
 				if supplierGroupSchedulingElectionMemberSelectable(member, now) {
 					if account := accounts[defaultAccountID]; account != nil {
 						account.defaultAccount = true
@@ -1120,6 +1158,17 @@ func (s *SupplierGroupSchedulingElectionService) Run(ctx context.Context, config
 					defaultPicked = true
 				}
 				break
+			}
+			if !foundInGroup {
+				// 不回写任务配置：那是另一条链路，多实例并发跑同一任务时互相覆盖比留痕更糟。
+				// 这里只把失效的那条配置摆出来，清理由管理员在配置弹窗里做。
+				result.DefaultAccountMissingCount++
+				result.DefaultAccountWarnings = append(result.DefaultAccountWarnings,
+					SupplierGroupSchedulingElectionDefaultAccountMissingWarning{
+						GroupID:   groupID,
+						GroupName: groupNames[groupID],
+						AccountID: defaultAccountID,
+					})
 			}
 			// 被顶掉的成员要单独标记：账号级裁决只会给出「非分组最优」，
 			// 运维看不出"是默认账号把它挤掉的"。
@@ -1441,6 +1490,10 @@ func (s *SupplierGroupSchedulingElectionService) Run(ctx context.Context, config
 			if _, noAlternative := account.noAlternativeGroups[groupID]; noAlternative {
 				decision.NoAlternative = true
 			}
+			// 过期标记与参选资格同源（都走 supplierGroupSchedulingElectionMemberTestStale），
+			// 所以它一旦为真，本行必然是「失去资格」而不是「算分算输了」—— 前端不必再靠
+			// 「测试状态=成功 却未入选」自己反推。
+			decision.TestStale = supplierGroupSchedulingElectionMemberTestStale(member, now)
 			decision.TestFailed = strings.TrimSpace(member.LastTestStatus) == SupplierGroupSchedulingElectionTestStatusFailed
 			// 失败闸门的进度只对失败账号有意义，所以跟着 TestFailed 一起填：
 			// 成功账号的连续失败计数已被清零，填出来的「1 次」是假数，前端也没机会显示它。

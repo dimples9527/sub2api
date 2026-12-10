@@ -301,6 +301,90 @@ func TestGroupElectionKeepsAccountWhenNoAlternative(t *testing.T) {
 	require.Equal(t, SupplierGroupSchedulingElectionReasonKeepLastOne, result.Items[1].Reason)
 }
 
+// 「测试成功已过期」必须在逐组依据里单独标出来，不能被同组的健康锁定吃掉。
+//
+// 2026-12-10 生产实例：锁定组里一个 last_test_status=success、但 48 小时没复测且健康计数为 0
+// 的账号被关闭，逐组依据只带 locked=true —— 前端按 locked 归类，把「开 → 关」写成
+// 「在任者正常，本轮未换人」。日志自相矛盾，运维只能猜。
+func TestGroupElectionStaleTestMarksDecisionDetail(t *testing.T) {
+	now := time.Now()
+	repo := &fakeGroupElectionRepo{members: []SupplierGroupSchedulingElectionMember{
+		{GroupID: 1, AccountID: 71, Schedulable: true, LastTestStatus: "success", LastTestedAt: now.Add(-48 * time.Hour)},
+		{GroupID: 1, AccountID: 72, Schedulable: true, LastTestStatus: "success", HealthyCount: 5, LastTestedAt: now.Add(-time.Hour)},
+	}}
+	store := newFakeGroupElectionStore()
+	svc := NewSupplierGroupSchedulingElectionService(repo, store)
+
+	result, err := svc.Run(context.Background(), SupplierGroupSchedulingElectionConfig{TopN: 1}, now)
+	require.NoError(t, err)
+	require.Equal(t, false, store.calls[71], "测试成功已过期且组内有备选，应当关闭")
+
+	var item *SupplierGroupSchedulingElectionAccountItem
+	for index := range result.Items {
+		if result.Items[index].AccountID == 71 {
+			item = &result.Items[index]
+		}
+	}
+	require.NotNil(t, item)
+	require.Contains(t, item.Reason, "未复测")
+	require.Len(t, item.GroupDecisions, 1)
+	require.True(t, item.GroupDecisions[0].TestStale, "过期必须单独标出来，否则前端只能落到 locked")
+	// 同组确实走了在任者健康锁定：这正是「为什么必须区分」的场景——
+	// locked 与「被关闭」同时成立时，只靠 locked 会给出相反结论。
+	require.True(t, item.GroupDecisions[0].Locked)
+	require.False(t, item.GroupDecisions[0].TestFailed, "过期的账号最后一次测试是成功的，不该被标成失败")
+	require.False(t, item.GroupDecisions[0].Scored, "失去资格后不该再参与评分")
+}
+
+// 默认账号被删除 / 移出分组后，配置里那条 group_id → account_id 不会自动清理：
+// 本轮必须按「未配置默认账号」回退，并把它报出来，否则它会永远静默失效。
+func TestGroupElectionDefaultAccountMissingReportsWarning(t *testing.T) {
+	repo := &fakeGroupElectionRepo{members: []SupplierGroupSchedulingElectionMember{
+		{GroupID: 1, GroupName: "G1", AccountID: 81, Schedulable: false, LastTestStatus: "success", HealthyCount: 5},
+		{GroupID: 1, GroupName: "G1", AccountID: 82, Schedulable: false, LastTestStatus: "success", HealthyCount: 2},
+	}}
+	store := newFakeGroupElectionStore()
+	svc := NewSupplierGroupSchedulingElectionService(repo, store)
+
+	result, err := svc.Run(context.Background(), SupplierGroupSchedulingElectionConfig{
+		TopN:                  1,
+		DefaultAccountByGroup: map[int64]int64{1: 99},
+	}, time.Now())
+	require.NoError(t, err, "悬空的默认账号不该让整个任务失败")
+	require.Equal(t, 1, result.DefaultAccountMissingCount)
+	require.Len(t, result.DefaultAccountWarnings, 1)
+	require.Equal(t, int64(1), result.DefaultAccountWarnings[0].GroupID)
+	require.Equal(t, "G1", result.DefaultAccountWarnings[0].GroupName)
+	require.Equal(t, int64(99), result.DefaultAccountWarnings[0].AccountID)
+	// 回退后按正常择优生效：不是「什么都不做」。
+	require.Equal(t, 1, result.EnabledCount)
+	require.Equal(t, true, store.calls[81], "综合分更高的 81 应当被开启")
+}
+
+// 默认账号还在组里、只是当轮没资格（失败 / 过期），属于正常回退：不该报「配置失效」。
+// 两种情况必须分开 —— 混在一起会把一次正常抖动报成配置错误。
+func TestGroupElectionDefaultAccountIneligibleDoesNotWarn(t *testing.T) {
+	repo := &fakeGroupElectionRepo{members: []SupplierGroupSchedulingElectionMember{
+		{GroupID: 1, AccountID: 91, Schedulable: true, LastTestStatus: "failed", HealthyCount: 0},
+		{GroupID: 1, AccountID: 92, Schedulable: false, LastTestStatus: "success", HealthyCount: 5},
+	}}
+	store := newFakeGroupElectionStore()
+	svc := NewSupplierGroupSchedulingElectionService(repo, store)
+
+	result, err := svc.Run(context.Background(), SupplierGroupSchedulingElectionConfig{
+		TopN:                  1,
+		DefaultAccountByGroup: map[int64]int64{1: 91},
+	}, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, 0, result.DefaultAccountMissingCount, "在组内但没资格不算配置失效")
+	require.Empty(t, result.DefaultAccountWarnings)
+	// 回退后的表现：闸门二保住 91 的席位（未达阈值，本轮不关），92 按正常择优被开启。
+	// 两个都开着是「回退」的正常结果，不是配置失效 —— 告警只对「找不到这个账号」负责。
+	_, touched91 := store.calls[91]
+	require.False(t, touched91)
+	require.Equal(t, true, store.calls[92])
+}
+
 // 闸门二：连续失败两轮（默认阈值 2）才真正关闭，第一轮只记账。
 func TestGroupElectionClosesAfterTwoConsecutiveFailures(t *testing.T) {
 	repo := &fakeGroupElectionRepo{members: []SupplierGroupSchedulingElectionMember{

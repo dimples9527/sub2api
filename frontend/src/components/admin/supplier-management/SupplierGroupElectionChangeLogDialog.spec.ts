@@ -498,6 +498,15 @@ describe('调度切换日志的两个入口', () => {
     // 先判 elected 会把「兜底开启」标成「择优入选」，看起来像择优算错了。
     expect(source).toContain("kind: 'keep-alive'")
     expect(source.indexOf("kind: 'keep-alive'")).toBeLessThan(source.indexOf("kind: 'elected'"))
+    // 「测试过期」与「测试失败达阈值」也必须排在 locked 之前：锁定组里被关掉的成员同样带
+    // locked，先判 locked 会把一条真的被关闭的记录标成「在任者正常，本轮未换人」——
+    // 2026-12-10 生产实例里 09:44 那批 2 条正是这样自相矛盾（同一行写着「开 → 关」）。
+    expect(source).toContain("kind: 'test-stale'")
+    expect(source.indexOf("kind: 'test-stale'")).toBeLessThan(source.indexOf("kind: 'locked'"))
+    expect(source.indexOf("kind: 'test-failed'")).toBeLessThan(source.indexOf("kind: 'locked'"))
+    // 但两者都只在「本轮真的把它从开拨到关」时才成立：before === after 的行是
+    // 「无备选保留 / 连续失败未达阈值暂不关闭」，提前归到「已达阈值」比原来的错更误导。
+    expect(source).toContain('const closedNow = log.schedulable_before === true && log.schedulable_after === false')
     // 旧记录没有依据 ⇒ 不归类，降级回账号级原文。
     expect(source).toContain("if (!decision) return { badge: null, note: '' }")
     expect(source).toContain("fallback: log.reason || '—'")
@@ -529,6 +538,9 @@ describe('调度切换日志的两个入口', () => {
     // 必需模型收敛用焦橙，与 is-converged 的琥珀分开：前者是「必需模型一个账号就够、旧的那个让位」，
     // 后者是「本组开多了」，两者要能一眼区分，否则会把一次换人读成单纯超容。
     expect(cssBlock('.sp-election-log-reason-badge.is-consolidated')).toContain('color')
+    // 测试过期要有自己的配色：它既不是「坏了」（test-failed 的红）也不是「开多了」（converged 的琥珀），
+    // 而是「最后一次成功没人复核」，处置动作是去补一次测试。同色会让人按前两者处置、白等。
+    expect(cssBlock('.sp-election-log-reason-badge.is-test-stale')).toContain('color')
     // 没归到分类的行（旧记录、账号级跳过原因）降级回原来的灰色原文，不硬塞徽标。
     expect(source).toContain('class="sp-election-log-reason"')
     expect(source).toContain('reasonView(section, log).fallback')

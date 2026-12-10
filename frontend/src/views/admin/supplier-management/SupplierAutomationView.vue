@@ -708,6 +708,18 @@
                   <small v-else>该分组无任何账号映射此模型</small>
                 </div>
               </div>
+              <div v-if="groupElectionResult.default_account_warnings?.length" class="sp-group-election-config-warns">
+                <div class="sp-group-election-config-warns-title">分组默认账号已不在该分组，本轮已按未配置处理，请去配置里清掉：</div>
+                <div
+                  v-for="(warn, index) in groupElectionResult.default_account_warnings"
+                  :key="`${warn.group_id}-${warn.account_id}-${index}`"
+                  class="sp-group-election-required-warn"
+                >
+                  <span class="sp-group-election-required-warn-group">{{ warn.group_name || `分组 ${warn.group_id}` }}</span>
+                  <span class="sp-group-election-config-warn-account">账号 #{{ warn.account_id }}</span>
+                  <small>可能已删除、停用或被移出该分组</small>
+                </div>
+              </div>
               <div v-if="groupElectionResult.items.length" class="sp-rate-guard-table sp-group-election-table">
                 <div class="sp-rate-guard-head sp-group-election-head">
                   <span>账号</span>
@@ -1952,6 +1964,9 @@ function runSummary(run: SupplierAutomationRun): string {
     if (groupElection.pending_count) summary += `，${groupElection.pending_count} 个待观察`
     if (groupElection.kept_count) summary += `，${groupElection.kept_count} 个待人工确认`
     if (groupElection.required_model_uncovered_count) summary += `，${groupElection.required_model_uncovered_count} 个必需模型待恢复`
+    // 配置悬空必须进摘要：它不影响本轮的「开启/关闭」，只写明细的话列表页会显示一切正常，
+    // 而那条失效配置正是需要人去改的东西。
+    if (groupElection.default_account_missing_count) summary += `，${groupElection.default_account_missing_count} 个默认账号配置失效`
     // 演练必须写在摘要里：演练轮次的"开启/关闭"恒为 0，不说明就会被读成任务空转。
     if (groupElection.dry_run) {
       summary += `（演练：建议开启 ${groupElection.suggested_enabled_count ?? 0}、建议关闭 ${groupElection.suggested_disabled_count ?? 0}，未实际修改调度）`
@@ -5413,6 +5428,29 @@ function intervalSecondsToCron(seconds: number): string | null {
 
 .sp-group-election-required-warn small {
   color: var(--sp-muted);
+}
+
+/* 默认账号配置悬空：琥珀。它不是「断供」（红，要救火），而是「这条配置该清掉了」——
+   本轮已经回退到锁定/择优，调度结果是对的，只是那条配置会永远静默失效。 */
+.sp-group-election-config-warns {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--sp-amber) 40%, var(--sp-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sp-amber) 6%, var(--sp-panel));
+}
+
+.sp-group-election-config-warns-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sp-amber);
+  margin-bottom: 6px;
+}
+
+.sp-group-election-config-warn-account {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--sp-amber);
 }
 
 .sp-monitor-detail {
