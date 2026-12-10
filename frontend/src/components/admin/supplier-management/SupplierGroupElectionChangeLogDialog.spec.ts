@@ -91,7 +91,8 @@ describe('SupplierGroupElectionChangeLogDialog', () => {
     // 只查启用分组会让它在下拉里查不到，看着像日志丢了。
     expect(source).toContain('const list = await getAllIncludingInactive()')
     // 分组目录拉不到不能连累日志本身：异常必须吞掉，否则下拉一挂整个日志都看不成。
-    expect(source).toContain('void loadGroupOptions()')
+    // 打开时 await 它，是为了先拿到「分组属于哪个平台」再把两个下拉对齐。
+    expect(source).toContain('await loadGroupOptions()')
     // 下拉一旦被用过就完全接管分组筛选：否则「下拉显示 B、chip 还写着 A」，两处自相矛盾。
     expect(source).toContain('const showGroupChip = computed(() => !pickedGroup.value && activeGroupID.value !== null)')
     // 下拉选的分组属于筛选条件，重置要清掉（与 props 的锁定对象不同，后者保留）。
@@ -245,6 +246,25 @@ describe('SupplierGroupElectionChangeLogDialog', () => {
     expect(source).toContain("{ value: '', label: '全部平台' }")
     // 有平台条件才算「筛选生效」：否则空态会显示「最近还没有发生调度切换」，误导成功能坏了。
     expect(source).toContain("|| filters.value.platform !== ''")
+  })
+
+  it('平台与分组两个筛选联动，不留下互相矛盾的组合', () => {
+    // 一个分组必属于某个平台：两个下拉各管各的时，「平台 anthropic + 分组是 openai 组」
+    // 这种组合能被选出来，查出来必然是空列表，而空态只会说「当前筛选条件下没有记录」。
+    // 平台 → 分组候选：分组目录存整条记录（要读 platform），候选按当前平台收窄。
+    expect(source).toContain('const groupCatalog = ref<AdminGroup[]>([])')
+    expect(source).toContain('.filter((group) => groupMatchesPlatform(group, filters.value.platform))')
+    // composite 分组没有单一平台（成员账号分属各平台），不能按它的 platform 排除掉。
+    expect(source).toContain("if (!own || own === 'composite') return true")
+    // 分组 → 平台：选了分组，平台下拉跟着落到那个组的平台上。
+    expect(source).toContain('function syncPlatformToGroup(group: AdminGroup | undefined)')
+    expect(source).toContain('@update:model-value="onGroupChange"')
+    // 平台 → 分组：平台改到分组不在的范围时，分组筛选收回「全部分组」。
+    expect(source).toContain('@update:model-value="onPlatformChange"')
+    expect(source).toContain('if (current && !groupMatchesPlatform(current, filters.value.platform))')
+    // 平台筛选跨次保留，进来时锁定的分组可能与它不在同一平台：打开时要先对齐。
+    expect(source).toContain('function alignPlatformWithLockedGroup()')
+    expect(source).toContain('alignPlatformWithLockedGroup()')
   })
 
   it('顶部给出最近批次快捷标签，且它不随筛选收窄', () => {

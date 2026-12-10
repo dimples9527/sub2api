@@ -50,13 +50,17 @@
         </div>
         <div class="sp-election-log-filter">
           <span class="sr-only">平台</span>
-          <Select v-model="filters.platform" :options="platformOptions" @update:model-value="applyFilters" />
+          <Select v-model="filters.platform" :options="platformOptions" @update:model-value="onPlatformChange" />
         </div>
         <!-- 分组筛选跟在平台后面：一个分组必属于某个平台（Group.platform），
-             先平台后分组才符合「先圈大范围、再挑里面的组」的选取顺序。 -->
+             先平台后分组才符合「先圈大范围、再挑里面的组」的选取顺序。
+             两者是联动的，不是两个各自独立的收窄条件：
+             选了平台，分组下拉只剩该平台的组（见 groupSelectOptions）；
+             选了分组，平台下拉落到那个组的平台上（见 onGroupChange）；
+             平台改到分组不在的范围时，分组筛选被收回「全部分组」（见 onPlatformChange）。 -->
         <div class="sp-election-log-filter sp-election-log-filter-group">
           <span class="sr-only">分组</span>
-          <Select v-model="groupFilterValue" :options="groupSelectOptions" placeholder="全部分组" @update:model-value="applyFilters" />
+          <Select v-model="groupFilterValue" :options="groupSelectOptions" placeholder="全部分组" @update:model-value="onGroupChange" />
         </div>
         <div class="sp-election-log-filter sp-election-log-search">
           <span class="sr-only">按账号名搜索</span>
@@ -377,6 +381,7 @@ import Select, { type SelectOption } from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import type { Column } from '@/components/common/types'
 import { useAppStore } from '@/stores/app'
+import type { AdminGroup } from '@/types'
 import { formatDateTime } from '@/utils/format'
 import { platformTextClass } from '@/utils/platformColors'
 import { CORE_PLATFORM_OPTIONS } from '@/utils/platformOptions'
@@ -440,7 +445,9 @@ const runFilters = ref<number[]>([])
 // 没法来回切换着看。
 const recentRuns = ref<SupplierGroupElectionRecentRun[]>([])
 // 分组目录，给筛选下拉用（加载逻辑见 loadGroupOptions）。
-const groupOptions = ref<SelectOption[]>([])
+// 存整条分组记录而不是 SelectOption：平台下拉要把分组候选收窄到同平台的组，
+// 那需要分组自己的 platform；只留 value/label 就没法做这层联动。
+const groupCatalog = ref<AdminGroup[]>([])
 let groupOptionsLoaded = false
 
 // 分组筛选有三个来源，优先级从高到低：
@@ -456,7 +463,7 @@ const activeGroupLabel = computed(() => {
   if (pickedGroup.value) {
     if (pickedGroupID.value === null) return ''
     // 下拉里选出来的分组用目录里的名字；目录没拉到就留空，由调用方回退成「分组 N」。
-    return groupOptions.value.find((option) => Number(option.value) === pickedGroupID.value)?.label ?? ''
+    return groupCatalog.value.find((group) => group.id === pickedGroupID.value)?.name ?? ''
   }
   return clearedGroup.value ? '' : props.groupLabel
 })
@@ -506,7 +513,7 @@ async function loadGroupOptions() {
   if (groupOptionsLoaded) return
   try {
     const list = await getAllIncludingInactive()
-    groupOptions.value = list.map((group) => ({ value: String(group.id), label: group.name }))
+    groupCatalog.value = list
     groupOptionsLoaded = true
   } catch {
     // 分组目录拉不到不该连累日志本身：下拉退化成只有「全部分组」，日志照常可看。
@@ -514,10 +521,42 @@ async function loadGroupOptions() {
   }
 }
 
+// 分组与平台的从属关系：普通分组的 platform 就是它所属的平台（openai / anthropic …），
+// 平台筛选据此把分组候选收窄。composite 分组是例外 —— 它本身没有单一平台
+// （成员账号分属各平台），平台筛选无从按它的 platform 排除它；硬排除的话
+// 「这个复合组在该平台下确实有切换记录」会被下拉藏起来，看着像日志丢了。
+function groupMatchesPlatform(group: AdminGroup, platform: string): boolean {
+  if (!platform) return true
+  const own = (group.platform ?? '').trim()
+  if (!own || own === 'composite') return true
+  return own === platform
+}
+
+function findGroupByID(groupID: number | null): AdminGroup | undefined {
+  if (groupID === null) return undefined
+  return groupCatalog.value.find((group) => group.id === groupID)
+}
+
+// 分组 → 平台：分组必有平台，选中的分组把平台下拉一起带过去，
+// 两个条件始终指向同一范围（反向的「平台 → 分组候选」由 groupSelectOptions 承担）。
+// composite 与目录里查不到的平台值不回填：日志里的 platform 取自账号，
+// 回填 composite 这种「分组的聚合类型」只会查出空列表。
+function syncPlatformToGroup(group: AdminGroup | undefined) {
+  if (!group) return
+  const platform = (group.platform ?? '').trim()
+  if (!platform || platform === 'composite') return
+  if (!platformOptions.value.some((option) => option.value === platform)) return
+  filters.value.platform = platform
+}
+
 // 「全部分组」用空串，与平台下拉同一约定（空串 = 不传参）。
+// 候选随平台收窄：不联动的话「平台 anthropic + 分组是 openai 组」这种组合能选出来，
+// 两个条件互相打架，查出来必然是空列表 —— 而空态只会说「当前筛选条件下没有记录」。
 const groupSelectOptions = computed<SelectOption[]>(() => [
   { value: '', label: '全部分组' },
-  ...groupOptions.value,
+  ...groupCatalog.value
+    .filter((group) => groupMatchesPlatform(group, filters.value.platform))
+    .map((group) => ({ value: String(group.id), label: group.name })),
 ])
 
 // 下拉的当前值。getter 反映 activeGroupID —— 从分组页点进来时下拉也要显示那个分组，
@@ -1146,6 +1185,29 @@ function onToggleIncludeSkipped(value: boolean) {
   return applyFilters()
 }
 
+// 平台换了 = 换了范围：原先锁着的分组若不属于新平台，就该一并解开 ——
+// 否则会出现「分组下拉显示全部分组、列表却仍被旧分组限定」，
+// 以及「平台 A + 分组属于 B」这种必然查出空列表的矛盾组合。
+// 进来时由 props 锁定的分组也按这条走：平台是用户刚改的，以它为准。
+function onPlatformChange() {
+  const current = findGroupByID(activeGroupID.value)
+  if (current && !groupMatchesPlatform(current, filters.value.platform)) {
+    // 走「下拉接管」这条来源而不是只清 clearedGroup：activeGroupID 的优先级里下拉最高，
+    // 用它清才能真正解开，且不会在下次重置时把 props 锁定又翻回来。
+    pickedGroup.value = true
+    pickedGroupID.value = null
+    clearedGroup.value = true
+  }
+  return applyFilters()
+}
+
+// 分组 → 平台的反向联动：选了分组就把平台下拉带到它的平台上，
+// 两个筛选条件从此指向同一范围（收窄分组候选那一半在 groupSelectOptions 里）。
+function onGroupChange() {
+  syncPlatformToGroup(findGroupByID(activeGroupID.value))
+  return applyFilters()
+}
+
 function resetFilters() {
   // 重置清筛选条件，但把「锁定到某个分组 / 账号」保留 —— 用户是冲着它点开弹窗的，
   // 一起清掉会让人误以为看到的是全局日志。换对象要点「查看全部」。
@@ -1200,7 +1262,19 @@ function changePageSize(size: number) {
   return load()
 }
 
-watch(() => props.show, (visible) => {
+// 打开弹窗时把「平台筛选」与「进来时锁定的分组」对齐。
+// 平台的筛选条件跨次保留（不像排序那样每次复位），所以从分组 A 点进来时，
+// 平台可能还停在上次看的分组 B 的平台上。此时以锁定的分组为准：
+// 分组有具体平台就把它回填到平台下拉；composite 分组没有单一平台，就把残留的平台筛选清掉 ——
+// 否则两个下拉显示的范围互相矛盾，列表还会被一个看不见的平台条件凭空少掉一截。
+function alignPlatformWithLockedGroup() {
+  const locked = findGroupByID(activeGroupID.value)
+  if (!locked || groupMatchesPlatform(locked, filters.value.platform)) return
+  filters.value.platform = ''
+  syncPlatformToGroup(locked)
+}
+
+watch(() => props.show, async (visible) => {
   if (!visible) return
   clearedGroup.value = false
   clearedAccount.value = false
@@ -1212,7 +1286,10 @@ watch(() => props.show, (visible) => {
   // 每次打开都回到默认的「最新在前」：排序方向是本次查看的临时选择，
   // 留到下次会让「默认按时间倒序」这句话不成立。
   sortOrder.value = 'desc'
-  void loadGroupOptions()
+  // 必须先等目录落地：平台 ↔ 分组两处联动都要读分组自己的 platform。
+  // loadGroupOptions 内部吞掉异常，目录拉不到时这一步退化成空操作，日志照常可看。
+  await loadGroupOptions()
+  alignPlatformWithLockedGroup()
   void load()
 })
 
@@ -1222,6 +1299,7 @@ watch(() => props.groupId, () => {
   pickedGroup.value = false
   pickedGroupID.value = null
   page.value = 1
+  alignPlatformWithLockedGroup()
   void load()
 })
 
