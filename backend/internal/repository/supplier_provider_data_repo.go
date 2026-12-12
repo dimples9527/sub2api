@@ -431,6 +431,19 @@ WHERE monitor_target_id = $1
 	return nil
 }
 
+// supplierAccountCostTableReady 判断 key 级成本日表是否已建。
+//
+// 迁移随二进制嵌入，部署没跟上时这张表可能不存在；此时账号列表要能降级返回，
+// 不能因为一条附属列让整个页面 500。查询失败按「不存在」处理，同样是降级语义。
+func (r *supplierProviderDataRepository) supplierAccountCostTableReady(ctx context.Context) bool {
+	var ready bool
+	if err := r.db.QueryRowContext(ctx,
+		"SELECT to_regclass('supplier_provider_account_cost_daily') IS NOT NULL").Scan(&ready); err != nil {
+		return false
+	}
+	return ready
+}
+
 func (r *supplierProviderDataRepository) ListAccounts(ctx context.Context, params service.SupplierProviderDataListParams) (service.SupplierProviderAccountListResult, error) {
 	params = normalizeSupplierProviderDataListParams(params)
 	where, args := supplierProviderAccountWhere(params)
@@ -449,6 +462,19 @@ func (r *supplierProviderDataRepository) ListAccounts(ctx context.Context, param
 	limitArg := len(args) + 3
 	offsetArg := len(args) + 4
 	queryArgs := append(append([]any{}, args...), dayStart, dayEnd, params.PageSize, (params.Page-1)*params.PageSize)
+
+	// 日表可能还不存在（迁移未随二进制部署）：此时把成本列降级为空值，
+	// 而不是让整个账号列表 500 —— 页面缺一列数据总好过整页打不开。
+	// to_regclass 走 pg_class 索引，开销可以忽略。
+	upstreamCostColumn := "NULL::NUMERIC AS upstream_cost_today"
+	accountCostJoin := ""
+	if r.supplierAccountCostTableReady(ctx) {
+		upstreamCostColumn = "acc_cost.upstream_cost AS upstream_cost_today"
+		accountCostJoin = `LEFT JOIN supplier_provider_account_cost_daily acc_cost
+  ON acc_cost.account_id = a.id
+ AND acc_cost.stat_date = $` + fmt.Sprintf("%d", costStartArg) + `::date`
+	}
+
 	rows, err := r.db.QueryContext(ctx, `
 SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.name, a.status,
        a.group_key, a.group_name,
@@ -477,14 +503,9 @@ SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.n
          ELSE 'missing'
        END AS group_status,
        a.rate_multiplier, a.raw_status, a.active,
-       `+fmt.Sprintf(`CASE WHEN matched_account.id IS NULL THEN NULL ELSE COALESCE((
-         SELECT SUM(ul.actual_cost)
-         FROM usage_logs ul
-         WHERE ul.account_id = matched_account.id
-           AND ul.created_at >= $%d AND ul.created_at < $%d
-       ), 0) END AS local_cost_today,`, costStartArg, costEndArg)+`
+       `+`CASE WHEN matched_account.id IS NULL THEN NULL ELSE COALESCE(local_cost_agg.local_cost, 0) END AS local_cost_today,`+`
        a.last_seen_at, a.inactive_at,
-       acc_cost.upstream_cost AS upstream_cost_today,
+       ` + upstreamCostColumn + `,
        CASE
          WHEN bound_account.id IS NOT NULL THEN 'matched'
          WHEN local_match.match_count = 0 THEN 'unmatched'
@@ -586,11 +607,19 @@ LEFT JOIN LATERAL (
 `+supplierProviderSuspectedLocalAccountMatchSQL()+`
 LEFT JOIN accounts matched_account
   ON matched_account.id = COALESCE(bound_account.id, CASE WHEN local_match.match_count = 1 THEN local_match.local_account_id END)
+-- 本地花费按「当天」一次性聚合再 JOIN，不能写成 correlated 子查询：
+-- usage_logs 是按 created_at 分区的表，逐行子查询会让每行都扫一遍所有分区，
+-- page_size=200 时等于上千次分区扫描，列表直接超时。
+-- 这里把时间条件下推到子查询里，分区裁剪照样生效，整体只扫一次。
+LEFT JOIN (
+  SELECT ul.account_id, SUM(ul.actual_cost) AS local_cost
+  FROM usage_logs ul
+  WHERE ul.created_at >= $` + fmt.Sprintf("%d", costStartArg) + ` AND ul.created_at < $` + fmt.Sprintf("%d", costEndArg) + `
+  GROUP BY ul.account_id
+) local_cost_agg ON local_cost_agg.account_id = matched_account.id
 -- 上游成本读日表而不是实时请求上游：与预警判定共用同一份快照，
 -- 否则页面显示「没超」而预警已经报出去，两边对不上。stat_date 复用当天起点参数。
-LEFT JOIN supplier_provider_account_cost_daily acc_cost
-  ON acc_cost.account_id = a.id
- AND acc_cost.stat_date = $`+fmt.Sprintf("%d", costStartArg)+`::date
+`+accountCostJoin+`
 LEFT JOIN supplier_local_account_platform_overrides platform_override
   ON platform_override.local_account_id = matched_account.id
 LEFT JOIN LATERAL (
