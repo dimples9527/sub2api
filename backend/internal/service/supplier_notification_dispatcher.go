@@ -278,6 +278,7 @@ func isValidSupplierNotificationEventType(eventType string) bool {
 	switch eventType {
 	case SupplierBalanceAlertEventLow, SupplierBalanceAlertEventRecovered,
 		SupplierCostAlertEventOverrun, SupplierCostAlertEventRecovered,
+		SupplierAccountCostAlertEventOverrun, SupplierAccountCostAlertEventRecovered,
 		SupplierGroupChangeEventType, SupplierGroupAccountAbnormalEventType:
 		return true
 	default:
@@ -306,6 +307,9 @@ func supplierNotificationPayloadFromEvent(event SupplierBalanceAlertEvent) Suppl
 		Threshold:    event.Threshold,
 		ObservedAt:   observedAt,
 		ResolvedAt:   event.ResolvedAt,
+		AccountID:    event.AccountID,
+		AccountName:  event.AccountName,
+		UpstreamKey:  event.UpstreamKey,
 	}
 }
 

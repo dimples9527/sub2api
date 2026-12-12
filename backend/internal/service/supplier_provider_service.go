@@ -52,6 +52,7 @@ type SupplierProvider struct {
 	AvailableGroupsURL         string                      `json:"available_groups_url"`
 	BalanceURL                 string                      `json:"balance_url"`
 	UsageCostURL               string                      `json:"usage_cost_url"`
+	GroupCostURL               string                      `json:"group_cost_url"`
 	RechargeURL                string                      `json:"recharge_url"`
 	MonitorURL                 string                      `json:"monitor_url"`
 	AccountNamePrefix          string                      `json:"account_name_prefix"`
@@ -103,6 +104,7 @@ type SupplierProviderUpsertParams struct {
 	AvailableGroupsURL         string  `json:"available_groups_url"`
 	BalanceURL                 string  `json:"balance_url"`
 	UsageCostURL               string  `json:"usage_cost_url"`
+	GroupCostURL               string  `json:"group_cost_url"`
 	RechargeURL                string  `json:"recharge_url"`
 	MonitorURL                 string  `json:"monitor_url"`
 	Email                      string  `json:"email"`
@@ -127,6 +129,7 @@ type SupplierProviderType struct {
 	AvailableGroupsURL string    `json:"available_groups_url"`
 	BalanceURL         string    `json:"balance_url"`
 	UsageCostURL       string    `json:"usage_cost_url"`
+	GroupCostURL       string    `json:"group_cost_url"`
 	RechargeURL        string    `json:"recharge_url"`
 	MonitorURL         string    `json:"monitor_url"`
 	Enabled            bool      `json:"enabled"`
@@ -144,6 +147,7 @@ type SupplierProviderTypeUpsertParams struct {
 	AvailableGroupsURL string `json:"available_groups_url"`
 	BalanceURL         string `json:"balance_url"`
 	UsageCostURL       string `json:"usage_cost_url"`
+	GroupCostURL       string `json:"group_cost_url"`
 	RechargeURL        string `json:"recharge_url"`
 	MonitorURL         string `json:"monitor_url"`
 	Enabled            bool   `json:"enabled"`
@@ -752,7 +756,7 @@ func (s *SupplierProviderService) buildProvider(params SupplierProviderUpsertPar
 	if !supplierProviderCodePattern.MatchString(params.Code) || params.Name == "" || params.ProviderType == "" || !validSupplierURL(params.BaseURL, true) {
 		return nil, ErrSupplierProviderInvalid
 	}
-	for _, value := range []string{params.LoginURL, params.APIKeysURL, params.GroupsURL, params.AvailableGroupsURL, params.BalanceURL, params.UsageCostURL, params.RechargeURL, params.MonitorURL} {
+	for _, value := range []string{params.LoginURL, params.APIKeysURL, params.GroupsURL, params.AvailableGroupsURL, params.BalanceURL, params.UsageCostURL, params.GroupCostURL, params.RechargeURL, params.MonitorURL} {
 		if !validSupplierEndpointURL(value) {
 			return nil, ErrSupplierProviderInvalid
 		}
@@ -779,7 +783,7 @@ func (s *SupplierProviderService) buildProvider(params SupplierProviderUpsertPar
 	if strings.EqualFold(params.ProviderType, "sub2api") {
 		username = ""
 	}
-	return &SupplierProvider{Code: params.Code, Name: params.Name, ProviderType: params.ProviderType, NewAPIAuthMode: params.NewAPIAuthMode, BaseURL: params.BaseURL, LoginURL: strings.TrimSpace(params.LoginURL), APIKeysURL: strings.TrimSpace(params.APIKeysURL), GroupsURL: strings.TrimSpace(params.GroupsURL), AvailableGroupsURL: strings.TrimSpace(params.AvailableGroupsURL), BalanceURL: strings.TrimSpace(params.BalanceURL), UsageCostURL: strings.TrimSpace(params.UsageCostURL), RechargeURL: strings.TrimSpace(params.RechargeURL), MonitorURL: strings.TrimSpace(params.MonitorURL), Email: email, Username: username, AccountNamePrefix: strings.TrimSpace(params.AccountNamePrefix), TempDisableMinutes: params.TempDisableMinutes, AccountRateMultiplierScale: params.AccountRateMultiplierScale, SortOrder: params.SortOrder, Enabled: params.Enabled, TurnstileEnabled: params.TurnstileEnabled, IsDefault: params.IsDefault}, nil
+	return &SupplierProvider{Code: params.Code, Name: params.Name, ProviderType: params.ProviderType, NewAPIAuthMode: params.NewAPIAuthMode, BaseURL: params.BaseURL, LoginURL: strings.TrimSpace(params.LoginURL), APIKeysURL: strings.TrimSpace(params.APIKeysURL), GroupsURL: strings.TrimSpace(params.GroupsURL), AvailableGroupsURL: strings.TrimSpace(params.AvailableGroupsURL), BalanceURL: strings.TrimSpace(params.BalanceURL), UsageCostURL: strings.TrimSpace(params.UsageCostURL), GroupCostURL: strings.TrimSpace(params.GroupCostURL), RechargeURL: strings.TrimSpace(params.RechargeURL), MonitorURL: strings.TrimSpace(params.MonitorURL), Email: email, Username: username, AccountNamePrefix: strings.TrimSpace(params.AccountNamePrefix), TempDisableMinutes: params.TempDisableMinutes, AccountRateMultiplierScale: params.AccountRateMultiplierScale, SortOrder: params.SortOrder, Enabled: params.Enabled, TurnstileEnabled: params.TurnstileEnabled, IsDefault: params.IsDefault}, nil
 }
 
 func validSupplierURL(value string, required bool) bool {
@@ -813,7 +817,7 @@ func buildSupplierProviderType(params SupplierProviderTypeUpsertParams) (*Suppli
 	if !supplierProviderCodePattern.MatchString(params.Code) || params.Name == "" {
 		return nil, ErrSupplierProviderTypeInvalid
 	}
-	for _, value := range []string{params.LoginURL, params.APIKeysURL, params.GroupsURL, params.AvailableGroupsURL, params.BalanceURL, params.UsageCostURL, params.RechargeURL, params.MonitorURL} {
+	for _, value := range []string{params.LoginURL, params.APIKeysURL, params.GroupsURL, params.AvailableGroupsURL, params.BalanceURL, params.UsageCostURL, params.GroupCostURL, params.RechargeURL, params.MonitorURL} {
 		if !validSupplierEndpointURL(value) {
 			return nil, ErrSupplierProviderTypeInvalid
 		}
@@ -827,6 +831,7 @@ func buildSupplierProviderType(params SupplierProviderTypeUpsertParams) (*Suppli
 		AvailableGroupsURL: strings.TrimSpace(params.AvailableGroupsURL),
 		BalanceURL:         strings.TrimSpace(params.BalanceURL),
 		UsageCostURL:       strings.TrimSpace(params.UsageCostURL),
+		GroupCostURL:       strings.TrimSpace(params.GroupCostURL),
 		RechargeURL:        strings.TrimSpace(params.RechargeURL),
 		MonitorURL:         strings.TrimSpace(params.MonitorURL),
 		Enabled:            params.Enabled,
@@ -855,6 +860,7 @@ func (s *SupplierProviderService) applyTypeTemplate(ctx context.Context, params 
 	fillBlankSupplierURL(&params.AvailableGroupsURL, template.AvailableGroupsURL)
 	fillBlankSupplierURL(&params.BalanceURL, template.BalanceURL)
 	fillBlankSupplierURL(&params.UsageCostURL, template.UsageCostURL)
+	fillBlankSupplierURL(&params.GroupCostURL, template.GroupCostURL)
 	fillBlankSupplierURL(&params.RechargeURL, template.RechargeURL)
 	fillBlankSupplierURL(&params.MonitorURL, template.MonitorURL)
 	return nil

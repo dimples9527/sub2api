@@ -24,6 +24,14 @@ const (
 	DefaultSupplierSub2APIMonitorPath  = "/api/v1/channel-monitors?timezone=Asia%2FShanghai"
 	defaultSupplierSub2APIRechargePath = "/api/v1/redeem/history?timezone=Asia%2FShanghai"
 	legacySupplierSub2APIRechargePath  = "/v1/redeem/history?timezone=Asia%2FShanghai"
+	// supplierSub2APIDefaultGroupCostURL 是分组花费的默认地址模板。
+	//
+	// 日期必须写成占位符：写死具体日期的话，第二天起就永远拉不到数据。
+	// include_trend 与 include_model_stats 关掉，只取分组拆分，
+	// 避免为了拿明细去跑一次不需要的重聚合查询。
+	supplierSub2APIDefaultGroupCostURL = "/api/v1/usage/dashboard/snapshot-v2?start_date={start_date}&end_date={end_date}&granularity=day&include_trend=false&include_model_stats=false&include_group_stats=true&timezone=Asia%2FShanghai"
+	// supplierSub2APIAccountCostPath 是 key 级当日用量接口，入参 {"api_key_ids":[...]}。
+	supplierSub2APIAccountCostPath = "/api/v1/usage/dashboard/api-keys-usage"
 	defaultSupplierSub2APIHTTPTimeout  = 30 * time.Second
 	// supplierSub2APICostRequestTimeout 限制成本接口单次请求耗时。
 	// 上游成本接口在部分时段会长时间挂起或返回 500，
@@ -193,6 +201,226 @@ func (c *SupplierSub2APIClient) FetchCost(ctx context.Context, provider *Supplie
 	cost, parseErr := parseSupplierSub2APINumberField(raw, "today_actual_cost")
 	c.annotateEndpointParse(provider.ID, "cost", "cost", raw, parseErr)
 	return cost, parseErr
+}
+
+func (c *SupplierSub2APIClient) FetchGroupCosts(ctx context.Context, provider *SupplierProvider, password string, day time.Time) ([]SupplierProviderGroupCost, error) {
+	// 与汇总成本接口共用同一套短超时：分组接口同样是重查询，
+	// 挂起时由服务层保留历史值，不阻塞整个同步链路。
+	requestCtx, cancel := context.WithTimeout(ctx, supplierSub2APICostRequestTimeout)
+	defer cancel()
+	path := supplierSub2APIGroupCostURL(provider.GroupCostURL, day)
+	raw, err := c.authenticatedGet(requestCtx, provider, password, path, "group_cost")
+	if err != nil {
+		return nil, err
+	}
+	groups, parseErr := parseSupplierSub2APIGroupCosts(provider, raw)
+	c.annotateEndpointParse(provider.ID, "group_cost", "groups", raw, parseErr)
+	return groups, parseErr
+}
+
+// supplierSub2APIGroupCostURL 把统计日注入分组花费地址。
+//
+// 两种写法都支持：占位符替换（默认模板用），以及地址缺少日期参数时补齐
+// （用户在供应商配置里只填了路径、没写日期的情况）。日期统一按 Asia/Shanghai
+// 归一化，与供应商统计日和页面展示口径保持一致，避免跨零点错一天。
+func supplierSub2APIGroupCostURL(path string, day time.Time) string {
+	out := strings.TrimSpace(path)
+	if out == "" {
+		out = supplierSub2APIDefaultGroupCostURL
+	}
+	dateText := supplierGroupCostDateText(day)
+	out = strings.ReplaceAll(out, "{start_date}", dateText)
+	out = strings.ReplaceAll(out, "{end_date}", dateText)
+	parsed, err := url.Parse(out)
+	if err != nil {
+		return out
+	}
+	query := parsed.Query()
+	if query.Get("start_date") == "" {
+		query.Set("start_date", dateText)
+	}
+	if query.Get("end_date") == "" {
+		query.Set("end_date", dateText)
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
+}
+
+func supplierGroupCostDateText(day time.Time) string {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		loc = time.FixedZone("Asia/Shanghai", 8*60*60)
+	}
+	return day.In(loc).Format("2006-01-02")
+}
+
+// parseSupplierSub2APIGroupCosts 解析 snapshot-v2 的 data.groups。
+//
+// 分组为空必须返回 SupplierProviderGroupCostEmptyError 而不是空切片 + nil：
+// 空结果既可能是「今天确实没有用量」，也可能是「账号可见范围变了」或
+// 「上游改了返回结构」。调用方无法自行区分，只能保留历史值并标记 stale。
+func parseSupplierSub2APIGroupCosts(provider *SupplierProvider, raw []byte) ([]SupplierProviderGroupCost, error) {
+	var resp struct {
+		Code    any    `json:"code"`
+		Message string `json:"message"`
+		Data    struct {
+			Groups []struct {
+				GroupID     any     `json:"group_id"`
+				GroupName   string  `json:"group_name"`
+				Requests    int64   `json:"requests"`
+				TotalTokens int64   `json:"total_tokens"`
+				Cost        float64 `json:"cost"`
+				ActualCost  float64 `json:"actual_cost"`
+			} `json:"groups"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("decode supplier sub2api group cost response: %w", err)
+	}
+	if !supplierSub2APICodeOK(resp.Code) {
+		return nil, fmt.Errorf("supplier sub2api group cost failed: %s", firstSupplierSub2APIString(resp.Message, "unknown error"))
+	}
+	slug := ""
+	if provider != nil {
+		slug = provider.Code
+	}
+	if len(resp.Data.Groups) == 0 {
+		return nil, SupplierProviderGroupCostEmptyError{ProviderSlug: slug}
+	}
+	out := make([]SupplierProviderGroupCost, 0, len(resp.Data.Groups))
+	for _, item := range resp.Data.Groups {
+		key := supplierSub2APIGroupKeyText(item.GroupID)
+		if key == "" {
+			continue
+		}
+		out = append(out, SupplierProviderGroupCost{
+			ProviderSlug: slug,
+			GroupKey:     key,
+			GroupName:    strings.TrimSpace(item.GroupName),
+			Cost:         item.Cost,
+			ActualCost:   item.ActualCost,
+			Requests:     item.Requests,
+			TotalTokens:  item.TotalTokens,
+		})
+	}
+	if len(out) == 0 {
+		return nil, SupplierProviderGroupCostEmptyError{ProviderSlug: slug}
+	}
+	return out, nil
+}
+
+// supplierSub2APIGroupKeyText 把上游分组 ID 归一化成字符串键。
+//
+// 分组 ID 在不同版本的 sub2api 里可能是数字也可能是字符串：数字用 json 解出来是
+// float64，直接 fmt.Sprint 会把大 ID 变成科学计数法，导致与本地 group_key 匹配不上。
+func supplierSub2APIGroupKeyText(value any) string {
+	switch typed := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(typed)
+	case float64:
+		if typed == float64(int64(typed)) {
+			return strconv.FormatInt(int64(typed), 10)
+		}
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	case json.Number:
+		return strings.TrimSpace(typed.String())
+	default:
+		return strings.TrimSpace(fmt.Sprint(typed))
+	}
+}
+
+// FetchAccountCosts 按上游 API Key ID 批量取当日实际扣费。
+//
+// 只用来给「供应商上游账号」页补 key 级成本。拿不到就返回错误，由调用方把成本留空：
+// 绝不回落到「该 key 所属分组的花费」，一个分组挂多个 key 时那会把整组花费算到每个 key 头上。
+func (c *SupplierSub2APIClient) FetchAccountCosts(ctx context.Context, provider *SupplierProvider, password string, apiKeyIDs []int64) (map[int64]float64, error) {
+	if len(apiKeyIDs) == 0 {
+		return map[int64]float64{}, nil
+	}
+	payload, err := json.Marshal(map[string]any{"api_key_ids": apiKeyIDs})
+	if err != nil {
+		return nil, fmt.Errorf("encode supplier sub2api account cost request: %w", err)
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, supplierSub2APICostRequestTimeout)
+	defer cancel()
+	raw, err := c.postAccountCosts(requestCtx, provider, password, payload)
+	if err != nil {
+		return nil, err
+	}
+	costs, parseErr := parseSupplierSub2APIAccountCosts(raw)
+	c.annotateEndpointParse(provider.ID, "account_cost", "stats", raw, parseErr)
+	return costs, parseErr
+}
+
+// postAccountCosts 手写重试而不是复用 authenticatedRequest：
+// authenticatedRequest 的两次尝试会复用同一个 io.Reader，第二次请求体已经读完变成空 body。
+func (c *SupplierSub2APIClient) postAccountCosts(ctx context.Context, provider *SupplierProvider, password string, payload []byte) ([]byte, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		token, err := c.ensureToken(ctx, provider, password)
+		if err != nil {
+			return nil, err
+		}
+		raw, status, err := c.doJSON(ctx, http.MethodPost, provider, supplierSub2APIAccountCostPath, "account_cost", token, bytes.NewReader(payload))
+		if err != nil {
+			lastErr = fmt.Errorf("supplier sub2api account_cost request failed: %w", err)
+		} else if status >= 200 && status < 300 {
+			if envelopeErr := supplierSub2APIEnvelopeOK(raw); envelopeErr == nil {
+				return raw, nil
+			} else {
+				lastErr = envelopeErr
+			}
+		} else {
+			lastErr = supplierSub2APIHTTPError("account_cost", status, raw)
+		}
+		if attempt == 0 && supplierSub2APIAuthFailure(status, raw, lastErr) {
+			c.deleteToken(ctx, provider)
+			continue
+		}
+		break
+	}
+	return nil, lastErr
+}
+
+// parseSupplierSub2APIAccountCosts 解析 api-keys-usage 的 data.stats。
+//
+// stats 是以 key ID 字符串为键的对象，值里同时带 api_key_id；
+// 优先用值里的 id，缺失时回落键名，两者都按整数解析，避免字符串键对不上。
+func parseSupplierSub2APIAccountCosts(raw []byte) (map[int64]float64, error) {
+	var resp struct {
+		Code    any    `json:"code"`
+		Message string `json:"message"`
+		Data    struct {
+			Stats map[string]struct {
+				APIKeyID        int64   `json:"api_key_id"`
+				TodayActualCost float64 `json:"today_actual_cost"`
+			} `json:"stats"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("decode supplier sub2api account cost response: %w", err)
+	}
+	if !supplierSub2APICodeOK(resp.Code) {
+		return nil, fmt.Errorf("supplier sub2api account cost failed: %s", firstSupplierSub2APIString(resp.Message, "unknown error"))
+	}
+	out := make(map[int64]float64, len(resp.Data.Stats))
+	for key, item := range resp.Data.Stats {
+		id := item.APIKeyID
+		if id <= 0 {
+			parsed, err := strconv.ParseInt(strings.TrimSpace(key), 10, 64)
+			if err != nil {
+				continue
+			}
+			id = parsed
+		}
+		if id <= 0 {
+			continue
+		}
+		out[id] = item.TodayActualCost
+	}
+	return out, nil
 }
 
 func (c *SupplierSub2APIClient) FetchRechargeAmount(ctx context.Context, provider *SupplierProvider, password string, day time.Time) (float64, error) {

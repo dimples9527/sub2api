@@ -892,6 +892,99 @@ func TestSupplierSub2APIClientUsesNormalizedNameWhenAccountKeyMissing(t *testing
 	require.Empty(t, accounts[1].Name)
 }
 
+func TestSupplierSub2APIClientFetchGroupCostsUsesDefaultSnapshotURL(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+	var capturedQuery string
+	var authHeader string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"group-token"}}`)
+		case "/api/v1/usage/dashboard/snapshot-v2":
+			capturedQuery = r.URL.RawQuery
+			authHeader = r.Header.Get("Authorization")
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{
+				"code":0,
+				"data":{"groups":[
+					{"group_id":5,"group_name":"【GPT】Pro 20x","requests":72,"total_tokens":6448640,"cost":15.4612216,"actual_cost":3.8653054},
+					{"group_id":"19","group_name":"【Grok】Heavy","requests":201,"total_tokens":671841,"cost":0.5860825,"actual_cost":0.1172165}
+				]}
+			}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewSupplierSub2APIClient(nil, cache, nil)
+	groups, err := client.FetchGroupCosts(context.Background(), supplierSub2APITestProvider(server.URL), "secret",
+		time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC))
+
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	require.Equal(t, "Bearer group-token", authHeader)
+	// 统计日必须注入，否则接口只会返回上游当天的默认区间。
+	require.Contains(t, capturedQuery, "start_date=2026-12-12")
+	require.Contains(t, capturedQuery, "end_date=2026-12-12")
+	require.Contains(t, capturedQuery, "include_group_stats=true")
+	// 只要分组拆分，不要趋势与模型统计，避免徒增上游重查询。
+	require.Contains(t, capturedQuery, "include_trend=false")
+	require.Contains(t, capturedQuery, "include_model_stats=false")
+	// 数字与字符串形式的分组 ID 都要归一化成字符串键。
+	require.Equal(t, "5", groups[0].GroupKey)
+	require.Equal(t, "【GPT】Pro 20x", groups[0].GroupName)
+	require.InDelta(t, 15.4612216, groups[0].Cost, 1e-9)
+	require.InDelta(t, 3.8653054, groups[0].ActualCost, 1e-9)
+	require.Equal(t, int64(72), groups[0].Requests)
+	require.Equal(t, "19", groups[1].GroupKey)
+	require.Equal(t, int64(201), groups[1].Requests)
+}
+
+func TestSupplierSub2APIClientFetchGroupCostsEmptyGroupsIsExplicitError(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"group-token"}}`)
+		case "/api/v1/usage/dashboard/snapshot-v2":
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"groups":[]}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewSupplierSub2APIClient(nil, cache, nil)
+	groups, err := client.FetchGroupCosts(context.Background(), supplierSub2APITestProvider(server.URL), "secret",
+		time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC))
+
+	// 空分组必须能与其他成功结果区分：服务层据此保留历史成本，绝不写 0。
+	require.Nil(t, groups)
+	require.True(t, IsSupplierProviderGroupCostEmpty(err), "空分组必须返回可识别的空结果错误")
+}
+
+func TestSupplierSub2APIGroupCostURLInjectsStatDay(t *testing.T) {
+	day := time.Date(2026, 12, 12, 2, 0, 0, 0, time.UTC)
+
+	got := supplierSub2APIGroupCostURL("", day)
+	require.Contains(t, got, "start_date=2026-12-12")
+	require.Contains(t, got, "end_date=2026-12-12")
+	require.Contains(t, got, "include_group_stats=true")
+	require.NotContains(t, got, "{start_date}")
+
+	// 用户只填路径时补齐日期参数，否则上游会按自身默认区间返回。
+	got = supplierSub2APIGroupCostURL("/api/v1/usage/dashboard/snapshot-v2?include_group_stats=true", day)
+	require.Contains(t, got, "start_date=2026-12-12")
+	require.Contains(t, got, "end_date=2026-12-12")
+
+	// 已带占位符的自定义地址按占位符替换，不能出现残留占位符。
+	got = supplierSub2APIGroupCostURL("/x?start_date={start_date}&end_date={end_date}", day)
+	require.Contains(t, got, "start_date=2026-12-12")
+	require.NotContains(t, got, "{")
+}
+
 func TestSupplierSub2APIClientFetchRechargeAmountFiltersStatDay(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

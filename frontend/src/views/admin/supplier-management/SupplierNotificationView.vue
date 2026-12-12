@@ -275,6 +275,8 @@ const eventTypeOptions: SelectOption[] = [
   { value: 'balance_recovered', label: '余额恢复' },
   { value: 'cost_overrun', label: '成本超额' },
   { value: 'cost_recovered', label: '成本恢复' },
+  { value: 'account_cost_overrun', label: '账号成本超额' },
+  { value: 'account_cost_recovered', label: '账号成本恢复' },
   { value: 'group_changed', label: '分组变化' },
   { value: 'group_account_abnormal', label: '分组账号异常' },
 ]
@@ -781,13 +783,15 @@ function eventTypeLabel(eventType: string): string {
   if (eventType === 'balance_recovered') return '余额恢复'
   if (eventType === 'cost_overrun') return '成本超额'
   if (eventType === 'cost_recovered') return '成本恢复'
+  if (eventType === 'account_cost_overrun') return '账号成本超额'
+  if (eventType === 'account_cost_recovered') return '账号成本恢复'
   if (eventType === 'group_changed') return '分组变化'
   if (eventType === 'group_account_abnormal') return '分组账号异常'
   return '余额不足'
 }
 
 function eventTypeTagTone(eventType: string): string {
-  if (eventType === 'balance_recovered' || eventType === 'cost_recovered') return 'good'
+  if (eventType === 'balance_recovered' || eventType === 'cost_recovered' || eventType === 'account_cost_recovered') return 'good'
   if (eventType === 'group_changed') return 'info'
   return 'warn'
 }

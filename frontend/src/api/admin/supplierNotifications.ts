@@ -7,6 +7,8 @@ export type SupplierNotificationEventType =
   | 'balance_recovered'
   | 'cost_overrun'
   | 'cost_recovered'
+  | 'account_cost_overrun'
+  | 'account_cost_recovered'
   | 'group_changed'
   | 'group_account_abnormal'
 export type SupplierNotificationDeliveryStatus = 'pending' | 'sending' | 'delivered' | 'failed'

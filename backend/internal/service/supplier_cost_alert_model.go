@@ -88,9 +88,57 @@ type SupplierCostAlertEvaluation struct {
 	ObservedAt   time.Time
 }
 
+// 账号级成本超额事件类型与状态。与供应商级事件分开命名、分开建表，
+// 避免两类事件在同一个 active 唯一索引上互相顶掉。
+const (
+	SupplierAccountCostAlertEventOverrun   = "account_cost_overrun"
+	SupplierAccountCostAlertEventRecovered = "account_cost_recovered"
+
+	SupplierAccountCostAlertStatusActive   = "active"
+	SupplierAccountCostAlertStatusResolved = "resolved"
+)
+
+// SupplierAccountCostAlertEvent 是某个上游账号当日的一次成本超额观测。
+type SupplierAccountCostAlertEvent struct {
+	ID            int64      `json:"id"`
+	ProviderID    int64      `json:"provider_id"`
+	ProviderName  string     `json:"provider_name"`
+	AccountID     int64      `json:"account_id"`
+	AccountName   string     `json:"account_name"`
+	UpstreamKey   string     `json:"upstream_key"`
+	EventType     string     `json:"event_type"`
+	Status        string     `json:"status"`
+	StatDate      time.Time  `json:"stat_date"`
+	UpstreamCost  float64    `json:"upstream_cost"`
+	LocalCost     float64    `json:"local_cost"`
+	OverrunAmount float64    `json:"overrun_amount"`
+	Threshold     float64    `json:"threshold"`
+	ObservedAt    time.Time  `json:"observed_at"`
+	ResolvedAt    *time.Time `json:"resolved_at,omitempty"`
+	LastSeenAt    time.Time  `json:"last_seen_at"`
+}
+
+// SupplierAccountCostAlertEvaluationService 是账号级预警处理器收到的观测。
+//
+// 阈值不单独配置，直接沿用该供应商的生效阈值（全局 + 供应商覆盖）：
+// 账号级另设一套阈值，会出现「供应商级没报警、账号级却报警」的自相矛盾。
+type SupplierAccountCostAlertEvaluationService struct {
+	ProviderID   int64
+	ProviderName string
+	AccountID    int64
+	AccountName  string
+	UpstreamKey  string
+	StatDate     time.Time
+	UpstreamCost float64
+	LocalCost    float64
+	ObservedAt   time.Time
+}
+
 // SupplierCostAlertHandler 由供应商成本预警模块实现，供成本同步成功落库后调用。
 type SupplierCostAlertHandler interface {
 	Evaluate(ctx context.Context, evaluation SupplierCostAlertEvaluation) error
+	// EvaluateAccount 评估单个上游账号的成本超额，与供应商级共用阈值。
+	EvaluateAccount(ctx context.Context, evaluation SupplierAccountCostAlertEvaluationService) error
 }
 
 type SupplierCostAlertRepository interface {
@@ -105,4 +153,9 @@ type SupplierCostAlertRepository interface {
 	TouchActiveOverrunEvent(ctx context.Context, eventID int64, event SupplierCostAlertEvent) error
 	ResolveActiveOverrunEvent(ctx context.Context, eventID int64, now time.Time) error
 	ListEvents(ctx context.Context, params SupplierCostAlertEventListParams) (SupplierCostAlertEventListResult, error)
+	// 账号级事件：与供应商级事件分表存放，方法一一对应。
+	GetActiveAccountOverrunEvent(ctx context.Context, accountID int64) (*SupplierAccountCostAlertEvent, error)
+	CreateAccountEvent(ctx context.Context, event *SupplierAccountCostAlertEvent) error
+	TouchActiveAccountOverrunEvent(ctx context.Context, eventID int64, event SupplierAccountCostAlertEvent) error
+	ResolveActiveAccountOverrunEvent(ctx context.Context, eventID int64, now time.Time) error
 }

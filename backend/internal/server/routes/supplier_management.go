@@ -8,6 +8,10 @@ import (
 func registerSupplierManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	supplier := admin.Group("/supplier-management")
 	{
+		// 账号成本明细与事件不挂在 /providers 下：那里已有 /providers/:id，
+		// 再注册同段静态路径会与 Gin 的参数路由冲突。
+		supplier.GET("/account-costs", h.Admin.SupplierProviderSync.ListAccountCosts)
+		supplier.GET("/account-cost-events", h.Admin.SupplierProviderSync.ListAccountCostAlertEvents)
 		providerTypes := supplier.Group("/provider-types")
 		{
 			providerTypes.GET("", h.Admin.SupplierProviderType.List)
@@ -38,6 +42,8 @@ func registerSupplierManagementRoutes(admin *gin.RouterGroup, h *handler.Handler
 			providers.POST("/:id/sync/balance/stream", h.Admin.SupplierProviderSync.SyncBalanceStream)
 			providers.POST("/:id/sync/cost", h.Admin.SupplierProviderSync.SyncCost)
 			providers.POST("/:id/sync/cost/stream", h.Admin.SupplierProviderSync.SyncCostStream)
+			providers.POST("/:id/sync/group-cost", h.Admin.SupplierProviderSync.SyncGroupCost)
+			providers.GET("/:id/group-costs", h.Admin.SupplierProviderSync.ListGroupCosts)
 			providers.POST("/:id/sync/all", h.Admin.SupplierProviderSync.SyncAll)
 			providers.POST("/:id/sync/all/stream", h.Admin.SupplierProviderSync.SyncAllStream)
 			providers.POST("/:id/refresh-token", h.Admin.SupplierProviderSync.RefreshToken)

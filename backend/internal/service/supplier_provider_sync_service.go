@@ -79,6 +79,12 @@ type SupplierProviderAccount struct {
 	LocalAccountRecentHealthAvgLatencyMs int64                                 `json:"local_account_recent_health_avg_latency_ms,omitempty"`
 	LocalAccountMaxSessions              int                                   `json:"local_account_max_sessions,omitempty"`
 	LocalAccountActiveSessions           *int                                  `json:"local_account_active_sessions,omitempty"`
+	// UpstreamCost / LocalCost 是「统计日」口径的成本：
+	// 上游取 key 级用量接口的 today_actual_cost，本地取 usage_logs.actual_cost 累加。
+	// 为 nil 表示取不到（上游 key 标识不是数字 ID、接口未开放等），不要用 0 冒充 ——
+	// 0 会被读成「上游确实没花钱」，把对不上的问题掩盖掉。
+	UpstreamCost *float64 `json:"upstream_cost,omitempty"`
+	LocalCost    *float64 `json:"local_cost,omitempty"`
 	GroupStatus                          string                                `json:"group_status,omitempty"`
 	BindingGroups                        []SupplierProviderAccountBindingGroup `json:"binding_groups"`
 	SupplierCurrentBalance               float64                               `json:"supplier_current_balance"`
@@ -228,6 +234,8 @@ type SupplierCleanupCounts struct {
 	AccountHealthHistory int
 	AuthEvents           int
 	MonitorSamples       int
+	// AccountCosts 是 key 级成本日表清理掉的行数；它按天累积，必须纳入清理否则会无限增长。
+	AccountCosts int
 }
 
 type SupplierProviderDataRepository interface {
@@ -282,6 +290,20 @@ type SupplierProviderDataRepository interface {
 	UpdateCostDetailedWithReview(ctx context.Context, providerID int64, rawUpstream *float64, warning *string, statDay time.Time, review SupplierProviderCostReviewSyncInput) (float64, error)
 	// GetLocalCostForDay 获取指定供应商指定统计日的本地成本；ok=false 表示无本地口径可校验。
 	GetLocalCostForDay(ctx context.Context, providerID int64, day time.Time) (float64, bool, error)
+	// UpsertGroupCosts 写入「按分组」的上游花费明细，并在同一事务内补齐本地分组映射、
+	// 本地花费与匹配状态。已存在的同日同分组行原地更新，返回写入行数。
+	UpsertGroupCosts(ctx context.Context, providerID int64, statDay time.Time, items []SupplierProviderGroupCost, syncedAt time.Time) (int, error)
+	// MarkGroupCostsStale 把指定供应商指定统计日已有明细标记为 stale。
+	// 拉取失败时用它保住历史值：宁可显示旧数据并标记，也绝不写 0 覆盖真实成本。
+	MarkGroupCostsStale(ctx context.Context, providerID int64, statDay time.Time) (int, error)
+	// ListGroupCosts 查询分组花费明细与本地花费对比，供核对页分组视图使用。
+	ListGroupCosts(ctx context.Context, params SupplierProviderGroupCostListParams) (SupplierProviderGroupCostListResult, error)
+	// UpsertAccountCosts 写入上游账号当日成本快照；account_id 是 supplier_provider_accounts.id。
+	UpsertAccountCosts(ctx context.Context, providerID int64, statDay time.Time, rows []SupplierProviderAccountCostRow, syncedAt time.Time) error
+	// ListAccountCosts 按天查询 key 级成本快照，供账号成本明细页使用。
+	ListAccountCosts(ctx context.Context, params SupplierAccountCostListParams) (SupplierAccountCostListResult, error)
+	// ListAccountCostAlertEvents 查询账号级超额事件历史。
+	ListAccountCostAlertEvents(ctx context.Context, params SupplierAccountCostAlertListParams) (SupplierAccountCostAlertListResult, error)
 	// GetBalanceDeltaForDay 获取指定供应商指定统计日的余额消耗量（当天开始余额 - 当天结束余额），
 	// 可能为负（充值多于消耗）；ok=false 表示缺少可用余额快照，无法计算差值。
 	GetBalanceDeltaForDay(ctx context.Context, providerID int64, day time.Time) (float64, bool, error)
@@ -331,6 +353,67 @@ type SupplierProviderSyncStage struct {
 	Message        string                          `json:"message"`
 	Counts         SupplierSyncCounts              `json:"counts"`
 	EndpointResult *SupplierProviderEndpointResult `json:"endpoint_result,omitempty"`
+}
+
+// SupplierProviderAccountCostRow 是「上游账号在某统计日」的成本快照。
+//
+// 两个金额都用指针：nil 表示这一侧取不到（上游 key 查不到 / 本地未匹配），
+// 与「确实为 0」严格区分 —— 预警判定不能把「取不到」当成「没花钱」。
+type SupplierProviderAccountCostRow struct {
+	AccountID    int64
+	AccountName  string
+	UpstreamKey  string
+	UpstreamCost *float64
+	LocalCost    *float64
+}
+
+// SupplierProviderGroupCostDaily 是分组花费日明细的读模型。
+//
+// Delta 是「上游实际扣费 - 本地花费」的有符号差额，正数表示上游扣得比本地多，
+// 是排查「本地没消费但上游有消费」的主要信号，由查询层计算而不是落库，
+// 避免本地花费回补后留下过期的差额。
+type SupplierProviderGroupCostDaily struct {
+	ProviderID         int64     `json:"provider_id"`
+	ProviderName       string    `json:"provider_name"`
+	StatDate           string    `json:"stat_date"`
+	GroupKey           string    `json:"group_key"`
+	GroupName          string    `json:"group_name"`
+	UpstreamCost       float64   `json:"upstream_cost"`
+	UpstreamActualCost float64   `json:"upstream_actual_cost"`
+	LocalGroupID       *int64    `json:"local_group_id,omitempty"`
+	LocalGroupName     string    `json:"local_group_name"`
+	LocalCost          float64   `json:"local_cost"`
+	LocalRequests      int64     `json:"local_requests"`
+	Requests           int64     `json:"requests"`
+	TotalTokens        int64     `json:"total_tokens"`
+	MatchStatus        string    `json:"match_status"`
+	Source             string    `json:"source"`
+	Delta              float64   `json:"delta"`
+	SyncedAt           time.Time `json:"synced_at"`
+}
+
+// SupplierProviderGroupCostListParams 描述分组明细查询条件。
+type SupplierProviderGroupCostListParams struct {
+	ProviderID int64
+	// StatDate 是统计日；为零值时按服务端当天处理。
+	StatDate      time.Time
+	OnlyUnmatched bool
+}
+
+// SupplierProviderGroupCostListResult 汇总一日的分组明细与两类合计。
+//
+// UpstreamGroupTotal 是各组 upstream_actual_cost 之和，替换后的上游主口径；
+// UpstreamSummaryCost 是接口直接返回的汇总值，用于校验两者是否一致（可能为空）。
+type SupplierProviderGroupCostListResult struct {
+	ProviderID          int64                            `json:"provider_id"`
+	ProviderName        string                           `json:"provider_name"`
+	StatDate            string                           `json:"stat_date"`
+	Items               []SupplierProviderGroupCostDaily `json:"items"`
+	UpstreamGroupTotal  float64                          `json:"upstream_group_total"`
+	UpstreamSummaryCost *float64                         `json:"upstream_summary_cost,omitempty"`
+	LocalTotal          float64                          `json:"local_total"`
+	UnmatchedCount      int                              `json:"unmatched_count"`
+	StaleCount          int                              `json:"stale_count"`
 }
 
 type supplierSyncStageExecution struct {
@@ -396,8 +479,13 @@ const (
 	SupplierSyncScopeGroups   = "groups"
 	SupplierSyncScopeBalance  = "balance"
 	SupplierSyncScopeCost     = "cost"
-	SupplierSyncScopeMonitor  = "monitor"
-	SupplierSyncScopeAll      = "all"
+	// SupplierSyncScopeGroupCost 拉取「按分组」的上游花费明细，用于核对页分组比对。
+	// 与 cost 分开：cost 写供应商维度汇总并参与审批，本范围只写明细表，不碰审批结论。
+	SupplierSyncScopeGroupCost = "group_cost"
+	// SupplierSyncScopeAccountCost 拉取「按上游账号」的当日成本，驱动账号成本列与账号级超额预警。
+	SupplierSyncScopeAccountCost = "account_cost"
+	SupplierSyncScopeMonitor   = "monitor"
+	SupplierSyncScopeAll       = "all"
 )
 
 type SupplierProviderSyncService struct {
@@ -1111,6 +1199,67 @@ func (s *SupplierProviderSyncService) SyncCost(ctx context.Context, providerID i
 	})
 }
 
+// SyncGroupCost 手动拉取指定供应商指定统计日的分组花费明细。
+func (s *SupplierProviderSyncService) SyncGroupCost(ctx context.Context, providerID int64, day time.Time, trigger string) (SupplierProviderSyncResult, error) {
+	ctx = WithSupplierProviderAuthSource(ctx, SupplierProviderAuthSourceSync)
+	return s.syncWithLock(ctx, providerID, func(provider *SupplierProvider) (SupplierProviderSyncResult, error) {
+		password := s.providerPassword(provider)
+		return s.syncGroupCostStage(ctx, provider, password, day, trigger, true)
+	})
+}
+
+// ListGroupCosts 查询分组花费明细与本地花费对比，供成本核对页分组视图使用。
+func (s *SupplierProviderSyncService) ListGroupCosts(ctx context.Context, params SupplierProviderGroupCostListParams) (SupplierProviderGroupCostListResult, error) {
+	if params.ProviderID <= 0 {
+		return SupplierProviderGroupCostListResult{}, ErrSupplierProviderInvalid
+	}
+	return s.dataRepo.ListGroupCosts(ctx, params)
+}
+
+
+// SyncAllEnabledGroupCosts 依次拉取所有启用供应商的分组花费明细。
+//
+// 逐个串行执行而不是并发：上游 usage/dashboard 属于重查询接口且有限流，
+// 并发只会在分组多的时候把请求打成 429。单个供应商失败不影响其余供应商。
+func (s *SupplierProviderSyncService) SyncAllEnabledGroupCosts(ctx context.Context, trigger string) (SupplierProviderSyncResult, error) {
+	ctx = WithSupplierProviderAuthSource(ctx, SupplierProviderAuthSourceSync)
+	startedAt := time.Now()
+	enabled := true
+	providers, _, err := s.providerRepo.List(ctx, SupplierProviderListParams{Enabled: &enabled, Page: 1, PageSize: 1000})
+	if err != nil {
+		return SupplierProviderSyncResult{}, fmt.Errorf("list enabled suppliers for group cost: %w", err)
+	}
+	result := SupplierProviderSyncResult{Scope: SupplierSyncScopeGroupCost, Status: SupplierSyncStatusSuccess, StartedAt: startedAt}
+	var firstErr error
+	failedCount := 0
+	for _, provider := range providers {
+		synced, syncErr := s.SyncGroupCost(ctx, provider.ID, time.Now(), trigger)
+		result.Counts.CheckedCount++
+		if syncErr != nil || synced.Status == SupplierSyncStatusFailed {
+			failedCount++
+			if firstErr == nil {
+				if syncErr != nil {
+					firstErr = syncErr
+				} else {
+					firstErr = fmt.Errorf("supplier %s group cost sync failed: %s", provider.Name, synced.Message)
+				}
+			}
+			continue
+		}
+		if synced.Status == SupplierSyncStatusSkipped {
+			result.Counts.SkippedCount++
+			continue
+		}
+		result.Counts.UpdatedCount++
+	}
+	result.FinishedAt = time.Now()
+	if firstErr != nil {
+		result.Status = SupplierSyncStatusFailed
+		result.Message = fmt.Sprintf("%d 个供应商分组花费同步失败：%v", failedCount, firstErr)
+	}
+	return result, firstErr
+}
+
 func (s *SupplierProviderSyncService) TestEndpoint(ctx context.Context, providerID int64, scope string) (SupplierProviderEndpointTestResult, error) {
 	ctx = WithSupplierProviderAuthSource(ctx, SupplierProviderAuthSourceEndpointTest)
 	provider, err := s.validSyncProvider(ctx, providerID)
@@ -1313,6 +1462,9 @@ func (s *SupplierProviderSyncService) validSyncProvider(ctx context.Context, pro
 func (s *SupplierProviderSyncService) syncStage(ctx context.Context, provider *SupplierProvider, password, scope, trigger string, createRun bool) (SupplierProviderSyncResult, error) {
 	if scope == SupplierSyncScopeCost {
 		return s.syncCostStage(ctx, provider, password, time.Now(), trigger, createRun)
+	}
+	if scope == SupplierSyncScopeGroupCost {
+		return s.syncGroupCostStage(ctx, provider, password, time.Now(), trigger, createRun)
 	}
 	progressStage := supplierSyncProgressStageForScope(scope)
 	startedAt := time.Now()
@@ -1524,6 +1676,82 @@ func (s *SupplierProviderSyncService) syncCostStage(ctx context.Context, provide
 		}
 	}
 	return result, err
+}
+
+// syncGroupCostStage 拉取「按分组」的上游花费明细并落库。
+//
+// 与 syncCostStage 的关键差异：
+//   - 只写分组明细表，不改供应商维度的汇总成本，也不产生成本核对/审批记录，
+//     因此分组拉取结果不会污染已有的成本核对结论；
+//   - 拉取失败或上游返回空分组时，保留已有明细并标记 stale，绝不用 0 覆盖真实花费。
+func (s *SupplierProviderSyncService) syncGroupCostStage(ctx context.Context, provider *SupplierProvider, password string, day time.Time, trigger string, createRun bool) (SupplierProviderSyncResult, error) {
+	startedAt := time.Now()
+	result := SupplierProviderSyncResult{ProviderID: provider.ID, ProviderName: provider.Name, Scope: SupplierSyncScopeGroupCost, Status: SupplierSyncStatusRunning, StartedAt: startedAt}
+	run := &SupplierProviderSyncRun{ProviderID: provider.ID, SyncScope: SupplierSyncScopeGroupCost, TriggerSource: normalizeSupplierSyncTrigger(trigger), Status: SupplierSyncStatusRunning, StartedAt: startedAt}
+	if createRun {
+		if err := s.dataRepo.CreateSyncRun(ctx, run); err != nil {
+			err = fmt.Errorf("create supplier group cost sync run: %w", err)
+			SupplierSyncProgressFail(ctx, SupplierSyncProgressStagePersist, err)
+			return result, err
+		}
+	}
+	statDay := day
+	if statDay.IsZero() {
+		statDay = startedAt
+	}
+
+	finish := func(status, message string, counts SupplierSyncCounts, stageErr error) (SupplierProviderSyncResult, error) {
+		result.Status = status
+		result.Message = message
+		result.Counts = counts
+		result.FinishedAt = time.Now()
+		if createRun {
+			finishedAt := result.FinishedAt
+			run.Status = status
+			run.Counts = counts
+			run.ErrorMessage = message
+			run.FinishedAt = &finishedAt
+			if finishErr := s.dataRepo.FinishSyncRun(ctx, run); finishErr != nil && stageErr == nil {
+				stageErr = fmt.Errorf("finish supplier group cost sync run: %w", finishErr)
+				result.Status = SupplierSyncStatusFailed
+				result.Message = stageErr.Error()
+			}
+		}
+		return result, stageErr
+	}
+
+	SupplierSyncProgress(ctx, SupplierSyncProgressStageSession, "正在获取或复用上游登录会话", nil)
+	groupCostClient, ok := s.remote.(SupplierProviderRemoteGroupCostClient)
+	if !ok {
+		return finish(SupplierSyncStatusSkipped, "当前供应商类型未实现分组花费拉取", SupplierSyncCounts{}, nil)
+	}
+	SupplierSyncProgress(ctx, SupplierSyncProgressStageCost, "正在请求上游分组花费接口", nil)
+	groups, fetchErr := groupCostClient.FetchGroupCosts(ctx, provider, password, statDay)
+	if errors.Is(fetchErr, ErrSupplierProviderGroupCostUnsupported) {
+		// newapi 等未配置分组地址的类型：跳过而不是判失败，避免任务面板长期飘红。
+		return finish(SupplierSyncStatusSkipped, "当前供应商类型未实现分组花费拉取", SupplierSyncCounts{}, nil)
+	}
+	if fetchErr != nil {
+		staleCount := 0
+		if marked, markErr := s.dataRepo.MarkGroupCostsStale(ctx, provider.ID, statDay); markErr == nil {
+			staleCount = marked
+		}
+		SupplierSyncProgressFail(ctx, SupplierSyncProgressStageCost, fetchErr)
+		return finish(SupplierSyncStatusFailed,
+			fmt.Sprintf("分组花费拉取失败，已保留历史明细（%d 条标记为过期）：%v", staleCount, fetchErr),
+			SupplierSyncCounts{CheckedCount: 1}, fetchErr)
+	}
+
+	SupplierSyncProgress(ctx, SupplierSyncProgressStagePersist, fmt.Sprintf("正在写入 %d 条分组花费明细", len(groups)), nil)
+	written, writeErr := s.dataRepo.UpsertGroupCosts(ctx, provider.ID, statDay, groups, time.Now().UTC())
+	if writeErr != nil {
+		SupplierSyncProgressFail(ctx, SupplierSyncProgressStagePersist, writeErr)
+		return finish(SupplierSyncStatusFailed, writeErr.Error(), SupplierSyncCounts{CheckedCount: len(groups)}, writeErr)
+	}
+	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePersist, "分组花费明细写入完成")
+	return finish(SupplierSyncStatusSuccess,
+		fmt.Sprintf("已同步 %d 个分组的花费明细", written),
+		SupplierSyncCounts{CheckedCount: len(groups), UpdatedCount: written}, nil)
 }
 
 func (s *SupplierProviderSyncService) executeStage(ctx context.Context, provider *SupplierProvider, password, scope string, seenAt time.Time) (supplierSyncStageExecution, error) {

@@ -171,6 +171,10 @@ type SupplierAutomationRunDetail struct {
 	SupplierMonitor    *SupplierProviderMonitorSyncResult     `json:"supplier_monitor,omitempty"`
 	RechargeSync       *SupplierProviderRechargeSyncAllResult `json:"recharge_sync,omitempty"`
 	GroupElection      *SupplierGroupSchedulingElectionResult `json:"group_election,omitempty"`
+	// GroupCost 记录分组花费明细拉取的批次结果。
+	GroupCost *SupplierProviderSyncResult `json:"group_cost,omitempty"`
+	// AccountCost 记录 key 级成本同步的批次结果。
+	AccountCost *SupplierProviderSyncResult `json:"account_cost,omitempty"`
 }
 
 type SupplierAutomationProviderRunDetail struct {
@@ -254,6 +258,17 @@ type SupplierProviderBatchSyncer interface {
 	SyncAllEnabled(ctx context.Context, trigger string) (SupplierProviderBatchSyncResult, error)
 }
 
+// SupplierProviderGroupCostSyncer 批量拉取分组花费明细。用能力接口是为了让
+// 未实现该能力的同步器也能注入，只有真正用到分组花费的任务才会要求它。
+// SupplierProviderAccountCostSyncer 批量拉取 key 级当日成本。
+type SupplierProviderAccountCostSyncer interface {
+	SyncAllEnabledAccountCosts(ctx context.Context, trigger string) (SupplierProviderSyncResult, error)
+}
+
+type SupplierProviderGroupCostSyncer interface {
+	SyncAllEnabledGroupCosts(ctx context.Context, trigger string) (SupplierProviderSyncResult, error)
+}
+
 type SupplierProviderRechargeSyncer interface {
 	SyncAll(ctx context.Context, fullSync bool) (SupplierProviderRechargeSyncAllResult, error)
 }
@@ -277,7 +292,13 @@ const (
 	SupplierAutomationTaskAccountRateGuard   = "supplier_account_rate_guard"
 	SupplierAutomationTaskAccountHealthGuard = "supplier_account_health_guard"
 	SupplierAutomationTaskRechargeSync       = "supplier_provider_recharge_sync"
-	SupplierAutomationTaskGroupElection      = "supplier_group_scheduling_election"
+	// SupplierAutomationTaskGroupCostSync 拉取所有启用供应商的分组花费明细。
+	// 单独一个任务而不是并进 supplier_data_sync：分组接口是重查询且有限流，
+	// 需要独立控制频率，避免把全量数据同步拖慢。
+	SupplierAutomationTaskGroupCostSync = "supplier_group_cost_sync"
+	// SupplierAutomationTaskAccountCostSync 拉取 key 级当日成本，驱动账号成本列与账号级超额预警。
+	SupplierAutomationTaskAccountCostSync = "supplier_account_cost_sync"
+	SupplierAutomationTaskGroupElection   = "supplier_group_scheduling_election"
 
 	SupplierAutomationStatusRunning = "running"
 	SupplierAutomationStatusSuccess = "success"
@@ -575,7 +596,7 @@ func (s *SupplierAutomationService) persistAccountHealthGuardCursor(ctx context.
 // supplierAutomationTaskRequiresUpstreamFetchLock 标记会读取上游供应商数据的自动化任务。
 func supplierAutomationTaskRequiresUpstreamFetchLock(taskCode string) bool {
 	switch taskCode {
-	case SupplierAutomationTaskSync, SupplierAutomationTaskMonitorSync, SupplierAutomationTaskAccountRateGuard, SupplierAutomationTaskRechargeSync:
+	case SupplierAutomationTaskSync, SupplierAutomationTaskMonitorSync, SupplierAutomationTaskAccountRateGuard, SupplierAutomationTaskRechargeSync, SupplierAutomationTaskGroupCostSync, SupplierAutomationTaskAccountCostSync:
 		return true
 	default:
 		return false
@@ -637,6 +658,48 @@ func (s *SupplierAutomationService) executeTask(ctx context.Context, task *Suppl
 		if result.FailedCount > 0 {
 			run.Status = SupplierAutomationStatusPartial
 			run.Message = fmt.Sprintf("供应商监控数据同步存在 %d 个失败供应商", result.FailedCount)
+		}
+		return nil
+	case SupplierAutomationTaskGroupCostSync:
+		groupCostSyncer, ok := s.syncer.(SupplierProviderGroupCostSyncer)
+		if !ok {
+			return fmt.Errorf("supplier group cost syncer is required")
+		}
+		result, err := groupCostSyncer.SyncAllEnabledGroupCosts(ctx, SupplierSyncTriggerScheduled)
+		run.ProcessedCount = result.Counts.CheckedCount
+		run.SuccessCount = result.Counts.UpdatedCount
+		run.FailedCount = result.Counts.CheckedCount - result.Counts.UpdatedCount - result.Counts.SkippedCount
+		if run.FailedCount < 0 {
+			run.FailedCount = 0
+		}
+		run.ResultDetail = &SupplierAutomationRunDetail{GroupCost: &result}
+		if err != nil {
+			return err
+		}
+		if run.FailedCount > 0 {
+			run.Status = SupplierAutomationStatusPartial
+			run.Message = fmt.Sprintf("分组花费同步存在 %d 个失败供应商", run.FailedCount)
+		}
+		return nil
+	case SupplierAutomationTaskAccountCostSync:
+		accountCostSyncer, ok := s.syncer.(SupplierProviderAccountCostSyncer)
+		if !ok {
+			return fmt.Errorf("supplier account cost syncer is required")
+		}
+		result, err := accountCostSyncer.SyncAllEnabledAccountCosts(ctx, SupplierSyncTriggerScheduled)
+		run.ProcessedCount = result.Counts.CheckedCount
+		run.SuccessCount = result.Counts.UpdatedCount
+		run.FailedCount = result.Counts.CheckedCount - result.Counts.UpdatedCount - result.Counts.SkippedCount
+		if run.FailedCount < 0 {
+			run.FailedCount = 0
+		}
+		run.ResultDetail = &SupplierAutomationRunDetail{AccountCost: &result}
+		if err != nil {
+			return err
+		}
+		if run.FailedCount > 0 {
+			run.Status = SupplierAutomationStatusPartial
+			run.Message = fmt.Sprintf("账号成本同步存在 %d 个失败供应商", run.FailedCount)
 		}
 		return nil
 	case SupplierAutomationTaskRechargeSync:
@@ -1096,6 +1159,8 @@ func (s *SupplierAutomationScheduler) Start() {
 			SupplierAutomationTaskAccountRateGuard,
 			SupplierAutomationTaskAccountHealthGuard,
 			SupplierAutomationTaskRechargeSync,
+			SupplierAutomationTaskGroupCostSync,
+			SupplierAutomationTaskAccountCostSync,
 			SupplierAutomationTaskGroupElection,
 			supplierAutomationUpstreamFetchLock,
 		} {

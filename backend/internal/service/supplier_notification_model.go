@@ -160,7 +160,11 @@ type SupplierNotificationEventPayload struct {
 	GroupID          int64                                 `json:"group_id,omitempty"`
 	GroupName        string                                `json:"group_name,omitempty"`
 	AbnormalAccounts []SupplierGroupAccountAbnormalAccount `json:"abnormal_accounts,omitempty"`
-	Test             bool                                  `json:"test,omitempty"`
+	// 账号级成本事件才有这三项：消息里要能直接点名是哪个上游账号。
+	AccountID   int64  `json:"account_id,omitempty"`
+	AccountName string `json:"account_name,omitempty"`
+	UpstreamKey string `json:"upstream_key,omitempty"`
+	Test        bool   `json:"test,omitempty"`
 }
 
 // SupplierGroupAccountAbnormalAccount 是「分组账号异常」通知里的单个账号摘要。

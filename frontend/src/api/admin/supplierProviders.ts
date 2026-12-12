@@ -18,6 +18,7 @@ export interface SupplierProvider {
   available_groups_url: string
   balance_url: string
   usage_cost_url: string
+  group_cost_url: string
   monitor_url: string
   account_name_prefix: string
   temp_disable_minutes: number
@@ -213,6 +214,7 @@ export interface SupplierProviderUpsertPayload {
   available_groups_url?: string
   balance_url?: string
   usage_cost_url?: string
+  group_cost_url?: string
   monitor_url?: string
   email?: string
   username?: string
@@ -427,6 +429,70 @@ export async function backfillCostTrends(
 export async function getBalanceSummary(): Promise<SupplierProviderBalanceSummary> {
   const { data } = await apiClient.get<SupplierProviderBalanceSummary>(
     '/admin/supplier-management/providers/balance-summary'
+  )
+  return data
+}
+
+/** 单个上游分组在某统计日的花费，与本地同分组花费的对比行。 */
+export interface SupplierProviderGroupCostItem {
+  provider_id: number
+  provider_name: string
+  stat_date: string
+  group_key: string
+  group_name: string
+  upstream_cost: number
+  upstream_actual_cost: number
+  local_group_id?: number
+  local_group_name: string
+  local_cost: number
+  local_requests: number
+  requests: number
+  total_tokens: number
+  /** matched = 已映射到本地分组；unmatched = 上游有花费但本地没有对应映射 */
+  match_status: 'matched' | 'unmatched'
+  /** upstream = 本次成功拉取；stale = 拉取失败保留的旧值 */
+  source: 'upstream' | 'stale'
+  /** 上游实际扣费减本地花费，正数表示上游扣得比本地多 */
+  delta: number
+  synced_at: string
+}
+
+export interface SupplierProviderGroupCostListResult {
+  provider_id: number
+  provider_name: string
+  stat_date: string
+  items: SupplierProviderGroupCostItem[]
+  /** 各分组上游实际扣费之和，即替换后的上游主口径 */
+  upstream_group_total: number
+  /** 接口直接返回的汇总值，用于校验分组求和是否一致；为空表示尚未同步过 */
+  upstream_summary_cost?: number
+  local_total: number
+  unmatched_count: number
+  stale_count: number
+}
+
+/** 查询某供应商某统计日的分组花费明细与本地花费对比。 */
+export async function listGroupCosts(
+  providerId: number,
+  date?: string,
+  onlyUnmatched = false
+): Promise<SupplierProviderGroupCostListResult> {
+  const { data } = await apiClient.get<SupplierProviderGroupCostListResult>(
+    `/admin/supplier-management/providers/${providerId}/group-costs`,
+    { params: { date, only_unmatched: onlyUnmatched ? 'true' : undefined } }
+  )
+  return data
+}
+
+/** 手动触发某供应商的分组花费拉取。 */
+export async function syncGroupCost(
+  providerId: number,
+  date?: string
+): Promise<{ status: string; message: string }> {
+  const { data } = await apiClient.post<{ status: string; message: string }>(
+    `/admin/supplier-management/providers/${providerId}/sync/group-cost`,
+    undefined,
+    { params: { date } }
   )
   return data
 }

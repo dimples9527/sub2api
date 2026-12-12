@@ -440,7 +440,15 @@ func (r *supplierProviderDataRepository) ListAccounts(ctx context.Context, param
 		return service.SupplierProviderAccountListResult{}, fmt.Errorf("count supplier provider accounts: %w", err)
 	}
 
-	queryArgs := append(append([]any{}, args...), params.PageSize, (params.Page-1)*params.PageSize)
+	// 本地花费按「当天」口径统计，与上游 today_actual_cost 对齐；
+	// 时间参数排在筛选条件之后、分页之前，占位符索引由 len(args) 推出。
+	dayStart := supplierStatDate(time.Now())
+	dayEnd := dayStart.AddDate(0, 0, 1)
+	costStartArg := len(args) + 1
+	costEndArg := len(args) + 2
+	limitArg := len(args) + 3
+	offsetArg := len(args) + 4
+	queryArgs := append(append([]any{}, args...), dayStart, dayEnd, params.PageSize, (params.Page-1)*params.PageSize)
 	rows, err := r.db.QueryContext(ctx, `
 SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.name, a.status,
        a.group_key, a.group_name,
@@ -469,7 +477,14 @@ SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.n
          ELSE 'missing'
        END AS group_status,
        a.rate_multiplier, a.raw_status, a.active,
+       `+fmt.Sprintf(`CASE WHEN matched_account.id IS NULL THEN NULL ELSE COALESCE((
+         SELECT SUM(ul.actual_cost)
+         FROM usage_logs ul
+         WHERE ul.account_id = matched_account.id
+           AND ul.created_at >= $%d AND ul.created_at < $%d
+       ), 0) END AS local_cost_today,`, costStartArg, costEndArg)+`
        a.last_seen_at, a.inactive_at,
+       acc_cost.upstream_cost AS upstream_cost_today,
        CASE
          WHEN bound_account.id IS NOT NULL THEN 'matched'
          WHEN local_match.match_count = 0 THEN 'unmatched'
@@ -571,6 +586,11 @@ LEFT JOIN LATERAL (
 `+supplierProviderSuspectedLocalAccountMatchSQL()+`
 LEFT JOIN accounts matched_account
   ON matched_account.id = COALESCE(bound_account.id, CASE WHEN local_match.match_count = 1 THEN local_match.local_account_id END)
+-- 上游成本读日表而不是实时请求上游：与预警判定共用同一份快照，
+-- 否则页面显示「没超」而预警已经报出去，两边对不上。stat_date 复用当天起点参数。
+LEFT JOIN supplier_provider_account_cost_daily acc_cost
+  ON acc_cost.account_id = a.id
+ AND acc_cost.stat_date = $`+fmt.Sprintf("%d", costStartArg)+`::date
 LEFT JOIN supplier_local_account_platform_overrides platform_override
   ON platform_override.local_account_id = matched_account.id
 LEFT JOIN LATERAL (
@@ -581,7 +601,7 @@ LEFT JOIN LATERAL (
   WHERE h.local_account_id = matched_account.id
     AND h.checked_at >= NOW() - INTERVAL '1 hour'
 ) recent_health ON matched_account.id IS NOT NULL
-WHERE `+where+fmt.Sprintf(" ORDER BY %s LIMIT $%d OFFSET $%d", supplierProviderAccountOrderBy(params), len(args)+1, len(args)+2), queryArgs...)
+WHERE `+where+fmt.Sprintf(" ORDER BY %s LIMIT $%d OFFSET $%d", supplierProviderAccountOrderBy(params), limitArg, offsetArg), queryArgs...)
 	if err != nil {
 		return service.SupplierProviderAccountListResult{}, fmt.Errorf("query supplier provider accounts: %w", err)
 	}
@@ -1866,6 +1886,277 @@ WHERE ul.created_at >= $2
 	return localCost, matchedCount > 0, nil
 }
 
+// supplierGroupCostLocalAgg 是某本地分组当日由该供应商账号产生的花费聚合。
+type supplierGroupCostLocalAgg struct {
+	cost     float64
+	requests int64
+}
+
+// supplierGroupCostLocalMappings 返回该供应商「上游分组键 → 本地分组 ID」的当前映射。
+// 映射存在但 local_group_id 为空时 map 里是 nil，与「完全没有映射」同义，都算 unmatched。
+func supplierGroupCostLocalMappings(ctx context.Context, tx *sql.Tx, providerID int64) (map[string]*int64, error) {
+	rows, err := tx.QueryContext(ctx, `
+SELECT group_key, local_group_id
+FROM supplier_provider_groups
+WHERE provider_id=$1 AND active = TRUE`, providerID)
+	if err != nil {
+		return nil, fmt.Errorf("query supplier group cost mappings: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]*int64)
+	for rows.Next() {
+		var groupKey string
+		var localGroupID sql.NullInt64
+		if err := rows.Scan(&groupKey, &localGroupID); err != nil {
+			return nil, fmt.Errorf("scan supplier group cost mapping: %w", err)
+		}
+		if localGroupID.Valid {
+			value := localGroupID.Int64
+			out[strings.TrimSpace(groupKey)] = &value
+		} else {
+			out[strings.TrimSpace(groupKey)] = nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate supplier group cost mappings: %w", err)
+	}
+	return out, nil
+}
+
+// supplierGroupCostLocalByGroup 按本地分组聚合该供应商账号的当日花费。
+//
+// 账号匹配严格复用 GetLocalCostForDay 的 CTE：账号名归一化后唯一匹配。
+// 两处口径必须保持一致，否则分组明细之和与供应商级本地成本对不上。
+func supplierGroupCostLocalByGroup(ctx context.Context, tx *sql.Tx, providerID int64, start, end time.Time) (map[int64]supplierGroupCostLocalAgg, error) {
+	rows, err := tx.QueryContext(ctx, `
+WITH provider_account_matches AS (
+  SELECT p.id AS provider_id, local_account.id AS local_account_id
+  FROM supplier_providers p
+  JOIN supplier_provider_accounts spa
+    ON spa.provider_id = p.id
+   AND spa.active = TRUE
+  JOIN accounts local_account
+    ON local_account.deleted_at IS NULL
+   AND regexp_replace(lower(local_account.name), '[^[:alnum:]]', '', 'g')
+     = regexp_replace(lower(p.account_name_prefix || spa.name), '[^[:alnum:]]', '', 'g')
+  WHERE p.id = $1
+  GROUP BY p.id, local_account.id
+),
+unique_account_matches AS (
+  SELECT MIN(provider_id) AS provider_id, local_account_id
+  FROM provider_account_matches
+  GROUP BY local_account_id
+  HAVING COUNT(*) = 1
+)
+SELECT ul.group_id, COALESCE(SUM(ul.actual_cost), 0) AS local_cost, COUNT(*) AS local_requests
+FROM usage_logs ul
+JOIN unique_account_matches u ON u.local_account_id = ul.account_id
+WHERE ul.created_at >= $2
+  AND ul.created_at < $3
+  AND ul.group_id IS NOT NULL
+GROUP BY ul.group_id`, providerID, start, end)
+	if err != nil {
+		return nil, fmt.Errorf("query supplier group cost local usage: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[int64]supplierGroupCostLocalAgg)
+	for rows.Next() {
+		var groupID int64
+		var agg supplierGroupCostLocalAgg
+		if err := rows.Scan(&groupID, &agg.cost, &agg.requests); err != nil {
+			return nil, fmt.Errorf("scan supplier group cost local usage: %w", err)
+		}
+		out[groupID] = agg
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate supplier group cost local usage: %w", err)
+	}
+	return out, nil
+}
+
+func (r *supplierProviderDataRepository) UpsertGroupCosts(ctx context.Context, providerID int64, statDay time.Time, items []service.SupplierProviderGroupCost, syncedAt time.Time) (int, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin supplier group cost upsert: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	day := supplierStatDate(statDay)
+	mappings, err := supplierGroupCostLocalMappings(ctx, tx, providerID)
+	if err != nil {
+		return 0, err
+	}
+	localByGroup, err := supplierGroupCostLocalByGroup(ctx, tx, providerID, day, day.AddDate(0, 0, 1))
+	if err != nil {
+		return 0, err
+	}
+
+	written := 0
+	seenKeys := make([]string, 0, len(items))
+	for _, item := range items {
+		key := strings.TrimSpace(item.GroupKey)
+		if key == "" {
+			continue
+		}
+		seenKeys = append(seenKeys, key)
+		localGroupID := mappings[key]
+		matchStatus := "unmatched"
+		localCost := 0.0
+		localRequests := int64(0)
+		if localGroupID != nil {
+			matchStatus = "matched"
+			if agg, ok := localByGroup[*localGroupID]; ok {
+				localCost = agg.cost
+				localRequests = agg.requests
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO supplier_provider_group_cost_daily (
+  provider_id, stat_date, group_key, group_name,
+  upstream_cost, upstream_actual_cost,
+  local_group_id, local_cost, local_requests,
+  requests, total_tokens, match_status, source, synced_at
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'upstream',$13)
+ON CONFLICT (provider_id, stat_date, group_key) DO UPDATE SET
+  group_name=EXCLUDED.group_name,
+  upstream_cost=EXCLUDED.upstream_cost,
+  upstream_actual_cost=EXCLUDED.upstream_actual_cost,
+  local_group_id=EXCLUDED.local_group_id,
+  local_cost=EXCLUDED.local_cost,
+  local_requests=EXCLUDED.local_requests,
+  requests=EXCLUDED.requests,
+  total_tokens=EXCLUDED.total_tokens,
+  match_status=EXCLUDED.match_status,
+  source='upstream',
+  synced_at=EXCLUDED.synced_at,
+  updated_at=NOW()`, providerID, day, key, strings.TrimSpace(item.GroupName),
+			item.Cost, item.ActualCost, localGroupID, localCost, localRequests,
+			item.Requests, item.TotalTokens, matchStatus, syncedAt); err != nil {
+			return 0, fmt.Errorf("upsert supplier group cost %s: %w", key, err)
+		}
+		written++
+	}
+
+	// 上游每次返回当日全量分组：本次没出现的分组说明上游当日已无花费，
+	// 留在表里会让分组求和虚高，因此按本次结果清理。
+	if len(seenKeys) > 0 {
+		if _, err := tx.ExecContext(ctx, `
+DELETE FROM supplier_provider_group_cost_daily
+WHERE provider_id=$1 AND stat_date=$2 AND group_key <> ALL($3)`,
+			providerID, day, pq.Array(seenKeys)); err != nil {
+			return 0, fmt.Errorf("prune supplier group cost: %w", err)
+		}
+	}
+
+	// 把当时的接口汇总值留档一次（COALESCE 保证只快照首次，之后不覆盖）：
+	// 这样即使后续用分组求和替换 upstream_cost，也还能拿原始汇总做一致性校验。
+	if _, err := tx.ExecContext(ctx, `
+UPDATE supplier_provider_cost_reviews
+SET upstream_summary_cost = COALESCE(upstream_summary_cost, upstream_cost), updated_at=NOW()
+WHERE provider_id=$1 AND stat_date=$2 AND upstream_cost IS NOT NULL`,
+		providerID, day); err != nil {
+		return 0, fmt.Errorf("snapshot supplier group cost summary: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit supplier group cost upsert: %w", err)
+	}
+	return written, nil
+}
+
+func (r *supplierProviderDataRepository) MarkGroupCostsStale(ctx context.Context, providerID int64, statDay time.Time) (int, error) {
+	result, err := r.db.ExecContext(ctx, `
+UPDATE supplier_provider_group_cost_daily
+SET source='stale', updated_at=NOW()
+WHERE provider_id=$1 AND stat_date=$2 AND source='upstream'`, providerID, supplierStatDate(statDay))
+	if err != nil {
+		return 0, fmt.Errorf("mark supplier group cost stale: %w", err)
+	}
+	affected, _ := result.RowsAffected()
+	return int(affected), nil
+}
+
+func (r *supplierProviderDataRepository) ListGroupCosts(ctx context.Context, params service.SupplierProviderGroupCostListParams) (service.SupplierProviderGroupCostListResult, error) {
+	statDay := params.StatDate
+	if statDay.IsZero() {
+		statDay = time.Now()
+	}
+	day := supplierStatDate(statDay)
+	providerName := ""
+	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(name, '') FROM supplier_providers WHERE id=$1`, params.ProviderID).Scan(&providerName); err != nil && err != sql.ErrNoRows {
+		return service.SupplierProviderGroupCostListResult{}, fmt.Errorf("query supplier group cost provider: %w", err)
+	}
+	result := service.SupplierProviderGroupCostListResult{
+		ProviderID:   params.ProviderID,
+		ProviderName: providerName,
+		StatDate:     day.Format("2006-01-02"),
+		Items:        make([]service.SupplierProviderGroupCostDaily, 0),
+	}
+
+	where := "gc.provider_id=$1 AND gc.stat_date=$2"
+	if params.OnlyUnmatched {
+		where += " AND gc.match_status='unmatched'"
+	}
+	rows, err := r.db.QueryContext(ctx, `
+SELECT gc.group_key, gc.group_name,
+       gc.upstream_cost, gc.upstream_actual_cost,
+       gc.local_group_id, COALESCE(g.name, ''),
+       gc.local_cost, gc.local_requests, gc.requests, gc.total_tokens,
+       gc.match_status, gc.source, gc.synced_at
+FROM supplier_provider_group_cost_daily gc
+LEFT JOIN groups g ON g.id = gc.local_group_id
+WHERE `+where+`
+ORDER BY gc.upstream_actual_cost DESC, gc.group_key ASC`, params.ProviderID, day)
+	if err != nil {
+		return service.SupplierProviderGroupCostListResult{}, fmt.Errorf("query supplier group costs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		item := service.SupplierProviderGroupCostDaily{
+			ProviderID:   params.ProviderID,
+			ProviderName: providerName,
+			StatDate:     result.StatDate,
+		}
+		var localGroupID sql.NullInt64
+		if err := rows.Scan(&item.GroupKey, &item.GroupName,
+			&item.UpstreamCost, &item.UpstreamActualCost,
+			&localGroupID, &item.LocalGroupName,
+			&item.LocalCost, &item.LocalRequests, &item.Requests, &item.TotalTokens,
+			&item.MatchStatus, &item.Source, &item.SyncedAt); err != nil {
+			return service.SupplierProviderGroupCostListResult{}, fmt.Errorf("scan supplier group cost: %w", err)
+		}
+		if localGroupID.Valid {
+			value := localGroupID.Int64
+			item.LocalGroupID = &value
+		}
+		item.Delta = item.UpstreamActualCost - item.LocalCost
+		result.UpstreamGroupTotal += item.UpstreamActualCost
+		result.LocalTotal += item.LocalCost
+		if item.MatchStatus == "unmatched" {
+			result.UnmatchedCount++
+		}
+		if item.Source == "stale" {
+			result.StaleCount++
+		}
+		result.Items = append(result.Items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return service.SupplierProviderGroupCostListResult{}, fmt.Errorf("iterate supplier group costs: %w", err)
+	}
+
+	// 接口汇总口径只用于校验分组求和：为空表示该供应商尚未走过汇总成本同步。
+	var summaryCost sql.NullFloat64
+	if err := r.db.QueryRowContext(ctx, `
+SELECT upstream_summary_cost FROM supplier_provider_cost_reviews
+WHERE provider_id=$1 AND stat_date=$2`, params.ProviderID, day).Scan(&summaryCost); err != nil && err != sql.ErrNoRows {
+		return service.SupplierProviderGroupCostListResult{}, fmt.Errorf("query supplier group cost summary: %w", err)
+	}
+	if summaryCost.Valid {
+		value := summaryCost.Float64
+		result.UpstreamSummaryCost = &value
+	}
+	return result, nil
+}
+
 func (r *supplierProviderDataRepository) updateMetric(ctx context.Context, providerID int64, balance *float64, cost *float64, rawUpstream *float64, warning *string, seenAt time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1982,6 +2273,9 @@ func (r *supplierProviderDataRepository) Cleanup(ctx context.Context, policy ser
 		// 两者都只被页面当历史明细读，保留期与分组监控快照的 30 天对齐即可。
 		{"supplier_provider_auth_events", "created_at < $1", now.AddDate(0, 0, -policy.AuthEventRetentionDays), &counts.AuthEvents},
 		{"supplier_provider_monitor_samples", "checked_at < $1", now.AddDate(0, 0, -policy.MonitorSampleRetentionDays), &counts.MonitorSamples},
+		// key 级成本日表按「账号 × 天」累积，与 supplier_provider_daily_stats 同为日统计口径，
+		// 共用 daily_stat_retention_days（默认 365 天）。漏掉这张表会随账号数线性增长下去。
+		{"supplier_provider_account_cost_daily", "stat_date < $1", now.AddDate(0, 0, -policy.DailyStatRetentionDays), &counts.AccountCosts},
 	}
 	for _, spec := range cleanupSpecs {
 		for {
@@ -2510,6 +2804,10 @@ func scanSupplierProviderAccount(scanner supplierProviderAccountScanner) (servic
 	var bindingGroupsJSON []byte
 	var groupRecordID sql.NullInt64
 	var supplierEstimatedDays sql.NullFloat64
+	// 只有当行匹配到本地账号时才统计本地花费：未匹配的行没有归属账号，
+	// 返回 NULL 让前端显示「—」，而不是 0 让人误读成「这个账号今天没花钱」。
+	var localCostToday sql.NullFloat64
+	var upstreamCostToday sql.NullFloat64
 	err := scanner.Scan(&item.ID, &item.ProviderID, &item.ProviderName, &item.UpstreamKey,
 		&item.Name, &item.Status, &item.GroupKey, &item.GroupName, &item.Platform, &item.GroupStatus, &item.RateMultiplier,
 		&item.RawStatus, &item.Active, &item.LastSeenAt, &inactiveAt,
@@ -2532,9 +2830,19 @@ func scanSupplierProviderAccount(scanner supplierProviderAccountScanner) (servic
 		&item.SupplierCurrentBalance, &item.SupplierTodayCost,
 		&supplierEstimatedDays,
 		&groupRecordID, &item.GroupRecordDeleteEligible,
-		&item.Remark)
+		&item.Remark,
+		&localCostToday,
+		&upstreamCostToday)
 	if err != nil {
 		return service.SupplierProviderAccount{}, err
+	}
+	if localCostToday.Valid {
+		value := localCostToday.Float64
+		item.LocalCost = &value
+	}
+	if upstreamCostToday.Valid {
+		value := upstreamCostToday.Float64
+		item.UpstreamCost = &value
 	}
 	if supplierEstimatedDays.Valid {
 		value := supplierEstimatedDays.Float64

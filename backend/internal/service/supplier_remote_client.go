@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -53,6 +54,57 @@ type SupplierProviderRechargeRecord struct {
 // SupplierProviderRemoteRechargeHistoryClient 提供上游充值历史拉取能力。
 type SupplierProviderRemoteRechargeHistoryClient interface {
 	FetchRechargeRecords(ctx context.Context, provider *SupplierProvider, password string, start, end time.Time) ([]SupplierProviderRechargeRecord, error)
+}
+
+// SupplierProviderGroupCost 是上游某个分组在统计日内的花费。
+//
+// Cost 是上游标价，ActualCost 是乘过分组倍率后的实际扣费；与本地
+// usage_logs.actual_cost（用户实际扣费）比对时必须用 ActualCost，否则量纲不一致。
+type SupplierProviderGroupCost struct {
+	ProviderSlug string
+	GroupKey     string
+	GroupName    string
+	Cost         float64
+	ActualCost   float64
+	Requests     int64
+	TotalTokens  int64
+}
+
+// SupplierProviderGroupCostEmptyError 表示上游请求成功、但分组花费为空。
+//
+// 必须与「分组花费确实为 0」区分开：调用方据此保留历史值并标记 stale，
+// 绝不能把空结果当成 0 覆盖已有成本。
+type SupplierProviderGroupCostEmptyError struct {
+	ProviderSlug string
+}
+
+func (e SupplierProviderGroupCostEmptyError) Error() string {
+	return fmt.Sprintf("supplier %s group cost response contains no groups", e.ProviderSlug)
+}
+
+// IsSupplierProviderGroupCostEmpty 判断错误是否属于「拉取成功但分组为空」。
+func IsSupplierProviderGroupCostEmpty(err error) bool {
+	var target SupplierProviderGroupCostEmptyError
+	return errors.As(err, &target)
+}
+
+// ErrSupplierProviderGroupCostUnsupported 表示该供应商类型未实现分组花费拉取。
+var ErrSupplierProviderGroupCostUnsupported = errors.New("supplier provider type does not support group cost")
+
+// SupplierProviderRemoteGroupCostClient 提供上游按分组的花费明细。
+//
+// 用能力接口而不是并进主接口：newapi 本期不实现分组拉取，留空即跳过，
+// 不应被迫写一个永远返回错误的空实现。
+type SupplierProviderRemoteGroupCostClient interface {
+	FetchGroupCosts(ctx context.Context, provider *SupplierProvider, password string, day time.Time) ([]SupplierProviderGroupCost, error)
+}
+
+// ErrSupplierProviderAccountCostUnsupported 表示该供应商类型未实现 key 级成本查询。
+var ErrSupplierProviderAccountCostUnsupported = errors.New("supplier provider type does not support account cost")
+
+// SupplierProviderRemoteAccountCostClient 提供上游 API Key 维度的当日用量。
+type SupplierProviderRemoteAccountCostClient interface {
+	FetchAccountCosts(ctx context.Context, provider *SupplierProvider, password string, apiKeyIDs []int64) (map[int64]float64, error)
 }
 
 // SupplierProviderUpstreamSession 描述上游一条登录会话的可展示信息。
@@ -142,6 +194,34 @@ func (r *SupplierProviderRemoteRegistry) FetchCost(ctx context.Context, provider
 		return 0, err
 	}
 	return client.FetchCost(ctx, provider, password, day)
+}
+
+// FetchGroupCosts 拉取上游分组花费明细；供应商类型未实现该能力时返回
+// ErrSupplierProviderGroupCostUnsupported，由服务层跳过该供应商而不是判为失败。
+func (r *SupplierProviderRemoteRegistry) FetchGroupCosts(ctx context.Context, provider *SupplierProvider, password string, day time.Time) ([]SupplierProviderGroupCost, error) {
+	client, err := r.client(provider)
+	if err != nil {
+		return nil, err
+	}
+	groupCostClient, ok := client.(SupplierProviderRemoteGroupCostClient)
+	if !ok {
+		return nil, ErrSupplierProviderGroupCostUnsupported
+	}
+	return groupCostClient.FetchGroupCosts(ctx, provider, password, day)
+}
+
+// FetchAccountCosts 拉取上游 key 级当日花费；类型未实现时返回
+// ErrSupplierProviderAccountCostUnsupported，由调用方留空处理。
+func (r *SupplierProviderRemoteRegistry) FetchAccountCosts(ctx context.Context, provider *SupplierProvider, password string, apiKeyIDs []int64) (map[int64]float64, error) {
+	client, err := r.client(provider)
+	if err != nil {
+		return nil, err
+	}
+	accountCostClient, ok := client.(SupplierProviderRemoteAccountCostClient)
+	if !ok {
+		return nil, ErrSupplierProviderAccountCostUnsupported
+	}
+	return accountCostClient.FetchAccountCosts(ctx, provider, password, apiKeyIDs)
 }
 
 func (r *SupplierProviderRemoteRegistry) FetchRechargeAmount(ctx context.Context, provider *SupplierProvider, password string, day time.Time) (float64, error) {

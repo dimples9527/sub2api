@@ -27,6 +27,10 @@ type SupplierProviderSyncServicePort interface {
 	SyncGroups(ctx context.Context, providerID int64, trigger string) (service.SupplierProviderSyncResult, error)
 	SyncBalance(ctx context.Context, providerID int64, trigger string) (service.SupplierProviderSyncResult, error)
 	SyncCost(ctx context.Context, providerID int64, day time.Time, trigger string) (service.SupplierProviderSyncResult, error)
+	SyncGroupCost(ctx context.Context, providerID int64, day time.Time, trigger string) (service.SupplierProviderSyncResult, error)
+	// ListAccountCosts / ListAccountCostAlertEvents 供账号成本明细页查询历史与超额事件。
+	ListAccountCosts(ctx context.Context, params service.SupplierAccountCostListParams) (service.SupplierAccountCostListResult, error)
+	ListAccountCostAlertEvents(ctx context.Context, params service.SupplierAccountCostAlertListParams) (service.SupplierAccountCostAlertListResult, error)
 	BackfillCosts(ctx context.Context, startDate, endDate string, providerID int64, trigger string) (service.SupplierProviderCostBackfillResult, error)
 	SyncAll(ctx context.Context, providerID int64, trigger string) (service.SupplierProviderSyncResult, error)
 	TestEndpoint(ctx context.Context, providerID int64, scope string) (service.SupplierProviderEndpointTestResult, error)
@@ -51,6 +55,7 @@ type SupplierProviderDataRepositoryPort interface {
 	BindMonitorTarget(ctx context.Context, monitorTargetID, localAccountID int64) error
 	UnbindMonitorTarget(ctx context.Context, monitorTargetID int64) error
 	ListMappingsByLocalGroup(ctx context.Context, localGroupIDs []int64) ([]service.SupplierProviderGroup, error)
+	ListGroupCosts(ctx context.Context, params service.SupplierProviderGroupCostListParams) (service.SupplierProviderGroupCostListResult, error)
 	UpdateGroupMapping(ctx context.Context, groupID int64, localGroupID *int64) error
 	DeleteGroup(ctx context.Context, groupID int64) error
 	DeleteAccount(ctx context.Context, accountID int64) error
@@ -156,6 +161,48 @@ func (h *SupplierProviderSyncHandler) SyncCost(c *gin.Context) {
 	h.sync(c, func(ctx context.Context, id int64) (service.SupplierProviderSyncResult, error) {
 		return h.syncService.SyncCost(ctx, id, day, service.SupplierSyncTriggerManual)
 	})
+}
+
+// SyncGroupCost 手动拉取指定供应商指定统计日的分组花费明细。
+func (h *SupplierProviderSyncHandler) SyncGroupCost(c *gin.Context) {
+	day, ok := supplierSyncCostDay(c.Query("date"))
+	if !ok {
+		response.ErrorFrom(c, badRequest("分组花费日期无效，需为 YYYY-MM-DD"))
+		return
+	}
+	h.sync(c, func(ctx context.Context, id int64) (service.SupplierProviderSyncResult, error) {
+		return h.syncService.SyncGroupCost(ctx, id, day, service.SupplierSyncTriggerManual)
+	})
+}
+
+// ListGroupCosts 返回指定供应商某统计日的分组花费明细与本地花费对比。
+//
+// only_unmatched=true 只返回「上游有花费但本地未映射」的分组，
+// 是排查「本地该分组没有消费、上游却在扣费」最快的入口。
+func (h *SupplierProviderSyncHandler) ListGroupCosts(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.ErrorFrom(c, infraerrors.BadRequest("INVALID_PROVIDER_ID", "供应商 ID 无效"))
+		return
+	}
+	params := service.SupplierProviderGroupCostListParams{
+		ProviderID:    id,
+		OnlyUnmatched: strings.EqualFold(strings.TrimSpace(c.Query("only_unmatched")), "true"),
+	}
+	if raw := strings.TrimSpace(c.Query("date")); raw != "" {
+		day, ok := supplierSyncCostDay(raw)
+		if !ok {
+			response.ErrorFrom(c, badRequest("分组花费日期无效，需为 YYYY-MM-DD"))
+			return
+		}
+		params.StatDate = day
+	}
+	result, err := h.dataRepo.ListGroupCosts(c.Request.Context(), params)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 func (h *SupplierProviderSyncHandler) BackfillCosts(c *gin.Context) {
@@ -1147,6 +1194,90 @@ func supplierSyncCostDay(raw string) (time.Time, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return time.Now(), true
+	}
+	day, err := time.ParseInLocation("2006-01-02", raw, time.Local)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return day, true
+}
+
+// ListAccountCosts 查询 key 级成本历史（账号成本明细页）。
+// GET /supplier-management/account-costs
+func (h *SupplierProviderSyncHandler) ListAccountCosts(c *gin.Context) {
+	page, pageSize := response.ParsePagination(c)
+	if pageSize > supplierProviderMaxPageSize {
+		pageSize = supplierProviderMaxPageSize
+	}
+	startDate, ok := optionalSupplierSyncDay(c.Query("start_date"))
+	if !ok {
+		response.ErrorFrom(c, badRequest("开始日期无效，需为 YYYY-MM-DD"))
+		return
+	}
+	endDate, ok := optionalSupplierSyncDay(c.Query("end_date"))
+	if !ok {
+		response.ErrorFrom(c, badRequest("结束日期无效，需为 YYYY-MM-DD"))
+		return
+	}
+	result, err := h.syncService.ListAccountCosts(c.Request.Context(), service.SupplierAccountCostListParams{
+		ProviderID:  parseOptionalInt64(c.Query("provider_id")),
+		AccountID:   parseOptionalInt64(c.Query("account_id")),
+		Search:      strings.TrimSpace(c.Query("search")),
+		StartDate:   startDate,
+		EndDate:     endDate,
+		OnlyOverrun: strings.EqualFold(strings.TrimSpace(c.Query("only_overrun")), "true"),
+		SortBy:      strings.TrimSpace(c.Query("sort_by")),
+		SortOrder:   strings.TrimSpace(c.Query("sort_order")),
+		Page:        page,
+		PageSize:    pageSize,
+	})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// ListAccountCostAlertEvents 查询账号级超额事件历史。
+// GET /supplier-management/account-cost-events
+func (h *SupplierProviderSyncHandler) ListAccountCostAlertEvents(c *gin.Context) {
+	page, pageSize := response.ParsePagination(c)
+	if pageSize > supplierProviderMaxPageSize {
+		pageSize = supplierProviderMaxPageSize
+	}
+	startDate, ok := optionalSupplierSyncDay(c.Query("start_date"))
+	if !ok {
+		response.ErrorFrom(c, badRequest("开始日期无效，需为 YYYY-MM-DD"))
+		return
+	}
+	endDate, ok := optionalSupplierSyncDay(c.Query("end_date"))
+	if !ok {
+		response.ErrorFrom(c, badRequest("结束日期无效，需为 YYYY-MM-DD"))
+		return
+	}
+	result, err := h.syncService.ListAccountCostAlertEvents(c.Request.Context(), service.SupplierAccountCostAlertListParams{
+		ProviderID: parseOptionalInt64(c.Query("provider_id")),
+		AccountID:  parseOptionalInt64(c.Query("account_id")),
+		Status:     strings.TrimSpace(c.Query("status")),
+		StartDate:  startDate,
+		EndDate:    endDate,
+		SortBy:     strings.TrimSpace(c.Query("sort_by")),
+		SortOrder:  strings.TrimSpace(c.Query("sort_order")),
+		Page:       page,
+		PageSize:   pageSize,
+	})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// optionalSupplierSyncDay 解析可选日期：空值表示「不限」，非法值返回 false 由调用方报错。
+func optionalSupplierSyncDay(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, true
 	}
 	day, err := time.ParseInLocation("2006-01-02", raw, time.Local)
 	if err != nil {

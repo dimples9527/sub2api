@@ -334,9 +334,17 @@
             <div
               :class="[
                 'sp-provider-cell',
+                'sp-provider-cell-link',
                 supplierTone(account.provider_id).chip,
                 { 'provider-disabled': isProviderDisabled(account) },
               ]"
+              role="link"
+              tabindex="0"
+              :title="`打开供应商「${account.provider_name || '—'}」的管理页面`"
+              :data-test="`provider-chip-${account.provider_id}`"
+              @click.stop="openProviderPage(account)"
+              @keydown.enter.prevent.stop="openProviderPage(account)"
+              @keydown.space.prevent.stop="openProviderPage(account)"
             >
               <span
                 :class="['sp-provider-dot', supplierTone(account.provider_id).dot]"
@@ -435,38 +443,79 @@
             <span v-else class="sp-account-muted">—</span>
           </template>
 
-          <template #cell-local_account_priority="{ row: account }">
-            <div v-if="canEditPriority(account)" class="sp-priority-cell" @click.stop>
-              <Input
-                v-if="editingPriorityAccountID === account.local_account_id"
-                ref="priorityInput"
-                v-model="priorityDraft"
-                type="number"
-                class="sp-priority-input"
-                :disabled="savingPriorityAccountID === account.local_account_id"
-                @click.stop
-                @enter="savePriority(account)"
-                @keydown.esc="cancelPriorityEdit"
-                @blur="savePriority(account)"
-              />
-              <button
-                v-else
-                type="button"
-                class="sp-account-number sp-priority-trigger"
-                :disabled="savingPriorityAccountID === account.local_account_id"
-                title="点击编辑账号优先级"
-                @click.stop="startPriorityEdit(account)"
-              >
-                {{ displayValue(account.local_account_priority) }}
-              </button>
+          <template #cell-upstream_cost="{ row: account }">
+            <div class="sp-account-cost-cell">
+              <span class="sp-cost-line" title="当日上游成本，由「供应商账号成本同步」任务写入；尚未同步时显示 —"><em>上游</em>{{ formatCNY(account.upstream_cost) }}</span>
+              <span class="sp-cost-line" title="当日本地该账号的实际扣费；未匹配本地账号时显示 —"><em>本地</em>{{ formatCNY(account.local_cost) }}</span>
+              <span
+                v-if="accountCostDelta(account) !== null"
+                class="sp-cost-delta"
+                :class="accountCostDeltaTone(account)"
+              >差额 {{ formatSignedCNY(accountCostDelta(account) as number) }}</span>
             </div>
-            <span v-else class="sp-account-muted">—</span>
+          </template>
+
+          <template #cell-local_account_priority="{ row: account }">
+            <div class="sp-priority-schedulable-cell">
+              <div v-if="canEditPriority(account)" class="sp-priority-cell" @click.stop>
+                <Input
+                  v-if="editingPriorityAccountID === account.local_account_id"
+                  ref="priorityInput"
+                  v-model="priorityDraft"
+                  type="number"
+                  class="sp-priority-input"
+                  :disabled="savingPriorityAccountID === account.local_account_id"
+                  @click.stop
+                  @enter="savePriority(account)"
+                  @keydown.esc="cancelPriorityEdit"
+                  @blur="savePriority(account)"
+                />
+                <button
+                  v-else
+                  type="button"
+                  class="sp-account-number sp-priority-trigger"
+                  :disabled="savingPriorityAccountID === account.local_account_id"
+                  title="点击编辑账号优先级"
+                  @click.stop="startPriorityEdit(account)"
+                >
+                  {{ displayValue(account.local_account_priority) }}
+                </button>
+              </div>
+              <span v-else class="sp-account-muted">—</span>
+              <button
+                v-if="canToggleSchedulable(account)"
+                type="button"
+                class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800"
+                :class="account.local_account_schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500'"
+                :disabled="togglingSchedulableID === account.local_account_id"
+                :aria-pressed="account.local_account_schedulable"
+                aria-label="是否调度"
+                :title="schedulableToggleTitle(account)"
+                @click.stop="handleToggleSchedulable(account)"
+              >
+                <span
+                  class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
+                  :class="account.local_account_schedulable ? 'translate-x-4' : 'translate-x-0'"
+                />
+              </button>
+              <span v-else class="sp-account-muted">—</span>
+            </div>
           </template>
 
           <template #cell-rate_multiplier="{ row: account }">
-            <span :class="['sp-account-rate', platformTextClass(effectivePlatform(account))]">
-              {{ formatRate(account.rate_multiplier) }}
-            </span>
+            <div class="sp-status-rate-cell">
+              <span
+                v-if="account.status || account.raw_status"
+                :class="['sp-local-status', upstreamStatusTone(account.status || account.raw_status)]"
+                :title="account.raw_status && account.raw_status !== account.status ? ('原始: ' + account.raw_status) : undefined"
+              >
+                {{ upstreamStatusLabel(account.status || account.raw_status) }}
+              </span>
+              <span v-else class="sp-account-muted">—</span>
+              <span :class="['sp-account-rate', platformTextClass(effectivePlatform(account))]">
+                {{ formatRate(account.rate_multiplier) }}
+              </span>
+            </div>
           </template>
 
           <template #cell-group_name="{ row: account }">
@@ -519,36 +568,6 @@
                 :title="account.remark"
               >{{ account.remark }}</span>
             </div>
-          </template>
-
-          <template #cell-upstream_account_status="{ row: account }">
-            <span
-              v-if="account.status || account.raw_status"
-              :class="['sp-local-status', upstreamStatusTone(account.status || account.raw_status)]"
-              :title="account.raw_status && account.raw_status !== account.status ? ('原始: ' + account.raw_status) : undefined"
-            >
-              {{ upstreamStatusLabel(account.status || account.raw_status) }}
-            </span>
-            <span v-else class="sp-account-muted">—</span>
-          </template>
-
-          <template #cell-local_account_schedulable="{ row: account }">
-            <button
-              v-if="canToggleSchedulable(account)"
-              type="button"
-              class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800"
-              :class="account.local_account_schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500'"
-              :disabled="togglingSchedulableID === account.local_account_id"
-              :aria-pressed="account.local_account_schedulable"
-              :title="schedulableToggleTitle(account)"
-              @click.stop="handleToggleSchedulable(account)"
-            >
-              <span
-                class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
-                :class="account.local_account_schedulable ? 'translate-x-4' : 'translate-x-0'"
-              />
-            </button>
-            <span v-else class="sp-account-muted">—</span>
           </template>
 
           <template #cell-local_account_last_test_status="{ row: account }">
@@ -3343,13 +3362,15 @@ const batchTestProgressDescription = computed(() => {
 const accountColumns: Column[] = [
   { key: 'provider_name', label: '供应商', sortable: true, class: 'min-w-[190px]' },
   { key: 'upstream_account_key', label: '上游账号', sortable: true, class: 'min-w-[260px]' },
-  { key: 'upstream_account_status', label: '上游状态', sortable: true, class: 'min-w-[110px]' },
+  // 合并列仍可点表头排序，排序字段取这两个 key：上游状态 / 倍率按倍率排，
+  // 优先级 / 调度按优先级排。状态与调度是枚举/布尔，排序价值低，只作展示。
+  { key: 'rate_multiplier', label: '上游状态 / 倍率', sortable: true, class: 'min-w-[116px]' },
   { key: 'local_account_name', label: '本地账号', sortable: true, class: 'min-w-[190px]' },
-  { key: 'local_account_priority', label: '优先级', sortable: true, class: 'min-w-[88px]' },
-  { key: 'rate_multiplier', label: '上游倍率', sortable: true, class: 'min-w-[104px]' },
+  // 成本列不做排序：上游值是列表返回时实时补的，服务端没有对应排序字段。
+  { key: 'upstream_cost', label: '成本对比（上游 / 本地）', class: 'min-w-[132px]' },
+  { key: 'local_account_priority', label: '优先级 / 调度', sortable: true, class: 'min-w-[104px]' },
   { key: 'group_name', label: '账号绑定的分组', class: 'min-w-[260px]' },
   { key: 'local_account_status', label: '本地账号状态', sortable: true, class: 'min-w-[136px]' },
-  { key: 'local_account_schedulable', label: '是否调度', sortable: true, class: 'min-w-[104px]' },
   { key: 'local_account_last_test_status', label: '测试结果', sortable: true, class: 'min-w-[120px]' },
   { key: 'local_account_last_tested_at', label: '上次测试时间', sortable: true, class: 'min-w-[210px]' },
   { key: 'actions', label: '操作', class: 'min-w-[300px]' },
@@ -4038,6 +4059,16 @@ function openHealthTrend(account: SupplierProviderAccount) {
   void router.push({
     name: 'SupplierAccountHealth',
     query: { account_id: String(account.local_account_id) },
+  })
+}
+
+// 供应商胶囊跳供应商管理页，并带上 provider_id：目标页据此直接打开该供应商的配置弹窗。
+function openProviderPage(account: SupplierProviderAccount) {
+  const providerID = Number(account.provider_id)
+  if (!Number.isInteger(providerID) || providerID <= 0) return
+  void router.push({
+    name: 'AdminSupplierProviders',
+    query: { provider_id: String(providerID) },
   })
 }
 
@@ -5277,6 +5308,29 @@ function formatCNY(value?: number | null): string {
   return cnyFormatter.format(Number(value))
 }
 
+// 上游与本地都拿到数值才算差额：任一为空是「取不到」，不是「没花钱」，不能当 0 参与相减。
+function accountCostDelta(account: SupplierProviderAccount): number | null {
+  const upstream = account.upstream_cost
+  const local = account.local_cost
+  if (typeof upstream !== 'number' || typeof local !== 'number') return null
+  return upstream - local
+}
+
+// 正数＝上游扣得比本地多，是排查方向，用危险色；负数反过来用成功色。
+function accountCostDeltaTone(account: SupplierProviderAccount): string {
+  const delta = accountCostDelta(account)
+  if (delta === null || delta === 0) return ''
+  return delta > 0 ? 'is-positive' : 'is-negative'
+}
+
+function formatSignedCNY(value: number): string {
+  if (!Number.isFinite(value)) return '—'
+  const text = formatCNY(Math.abs(value))
+  if (value > 0) return `+${text}`
+  if (value < 0) return `-${text}`
+  return text
+}
+
 function formatTime(value?: string): string {
   if (!value) return '—'
   const date = new Date(value)
@@ -5905,6 +5959,64 @@ function formatTime(value?: string): string {
 
 .sp-provider-cell .sp-entity {
   color: inherit;
+}
+
+/* 供应商胶囊现在是跳转入口：保留原胶囊外观，只补可交互反馈，
+   并且必须自己处理焦点环，否则键盘用户看不出落在哪。 */
+.sp-provider-cell-link {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.sp-provider-cell-link:hover {
+  border-color: var(--sp-green, #22c55e);
+}
+
+.sp-provider-cell-link:focus-visible {
+  outline: 2px solid var(--sp-green, #22c55e);
+  outline-offset: 2px;
+}
+
+.sp-status-rate-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.sp-priority-schedulable-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+/* 成本对比：上游 / 本地两行等宽数字对齐，差额单独一行，避免小数位参差难以扫读。 */
+.sp-account-cost-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-cost-line em {
+  font-style: normal;
+  margin-right: 4px;
+  font-size: 11px;
+  color: var(--sp-muted, #6b7280);
+}
+
+.sp-cost-delta {
+  font-size: 11px;
+  color: var(--sp-muted, #6b7280);
+}
+
+.sp-cost-delta.is-positive {
+  color: var(--sp-danger, #dc2626);
+}
+
+.sp-cost-delta.is-negative {
+  color: var(--sp-success, #16a34a);
 }
 
 .sp-account-avatar {

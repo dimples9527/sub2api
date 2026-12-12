@@ -19,6 +19,8 @@ const supplierAccountMocks = vi.hoisted(() => ({
   getAvailableModels: vi.fn(),
   duplicate: vi.fn(),
   setSchedulable: vi.fn(),
+  updateAccount: vi.fn(),
+  routerPush: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
 }))
@@ -30,6 +32,7 @@ vi.mock('@/api/admin', () => ({
       getAvailableModels: supplierAccountMocks.getAvailableModels,
       duplicate: supplierAccountMocks.duplicate,
       setSchedulable: supplierAccountMocks.setSchedulable,
+      update: supplierAccountMocks.updateAccount,
     },
     groups: {
       getAll: supplierAccountMocks.listGroups,
@@ -42,7 +45,7 @@ vi.mock('@/api/admin', () => ({
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({
-    push: vi.fn(),
+    push: supplierAccountMocks.routerPush,
   }),
 }))
 
@@ -101,13 +104,12 @@ const supplierProviderDataSource = readFileSync(
 const runtimeCellKeys = [
   'provider_name',
   'upstream_account_key',
-  'upstream_account_status',
-  'local_account_name',
-  'local_account_priority',
   'rate_multiplier',
+  'local_account_name',
+  'upstream_cost',
+  'local_account_priority',
   'group_name',
   'local_account_status',
-  'local_account_schedulable',
   'local_account_last_test_status',
   'local_account_last_tested_at',
   'actions',
@@ -240,8 +242,27 @@ const SupplierModuleLayoutStub = defineComponent({
 
 const InputStub = defineComponent({
   inheritAttrs: false,
-  setup(_props, { attrs }) {
-    return () => h('input', { ...attrs, type: 'text' })
+  // 支持 v-model 与 enter/blur：行内编辑（如账号优先级）要靠它们才能真正驱动业务逻辑，
+  // 只渲染裸 input 会让「编辑能保存」这类断言变成空转。
+  props: {
+    modelValue: {
+      type: [String, Number],
+      default: undefined,
+    },
+  },
+  emits: ['update:modelValue', 'enter', 'blur'],
+  setup(props, { attrs, emit }) {
+    return () =>
+      h('input', {
+        ...attrs,
+        type: (attrs.type as string) ?? 'text',
+        value: props.modelValue ?? '',
+        onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value),
+        onBlur: (event: Event) => emit('blur', event),
+        onKeyup: (event: KeyboardEvent) => {
+          if (event.key === 'Enter') emit('enter', event)
+        },
+      })
   },
 })
 
@@ -315,6 +336,8 @@ const testAccounts = [
     local_account_platform: 'anthropic',
     local_account_type: 'apikey',
     rate_multiplier: 1.23456,
+    upstream_cost: 3.865305,
+    local_cost: 0,
     binding_groups: [
       {
         id: 201,
@@ -512,20 +535,21 @@ describe('supplier local data views component usage', () => {
 
     expect(wrapper.get('.runtime-cell-local_account_name[data-row-index="0"]').text())
       .toContain('本地账号 A')
-    expect(wrapper.get('.runtime-cell-local_account_priority[data-row-index="0"]').text()).toBe('0')
-    expect(wrapper.get('.runtime-cell-local_account_schedulable[data-row-index="0"] button').attributes('title'))
+    expect(wrapper.get('.runtime-cell-local_account_priority[data-row-index="0"]').text()).toContain('0')
+    expect(wrapper.get('.runtime-cell-local_account_priority[data-row-index="0"] button[aria-label="是否调度"]').attributes('title'))
       .toBe('当前不参与调度，点击启用')
     expect(wrapper.get('.runtime-cell-rate_multiplier[data-row-index="0"]').text())
-      .toBe('× 1.23456')
+      .toContain('× 1.23456')
 
     expect(wrapper.get('.runtime-cell-local_account_name[data-row-index="1"]').text()).toBe('未匹配')
-    expect(wrapper.get('.runtime-cell-local_account_priority[data-row-index="1"]').text()).toBe('—')
-    expect(wrapper.get('.runtime-cell-local_account_schedulable[data-row-index="1"]').text()).toBe('—')
+    expect(wrapper.get('.runtime-cell-local_account_priority[data-row-index="1"]').text()).toContain('—')
+    expect(wrapper.find('.runtime-cell-local_account_priority[data-row-index="1"] button[aria-label="是否调度"]').exists())
+      .toBe(false)
 
     expect(wrapper.get('.runtime-cell-local_account_name[data-row-index="2"]').text())
       .toBe('匹配冲突（2）')
     expect(wrapper.get('.runtime-cell-local_account_name[data-row-index="3"]').text()).toBe('—')
-    expect(wrapper.get('.runtime-cell-local_account_priority[data-row-index="3"]').text()).toBe('—')
+    expect(wrapper.get('.runtime-cell-local_account_priority[data-row-index="3"]').text()).toContain('—')
 
     wrapper.unmount()
   })
@@ -607,7 +631,6 @@ describe('supplier local data views component usage', () => {
       'local_account_priority',
       'rate_multiplier',
       'local_account_status',
-      'local_account_schedulable',
       'local_account_last_test_status',
       'local_account_last_tested_at',
     ]) {
@@ -745,9 +768,47 @@ describe('supplier local data views component usage', () => {
     fallbackWrapper.unmount()
   })
 
+  it('shows upstream versus local cost and marks the positive delta', async () => {
+    const wrapper = await mountSupplierAccounts()
+
+    const cell = wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"]').text()
+    expect(cell).toContain('上游')
+    expect(cell).toContain('¥3.87')
+    expect(cell).toContain('本地')
+    expect(cell).toContain('¥0.00')
+    // 差额 = 上游 - 本地，正数代表上游扣得比本地多，需要被一眼看到。
+    expect(cell).toContain('差额')
+    expect(cell).toContain('+¥3.87')
+    expect(
+      wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"] .sp-cost-delta').classes()
+    ).toContain('is-positive')
+
+    // 没有成本数据的行显示破折号，而不是 0。
+    expect(wrapper.get('.runtime-cell-upstream_cost[data-row-index="1"]').text()).toContain('—')
+    expect(wrapper.find('.runtime-cell-upstream_cost[data-row-index="1"] .sp-cost-delta').exists())
+      .toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('jumps to the supplier management page when the provider chip is clicked', async () => {
+    const wrapper = await mountSupplierAccounts()
+
+    await wrapper.get('[data-test="provider-chip-11"]').trigger('click')
+
+    expect(supplierAccountMocks.routerPush).toHaveBeenCalledWith({
+      name: 'AdminSupplierProviders',
+      query: { provider_id: '11' },
+    })
+    // 点击必须阻止冒泡：否则会顺带触发行点击，把详情抽屉也打开。
+    expect(wrapper.find('.supplier-drawer-stub').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
   it('toggles the matched local account with the existing account API without opening the drawer', async () => {
     const wrapper = await mountSupplierAccounts()
-    const toggle = wrapper.get('.runtime-cell-local_account_schedulable[data-row-index="0"] button')
+    const toggle = wrapper.get('.runtime-cell-local_account_priority[data-row-index="0"] button[aria-label="是否调度"]')
 
     await toggle.trigger('click')
     await flushPromises()
@@ -755,9 +816,9 @@ describe('supplier local data views component usage', () => {
     expect(supplierAccountMocks.setSchedulable).toHaveBeenCalledWith(101, true)
     expect(wrapper.find('.supplier-drawer-stub').exists()).toBe(false)
     expect(toggle.attributes('title')).toBe('当前参与调度，点击停用')
-    expect(wrapper.find('.runtime-cell-local_account_schedulable[data-row-index="1"] button').exists())
+    expect(wrapper.find('.runtime-cell-local_account_priority[data-row-index="1"] button[aria-label="是否调度"]').exists())
       .toBe(false)
-    expect(wrapper.find('.runtime-cell-local_account_schedulable[data-row-index="2"] button').exists())
+    expect(wrapper.find('.runtime-cell-local_account_priority[data-row-index="2"] button[aria-label="是否调度"]').exists())
       .toBe(false)
 
     wrapper.unmount()
@@ -766,7 +827,7 @@ describe('supplier local data views component usage', () => {
   it('keeps the original schedulable state and reports the API error when toggling fails', async () => {
     supplierAccountMocks.setSchedulable.mockRejectedValueOnce(new Error('切换失败'))
     const wrapper = await mountSupplierAccounts()
-    const toggle = wrapper.get('.runtime-cell-local_account_schedulable[data-row-index="0"] button')
+    const toggle = wrapper.get('.runtime-cell-local_account_priority[data-row-index="0"] button[aria-label="是否调度"]')
 
     await toggle.trigger('click')
     await flushPromises()
@@ -1098,7 +1159,7 @@ describe('supplier local data views component usage', () => {
 
 
 
-  it('uses a compact account workbench with the required 12-column order', () => {
+  it('uses a compact account workbench with the required 11-column order', () => {
     const accountColumnsSource = accountsSource.match(
       /const accountColumns: Column\[\] = \[([\s\S]*?)\n\]/
     )?.[1]
@@ -1106,20 +1167,27 @@ describe('supplier local data views component usage', () => {
       ...accountColumnsSource!.matchAll(/\{ key: '([^']+)', label: '([^']+)'/g),
     ].map(([, key, label]) => ({ key, label }))
 
+    // 上游状态与倍率合并成一列、优先级与是否调度合并成一列，把原来 12 列压到 10 列；
+    // 再补一列「成本对比」（上游 / 本地），最终 11 列。
     expect(accountColumns).toEqual([
       { key: 'provider_name', label: '供应商' },
       { key: 'upstream_account_key', label: '上游账号' },
-      { key: 'upstream_account_status', label: '上游状态' },
+      { key: 'rate_multiplier', label: '上游状态 / 倍率' },
       { key: 'local_account_name', label: '本地账号' },
-      { key: 'local_account_priority', label: '优先级' },
-      { key: 'rate_multiplier', label: '上游倍率' },
+      { key: 'upstream_cost', label: '成本对比（上游 / 本地）' },
+      { key: 'local_account_priority', label: '优先级 / 调度' },
       { key: 'group_name', label: '账号绑定的分组' },
       { key: 'local_account_status', label: '本地账号状态' },
-      { key: 'local_account_schedulable', label: '是否调度' },
       { key: 'local_account_last_test_status', label: '测试结果' },
       { key: 'local_account_last_tested_at', label: '上次测试时间' },
       { key: 'actions', label: '操作' },
     ])
+    // 合并列的表头排序只能落在倍率与优先级上；上游状态、是否调度只作展示，
+    // 一旦有人把 key 换回这两个字段，排序语义就会悄悄变成按枚举/布尔排。
+    expect(accountColumnsSource).toContain("{ key: 'rate_multiplier', label: '上游状态 / 倍率', sortable: true")
+    expect(accountColumnsSource).toContain("{ key: 'local_account_priority', label: '优先级 / 调度', sortable: true")
+    expect(accountColumnsSource).not.toContain("{ key: 'upstream_account_status'")
+    expect(accountColumnsSource).not.toContain("{ key: 'local_account_schedulable'")
     expect(accountColumnsSource).not.toContain("{ key: 'platform'")
     expect(accountsSource).not.toContain('Local Supplier Accounts')
     expect(accountsSource).not.toContain('<h1>上游账号</h1>')
@@ -1304,6 +1372,27 @@ describe('supplier local data views component usage', () => {
     expect(accountsSource).toContain('local_account_priority: priority')
     expect(accountsSource).toContain('请输入有效的整数优先级')
     expect(accountsSource).toContain('修改账号优先级失败')
+  })
+
+  it('keeps inline priority editing working inside the merged column', async () => {
+    supplierAccountMocks.updateAccount.mockResolvedValue({ priority: 7 })
+    const wrapper = await mountSupplierAccounts()
+
+    const cell = '.runtime-cell-local_account_priority[data-row-index="0"]'
+    await wrapper.get(`${cell} .sp-priority-trigger`).trigger('click')
+    await flushPromises()
+
+    const input = wrapper.get(`${cell} input`)
+    await input.setValue('7')
+    await input.trigger('keyup', { key: 'Enter' })
+    await flushPromises()
+
+    // 合并成「优先级 / 调度」后，优先级数字仍要能点开就地编辑，不能被开关挤掉。
+    expect(supplierAccountMocks.updateAccount).toHaveBeenCalledWith(101, { priority: 7 })
+    expect(supplierAccountMocks.showSuccess).toHaveBeenCalledWith('账号优先级已保存')
+    expect(wrapper.get(cell).text()).toContain('7')
+
+    wrapper.unmount()
   })
 
   it('opens the existing drawer from both row clicks and the small view button', () => {

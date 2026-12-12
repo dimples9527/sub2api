@@ -119,6 +119,12 @@ func supplierSyncProgressStageForScope(scope string) SupplierSyncProgressStage {
 		return SupplierSyncProgressStageBalance
 	case SupplierSyncScopeCost:
 		return SupplierSyncProgressStageCost
+	case SupplierSyncScopeGroupCost:
+		// 分组花费与汇总成本同为成本链路，复用同一阶段，避免前端多出一个进度节点。
+		return SupplierSyncProgressStageCost
+	case SupplierSyncScopeAccountCost:
+		// 账号成本同理：它和分组花费共用「成本」阶段，前端进度条不需要新增节点。
+		return SupplierSyncProgressStageCost
 	default:
 		return SupplierSyncProgressStageError
 	}
@@ -134,6 +140,10 @@ func supplierSyncProgressScopeLabel(scope string) string {
 		return "余额"
 	case SupplierSyncScopeCost:
 		return "成本"
+	case SupplierSyncScopeGroupCost:
+		return "分组花费"
+	case SupplierSyncScopeAccountCost:
+		return "账号成本"
 	default:
 		return "同步数据"
 	}

@@ -324,6 +324,10 @@ func supplierNotificationEventTypeText(eventType string) string {
 		return "成本超额"
 	case SupplierCostAlertEventRecovered:
 		return "成本恢复"
+	case SupplierAccountCostAlertEventOverrun:
+		return "账号成本超额"
+	case SupplierAccountCostAlertEventRecovered:
+		return "账号成本恢复"
 	case SupplierGroupChangeEventType:
 		return "分组变化"
 	case SupplierGroupAccountAbnormalEventType:
@@ -347,7 +351,15 @@ func supplierNotificationMessage(payload SupplierNotificationEventPayload) strin
 		"供应商: " + payload.ProviderName,
 	}
 	switch payload.EventType {
-	case SupplierCostAlertEventOverrun, SupplierCostAlertEventRecovered:
+	case SupplierCostAlertEventOverrun, SupplierCostAlertEventRecovered,
+		SupplierAccountCostAlertEventOverrun, SupplierAccountCostAlertEventRecovered:
+		// 账号级事件必须点名账号：只说「某供应商成本超额」，运维还得自己进页面翻。
+		if name := strings.TrimSpace(payload.AccountName); name != "" {
+			lines = append(lines, "上游账号: "+name)
+		}
+		if key := strings.TrimSpace(payload.UpstreamKey); key != "" {
+			lines = append(lines, "账号标识: "+key)
+		}
 		lines = append(lines,
 			"超额金额: "+payload.Balance.String(),
 			"触发阈值: "+payload.Threshold.String())

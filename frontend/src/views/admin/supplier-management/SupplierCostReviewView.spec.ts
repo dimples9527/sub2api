@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   bulkApprove: vi.fn(),
   listProviders: vi.fn(),
+  listGroupCosts: vi.fn(),
   getCostAlertSettings: vi.fn(),
   updateCostAlertSettings: vi.fn(),
   listCostAlertOverrides: vi.fn(),
@@ -34,8 +35,9 @@ vi.mock('@/api/admin/supplierProviderCostReviews', () => ({
 
 vi.mock('@/api/admin/supplierProviders', () => ({
   list: mocks.listProviders,
-  supplierProvidersAPI: { list: mocks.listProviders },
-  default: { list: mocks.listProviders },
+  listGroupCosts: mocks.listGroupCosts,
+  supplierProvidersAPI: { list: mocks.listProviders, listGroupCosts: mocks.listGroupCosts },
+  default: { list: mocks.listProviders, listGroupCosts: mocks.listGroupCosts },
 }))
 
 vi.mock('@/api/admin/supplierCostAlert', () => ({
@@ -106,7 +108,7 @@ function mountView() {
           props: ['data', 'selectable', 'selectedKeys'],
           emits: ['update:selectedKeys', 'selectionChange'],
           template:
-            '<div data-test="cost-review-table"><button v-if="data.length > 1" data-test="select-both" @click="$emit(\'update:selectedKeys\', data.map(row => row.id))">选择当前页</button><div v-for="row in data" :key="row.id" :data-test="`row-${row.id}`"><slot name="cell-provider_name" :row="row" /><span data-test="cell-upstream"><slot name="cell-upstream_cost" :row="row" /></span><span data-test="cell-calculated"><slot name="cell-calculated_cost" :row="row" /></span><span data-test="cell-local"><slot name="cell-local_cost" :row="row" /></span><slot name="cell-cost_delta" :row="row" /><slot name="cell-decision_type" :row="row" /><slot name="cell-approved_at" :row="row" /><slot name="cell-sync_count" :row="row" /><slot name="cell-last_synced_at" :row="row" /><slot name="cell-actions" :row="row" /></div></div>',
+            '<div data-test="cost-review-table"><button v-if="data.length > 1" data-test="select-both" @click="$emit(\'update:selectedKeys\', data.map(row => row.id))">选择当前页</button><div v-for="row in data" :key="row.id" :data-test="`row-${row.id}`"><slot name="cell-provider_name" :row="row" /><span data-test="cell-upstream"><slot name="cell-upstream_cost" :row="row" /></span><span data-test="cell-calculated"><slot name="cell-calculated_cost" :row="row" /></span><span data-test="cell-local"><slot name="cell-local_cost" :row="row" /></span><slot name="cell-cost_delta" :row="row" /><slot name="cell-decision_type" :row="row" /><slot name="cell-approved_at" :row="row" /><slot name="cell-sync_count" :row="row" /><slot name="cell-last_synced_at" :row="row" /><slot name="cell-group_name" :row="row" /><slot name="cell-actions" :row="row" /></div></div>',
         },
         Pagination: { template: '<div />' },
         BaseDialog: {
@@ -133,6 +135,52 @@ describe('SupplierCostReviewView', () => {
     ])
     mocks.approve.mockResolvedValue({ ...review, status: 'approved', version: 5 })
     mocks.bulkApprove.mockResolvedValue({ items: [{ ...review, status: 'approved', version: 5 }], count: 1 })
+    mocks.listGroupCosts.mockResolvedValue({
+      provider_id: 3,
+      provider_name: '示例供应商',
+      stat_date: '2026-08-24',
+      items: [
+        {
+          provider_id: 3,
+          provider_name: '示例供应商',
+          stat_date: '2026-08-24',
+          group_key: '5',
+          group_name: '【GPT】Pro 20x',
+          upstream_cost: 15.461222,
+          upstream_actual_cost: 3.865305,
+          local_group_id: 11,
+          local_group_name: 'GPT-Pro',
+          local_cost: 0,
+          local_requests: 0,
+          requests: 72,
+          total_tokens: 6448640,
+          match_status: 'matched',
+          source: 'upstream',
+          delta: 3.865305,
+          synced_at: '2026-08-24T08:00:00Z',
+        },
+      ],
+      upstream_group_total: 3.865305,
+      upstream_summary_cost: 3.87,
+      local_total: 0,
+      unmatched_count: 0,
+      stale_count: 0,
+    })
+  })
+
+  // 分组明细是排查「本地没消费但上游在扣费」的入口：
+  // 打开时必须按当前行的供应商与统计日取数，并把上游合计与接口汇总分开展示。
+  it('打开分组明细时按当前行的供应商与统计日取数', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test="group-costs-7"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.listGroupCosts).toHaveBeenCalledWith(3, '2026-08-24')
+    expect(wrapper.find('[data-test="group-cost-upstream-total"]').text()).toContain('3.865305')
+    expect(wrapper.find('[data-test="group-cost-summary-cost"]').text()).toContain('3.87')
+    expect(wrapper.text()).toContain('【GPT】Pro 20x')
   })
 
   it('默认按今天加载供应商和成本核对列表', async () => {

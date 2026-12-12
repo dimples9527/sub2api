@@ -219,6 +219,130 @@ func (s *SupplierCostAlertService) recordRecovered(ctx context.Context, evaluati
 	return nil
 }
 
+// EvaluateAccount 评估单个上游账号的成本超额，阈值直接沿用该供应商的生效阈值。
+//
+// 不单独引入「账号级阈值」：那会出现供应商级没报警、账号级却报警的自相矛盾。
+// 错误只表示评估失败，调用方（成本同步）不因此把已落库的同步判成失败。
+func (s *SupplierCostAlertService) EvaluateAccount(ctx context.Context, evaluation SupplierAccountCostAlertEvaluationService) error {
+	if s == nil || s.repo == nil {
+		return ErrSupplierCostAlertInvalid
+	}
+	if evaluation.ProviderID <= 0 || evaluation.AccountID <= 0 || evaluation.StatDate.IsZero() {
+		return ErrSupplierCostAlertInvalid
+	}
+	if evaluation.ObservedAt.IsZero() {
+		evaluation.ObservedAt = time.Now()
+	}
+	upstream := decimal.NewFromFloat(evaluation.UpstreamCost)
+	local := decimal.NewFromFloat(evaluation.LocalCost)
+	overrun := upstream.Sub(local)
+
+	threshold, err := s.effectiveThreshold(ctx, evaluation.ProviderID)
+	if err != nil {
+		return err
+	}
+	if !threshold.IsPositive() {
+		// 阈值为 0 代表未开启：不报警也不主动恢复，避免关掉开关后批量刷出恢复事件。
+		return nil
+	}
+	if overrun.GreaterThan(threshold) {
+		return s.recordAccountOverrun(ctx, evaluation, overrun, threshold)
+	}
+	return s.resolveAccountOverrun(ctx, evaluation, overrun, threshold)
+}
+
+func (s *SupplierCostAlertService) recordAccountOverrun(ctx context.Context, evaluation SupplierAccountCostAlertEvaluationService, overrun, threshold decimal.Decimal) error {
+	active, err := s.repo.GetActiveAccountOverrunEvent(ctx, evaluation.AccountID)
+	if err != nil && !errors.Is(err, ErrSupplierCostAlertEventNotFound) {
+		return err
+	}
+	now := evaluation.ObservedAt
+	event := SupplierAccountCostAlertEvent{
+		ProviderID:    evaluation.ProviderID,
+		ProviderName:  evaluation.ProviderName,
+		AccountID:     evaluation.AccountID,
+		AccountName:   evaluation.AccountName,
+		UpstreamKey:   evaluation.UpstreamKey,
+		EventType:     SupplierAccountCostAlertEventOverrun,
+		Status:        SupplierAccountCostAlertStatusActive,
+		StatDate:      evaluation.StatDate,
+		UpstreamCost:  evaluation.UpstreamCost,
+		LocalCost:     evaluation.LocalCost,
+		OverrunAmount: overrun.InexactFloat64(),
+		Threshold:     threshold.InexactFloat64(),
+		ObservedAt:    now,
+		LastSeenAt:    now,
+	}
+	if active != nil {
+		// 已经在报警中：只刷新观测值，不重复推送通知。
+		return s.repo.TouchActiveAccountOverrunEvent(ctx, active.ID, event)
+	}
+	if err := s.repo.CreateAccountEvent(ctx, &event); err != nil {
+		return fmt.Errorf("创建账号成本超额预警事件失败: %w", err)
+	}
+	s.dispatchAccount(ctx, event)
+	return nil
+}
+
+func (s *SupplierCostAlertService) resolveAccountOverrun(ctx context.Context, evaluation SupplierAccountCostAlertEvaluationService, overrun, threshold decimal.Decimal) error {
+	active, err := s.repo.GetActiveAccountOverrunEvent(ctx, evaluation.AccountID)
+	if err != nil {
+		if errors.Is(err, ErrSupplierCostAlertEventNotFound) {
+			return nil
+		}
+		return err
+	}
+	if active == nil || active.ID <= 0 {
+		return nil
+	}
+	now := evaluation.ObservedAt
+	if err := s.repo.ResolveActiveAccountOverrunEvent(ctx, active.ID, now); err != nil {
+		return fmt.Errorf("恢复账号成本超额预警事件失败: %w", err)
+	}
+	recovered := SupplierAccountCostAlertEvent{
+		ProviderID:    evaluation.ProviderID,
+		ProviderName:  evaluation.ProviderName,
+		AccountID:     evaluation.AccountID,
+		AccountName:   evaluation.AccountName,
+		UpstreamKey:   evaluation.UpstreamKey,
+		EventType:     SupplierAccountCostAlertEventRecovered,
+		Status:        SupplierAccountCostAlertStatusResolved,
+		StatDate:      evaluation.StatDate,
+		UpstreamCost:  evaluation.UpstreamCost,
+		LocalCost:     evaluation.LocalCost,
+		OverrunAmount: overrun.InexactFloat64(),
+		Threshold:     threshold.InexactFloat64(),
+		ObservedAt:    now,
+		ResolvedAt:    &now,
+		LastSeenAt:    now,
+	}
+	if err := s.repo.CreateAccountEvent(ctx, &recovered); err != nil {
+		return fmt.Errorf("创建账号成本恢复事件失败: %w", err)
+	}
+	s.dispatchAccount(ctx, recovered)
+	return nil
+}
+
+func (s *SupplierCostAlertService) dispatchAccount(ctx context.Context, event SupplierAccountCostAlertEvent) {
+	if s.dispatcher == nil {
+		return
+	}
+	_ = s.dispatcher.Dispatch(ctx, SupplierBalanceAlertEvent{
+		ProviderID:   event.ProviderID,
+		ProviderName: event.ProviderName,
+		EventType:    event.EventType,
+		Status:       event.Status,
+		Balance:      decimal.NewFromFloat(event.OverrunAmount),
+		Threshold:    decimal.NewFromFloat(event.Threshold),
+		ObservedAt:   event.ObservedAt,
+		ResolvedAt:   event.ResolvedAt,
+		LastSeenAt:   event.LastSeenAt,
+		AccountID:    event.AccountID,
+		AccountName:  event.AccountName,
+		UpstreamKey:  event.UpstreamKey,
+	})
+}
+
 func (s *SupplierCostAlertService) dispatch(ctx context.Context, event SupplierCostAlertEvent) {
 	if s.dispatcher == nil {
 		return

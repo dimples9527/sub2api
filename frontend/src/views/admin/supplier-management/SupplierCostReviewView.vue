@@ -75,6 +75,7 @@
           <div class="cost-review-actions">
             <button class="sp-button small action-approve" :class="{ 'is-pending': row.status !== 'approved' }" type="button" :data-test="`approve-${row.id}`" @click="openApproval(row)">{{ row.status === 'approved' ? '重新审批' : '审批' }}</button>
             <button class="sp-button small action-sync" type="button" :data-test="`sync-records-${row.id}`" @click="openSyncRecords(row)">同步记录</button>
+            <button class="sp-button small action-groups" type="button" :data-test="`group-costs-${row.id}`" @click="openGroupCosts(row)">分组明细</button>
             <button class="sp-button small action-history" type="button" :data-test="`history-${row.id}`" @click="openHistory(row)">历史</button>
           </div>
         </template>
@@ -403,6 +404,39 @@
       </template>
     </BaseDialog>
 
+    <BaseDialog :show="groupCostsVisible" title="分组花费明细" width="full" @close="closeGroupCosts">
+      <div class="group-cost-dialog cost-color-scope supplier-management-page" data-test="group-cost-section">
+        <div class="group-cost-summary">
+          <div><span>供应商</span><strong>{{ groupCosts.provider_name || '--' }}</strong></div>
+          <div><span>统计日期</span><strong>{{ groupCosts.stat_date || '--' }}</strong></div>
+          <div><span>分组求和（上游主口径）</span><strong data-test="group-cost-upstream-total">{{ formatCost(groupCosts.upstream_group_total) }}</strong></div>
+          <div><span>接口汇总</span><strong data-test="group-cost-summary-cost">{{ groupCosts.upstream_summary_cost == null ? '--' : formatCost(groupCosts.upstream_summary_cost) }}</strong></div>
+          <div><span>本地合计</span><strong>{{ formatCost(groupCosts.local_total) }}</strong></div>
+          <div><span>未映射 / 过期分组</span><strong>{{ groupCosts.unmatched_count }} / {{ groupCosts.stale_count }}</strong></div>
+        </div>
+        <p v-if="groupCosts.stale_count > 0" class="review-dialog-note">存在拉取失败后保留的旧数据，已标记为过期；请先到上游后台核实，再决定是否采用。</p>
+        <DataTable :columns="groupCostColumns" :data="groupCosts.items" :loading="groupCostsLoading" row-key="group_key">
+          <template #cell-group_name="{ row }">{{ row.group_name || '--' }}</template>
+          <template #cell-upstream_actual_cost="{ row }">{{ formatCost(row.upstream_actual_cost) }}</template>
+          <template #cell-upstream_cost="{ row }">{{ formatCost(row.upstream_cost) }}</template>
+          <template #cell-local_group_name="{ row }">
+            <span v-if="row.local_group_id">{{ row.local_group_name || `#${row.local_group_id}` }}</span>
+            <span v-else class="sp-sub">未映射</span>
+          </template>
+          <template #cell-local_cost="{ row }">{{ formatCost(row.local_cost) }}</template>
+          <template #cell-delta="{ row }"><span :class="deltaClass(row.delta, row.provider_id)">{{ formatSignedCost(row.delta) }}</span></template>
+          <template #cell-match_status="{ row }"><span class="sp-status" :class="row.match_status === 'matched' ? 'good' : 'warn'">{{ row.match_status === 'matched' ? '已映射' : '未映射' }}</span></template>
+          <template #cell-source="{ row }"><span class="sp-status" :class="row.source === 'upstream' ? 'good' : 'warn'">{{ row.source === 'upstream' ? '正常' : '过期' }}</span></template>
+          <template #empty><div class="sp-panel-body sp-empty-state">该统计日没有分组花费明细，可在供应商列表手动触发「分组花费同步」</div></template>
+        </DataTable>
+      </div>
+      <template #footer>
+        <div class="dialog-actions">
+          <button class="sp-button ghost" type="button" @click="closeGroupCosts">关闭</button>
+        </div>
+      </template>
+    </BaseDialog>
+
     <BaseDialog :show="approvalVisible" title="审批上游成本" width="normal" @close="closeApproval">
       <div v-if="approvalRow" class="cost-review-dialog supplier-management-page">
         <div class="review-summary"><div><span>供应商</span><strong>{{ approvalRow.provider_name }}</strong></div><div><span>统计日期</span><strong>{{ formatDateOnly(approvalRow.stat_date) }}</strong></div><div><span>当前生效</span><strong>{{ formatCost(approvalRow.effective_cost) }}</strong></div></div>
@@ -490,7 +524,7 @@ import Select, { type SelectOption } from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import type { Column } from '@/components/common/types'
 import { useAppStore } from '@/stores/app'
-import { list as listProviders } from '@/api/admin/supplierProviders'
+import { list as listProviders, listGroupCosts, type SupplierProviderGroupCostListResult } from '@/api/admin/supplierProviders'
 import {
   createSupplierCostAlertOverride,
   deleteSupplierCostAlertOverride,
@@ -560,6 +594,20 @@ const syncRecordsVisible = ref(false)
 const syncRecordsLoading = ref(false)
 const syncRecordsRow = ref<SupplierProviderCostReview | null>(null)
 const syncRecords = ref<Array<SupplierProviderCostReviewHistory & { seq: number; is_latest: boolean }>>([])
+// 分组花费明细：与供应商维度的核对记录分开，只展示对比，不参与审批结论。
+const groupCostsVisible = ref(false)
+const groupCostsLoading = ref(false)
+const groupCosts = ref<SupplierProviderGroupCostListResult>({
+  provider_id: 0,
+  provider_name: '',
+  stat_date: '',
+  items: [],
+  upstream_group_total: 0,
+  upstream_summary_cost: undefined,
+  local_total: 0,
+  unmatched_count: 0,
+  stale_count: 0,
+})
 const costAlertSettings = ref<SupplierCostAlertSettings>({ amount: '0' })
 const costAlertSettingsForm = ref<SupplierCostAlertSettingsInput>({ amount: '0' })
 const costAlertOverrides = ref<SupplierCostAlertOverride[]>([])
@@ -611,6 +659,20 @@ const columns: Column[] = [
   { key: 'sync_count', label: '同步次数', class: 'text-right' },
   { key: 'last_synced_at', label: '最近同步' },
   { key: 'actions', label: '操作', class: 'min-w-32' },
+]
+// 分组明细列：上游分组 → 本地映射 → 两侧花费 → 差额。
+// 差额是排查「本地没消费但上游在扣费」的核心列，所以放在本地花费右边紧邻。
+const groupCostColumns: Column[] = [
+  { key: 'group_name', label: '上游分组', class: 'min-w-36' },
+  { key: 'group_key', label: '上游分组 ID', class: 'text-right tabular-col' },
+  { key: 'requests', label: '上游请求', class: 'text-right tabular-col' },
+  { key: 'upstream_actual_cost', label: '上游实际扣费', class: 'text-right tabular-col cost-col cost-amount-col' },
+  { key: 'upstream_cost', label: '上游标价', class: 'text-right tabular-col cost-col' },
+  { key: 'local_group_name', label: '本地分组', class: 'min-w-32' },
+  { key: 'local_cost', label: '本地花费', class: 'text-right tabular-col cost-col cost-amount-col' },
+  { key: 'delta', label: '差额', class: 'text-right tabular-col cost-col' },
+  { key: 'match_status', label: '映射', class: 'cost-col' },
+  { key: 'source', label: '数据', class: 'cost-col' },
 ]
 const syncRecordColumns: Column[] = [
   { key: 'operated_at', label: '同步时间', class: 'sync-record-col-time' },
@@ -1109,6 +1171,31 @@ async function openSyncRecords(row: SupplierProviderCostReview) {
 function closeSyncRecords() { syncRecordsVisible.value = false; syncRecordsRow.value = null; syncRecords.value = [] }
 function syncRecordRowClass(row: { is_latest: boolean }) { return row.is_latest ? 'sync-record-latest-row' : '' }
 
+async function openGroupCosts(row: SupplierProviderCostReview) {
+  groupCostsVisible.value = true
+  groupCostsLoading.value = true
+  groupCosts.value = {
+    provider_id: row.provider_id,
+    provider_name: row.provider_name,
+    stat_date: row.stat_date,
+    items: [],
+    upstream_group_total: 0,
+    upstream_summary_cost: undefined,
+    local_total: 0,
+    unmatched_count: 0,
+    stale_count: 0,
+  }
+  try {
+    groupCosts.value = await listGroupCosts(row.provider_id, row.stat_date)
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, '加载分组花费明细失败'))
+  } finally {
+    groupCostsLoading.value = false
+  }
+}
+
+function closeGroupCosts() { groupCostsVisible.value = false; groupCosts.value = { provider_id: 0, provider_name: '', stat_date: '', items: [], upstream_group_total: 0, upstream_summary_cost: undefined, local_total: 0, unmatched_count: 0, stale_count: 0 } }
+
 onMounted(async () => { await Promise.all([loadProviders(), loadReviews(), loadCostAlertSettings(), loadCostAlertOverrides(), loadCostSourceSettings()]) })
 </script>
 
@@ -1489,6 +1576,14 @@ onMounted(async () => { await Promise.all([loadProviders(), loadReviews(), loadC
 .review-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--sp-line); border-radius: 14px; background: linear-gradient(135deg, #f8fbff, #f5f3ff); }
 .review-summary span, .review-choice span { display: block; color: var(--sp-muted); font-size: 12px; }
 .review-summary strong { display: block; margin-top: 6px; font-size: 16px; }
+/* 分组明细弹窗会 Teleport 到 body，这里的关键配色都带明确兜底，
+   避免 --sp-* 变量缺失时整块变成无色。 */
+.group-cost-dialog { display: grid; gap: 14px; }
+.group-cost-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 14px; border: 1px solid var(--sp-line, #e5e7eb); border-radius: 14px; background: linear-gradient(135deg, #f8fbff, #f5f3ff); }
+.group-cost-summary > div { display: grid; gap: 6px; }
+.group-cost-summary span { color: var(--sp-muted, #6b7280); font-size: 12px; }
+.group-cost-summary strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .group-cost-summary { grid-template-columns: 1fr; } }
 .review-choice-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
 .review-choice { position: relative; min-height: 118px; padding: 16px; border: 1px solid var(--sp-line); border-radius: 14px; background: var(--sp-panel); text-align: left; transition: border-color .2s, box-shadow .2s, transform .2s; }
 .review-choice:hover { border-color: color-mix(in srgb, var(--sp-blue) 55%, var(--sp-line)); transform: translateY(-1px); }

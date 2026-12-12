@@ -92,6 +92,20 @@ func (s *supplierProviderSyncHandlerSyncStub) SyncCost(_ context.Context, _ int6
 	s.calledCostDay = day
 	return supplierProviderSyncHandlerResult(service.SupplierSyncScopeCost), nil
 }
+func (s *supplierProviderSyncHandlerSyncStub) SyncGroupCost(_ context.Context, _ int64, day time.Time, _ string) (service.SupplierProviderSyncResult, error) {
+	s.calledScope = service.SupplierSyncScopeGroupCost
+	s.calledCostDay = day
+	return supplierProviderSyncHandlerResult(service.SupplierSyncScopeGroupCost), nil
+}
+
+// 账号成本查询在处理器测试里不参与断言，返回空结果即可。
+func (s *supplierProviderSyncHandlerSyncStub) ListAccountCosts(context.Context, service.SupplierAccountCostListParams) (service.SupplierAccountCostListResult, error) {
+	return service.SupplierAccountCostListResult{}, nil
+}
+
+func (s *supplierProviderSyncHandlerSyncStub) ListAccountCostAlertEvents(context.Context, service.SupplierAccountCostAlertListParams) (service.SupplierAccountCostAlertListResult, error) {
+	return service.SupplierAccountCostAlertListResult{}, nil
+}
 
 func (s *supplierProviderSyncHandlerSyncStub) BackfillCosts(_ context.Context, startDate, endDate string, providerID int64, _ string) (service.SupplierProviderCostBackfillResult, error) {
 	s.calledScope = service.SupplierSyncScopeCost
@@ -225,6 +239,8 @@ type supplierProviderSyncHandlerDataStub struct {
 	healthTrends            []service.SupplierProviderGroupHealthTrend
 	mappingLocalGroupIDs    []int64
 	mappings                []service.SupplierProviderGroup
+	groupCostListParams     service.SupplierProviderGroupCostListParams
+	groupCosts              service.SupplierProviderGroupCostListResult
 	uniqueLocalAccount      bool
 	effectivePlatform       string
 	platformOverrideAccount int64
@@ -383,6 +399,10 @@ func (s *supplierProviderSyncHandlerDataStub) RecordGroupMonitorSnapshots(_ cont
 func (s *supplierProviderSyncHandlerDataStub) ListMappingsByLocalGroup(_ context.Context, localGroupIDs []int64) ([]service.SupplierProviderGroup, error) {
 	s.mappingLocalGroupIDs = append([]int64(nil), localGroupIDs...)
 	return s.mappings, nil
+}
+func (s *supplierProviderSyncHandlerDataStub) ListGroupCosts(_ context.Context, params service.SupplierProviderGroupCostListParams) (service.SupplierProviderGroupCostListResult, error) {
+	s.groupCostListParams = params
+	return s.groupCosts, nil
 }
 func (s *supplierProviderSyncHandlerDataStub) IsUniqueMatchedLocalAccount(context.Context, int64) (bool, error) {
 	return s.uniqueLocalAccount, nil

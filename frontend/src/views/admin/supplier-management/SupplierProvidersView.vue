@@ -829,6 +829,7 @@
             <Input v-model="form.groups_url" label="分组接口" />
             <Input v-model="form.balance_url" label="余额接口" />
             <Input v-model="form.usage_cost_url" label="成本接口" />
+            <Input v-model="form.group_cost_url" label="分组花费接口" placeholder="留空：sub2api 用默认分组花费地址" />
             <Input v-model="form.monitor_url" label="监控接口" placeholder="/api/v1/channel-monitors?timezone=Asia%2FShanghai" />
           </div>
           <div class="sp-dialog-note">切换类型会用类型模板覆盖接口字段；覆盖后仍可继续手动编辑。</div>
@@ -923,6 +924,7 @@
             <Input v-model="typeForm.groups_url" label="分组接口" />
             <Input v-model="typeForm.balance_url" label="余额接口" />
             <Input v-model="typeForm.usage_cost_url" label="成本接口" />
+            <Input v-model="typeForm.group_cost_url" label="分组花费接口" placeholder="留空：sub2api 用默认分组花费地址" />
             <Input v-model="typeForm.monitor_url" label="监控接口" placeholder="/api/v1/channel-monitors?timezone=Asia%2FShanghai" />
             <label class="sp-toggle-field sp-dialog-toggle-card">
               <span>启用类型</span>
@@ -996,6 +998,7 @@
               <Input v-model="typeForm.groups_url" label="分组接口" />
               <Input v-model="typeForm.balance_url" label="余额接口" />
               <Input v-model="typeForm.usage_cost_url" label="成本接口" />
+              <Input v-model="typeForm.group_cost_url" label="分组花费接口" placeholder="留空：sub2api 用默认分组花费地址" />
               <Input v-model="typeForm.monitor_url" label="监控接口" placeholder="/api/v1/channel-monitors?timezone=Asia%2FShanghai" />
               <label class="sp-toggle-field sp-dialog-toggle-card">
                 <span>启用类型</span>
@@ -1195,6 +1198,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -1295,6 +1299,7 @@ const emptyForm = (): SupplierProviderUpsertPayload => ({
   available_groups_url: '',
   balance_url: '',
   usage_cost_url: '',
+  group_cost_url: '',
   monitor_url: '',
   email: '',
   username: '',
@@ -1317,6 +1322,7 @@ const emptyTypeForm = (): SupplierProviderTypeUpsertPayload => ({
   available_groups_url: '',
   balance_url: '',
   usage_cost_url: '',
+  group_cost_url: '',
   monitor_url: '',
   enabled: true,
   sort_order: 0,
@@ -1342,6 +1348,7 @@ function createDefaultCostTrendRange() {
 }
 
 const providers = ref<SupplierProvider[]>([])
+const route = useRoute()
 const providerTypes = ref<SupplierProviderType[]>([])
 const summary = ref<SupplierProviderSummary>(emptySummary())
 const costTrendDefaultRange = createDefaultCostTrendRange()
@@ -2131,7 +2138,28 @@ onMounted(async () => {
   await Promise.all([loadProviders(), loadCostTrendData(), loadCostBreakdownData(), loadBalanceSummary()])
   // 会话检查需要逐个请求上游，放到列表渲染之后异步执行，避免拖慢首屏。
   void loadUpstreamSessions()
+  await openProviderFromQuery()
 })
+
+// 从「供应商上游账号」页点击供应商胶囊跳过来时会带 provider_id：
+// 列表最多取 100 条，目标可能不在其中，因此回落到单条查询，避免出现「点了没反应」。
+async function openProviderFromQuery() {
+  // useRoute() 在未挂载路由的单元测试环境里可能是 undefined，这里按「没有入参」处理。
+  const rawProviderID = route?.query?.provider_id
+  const providerID = Number(Array.isArray(rawProviderID) ? rawProviderID[0] : rawProviderID)
+  if (!Number.isInteger(providerID) || providerID <= 0) return
+  const cached = providers.value.find(provider => provider.id === providerID)
+  if (cached) {
+    openEdit(cached)
+    return
+  }
+  try {
+    const provider = await supplierProvidersAPI.get(providerID)
+    if (provider) openEdit(provider)
+  } catch {
+    // 供应商已被删除或无权访问时不打断页面，留在列表页即可。
+  }
+}
 
 async function loadProviderTypes() {
   try {
@@ -2585,6 +2613,7 @@ function openEdit(provider: SupplierProvider) {
     available_groups_url: provider.available_groups_url,
     balance_url: provider.balance_url,
     usage_cost_url: provider.usage_cost_url,
+    group_cost_url: provider.group_cost_url,
     monitor_url: provider.monitor_url,
     email: provider.email,
     username: provider.username,
@@ -2639,6 +2668,7 @@ function editProviderType(providerType: SupplierProviderType) {
     available_groups_url: providerType.available_groups_url,
     balance_url: providerType.balance_url,
     usage_cost_url: providerType.usage_cost_url,
+    group_cost_url: providerType.group_cost_url,
     monitor_url: providerType.monitor_url,
     enabled: providerType.enabled,
     sort_order: providerType.sort_order,
@@ -2701,6 +2731,7 @@ function providerUpdatePayload(provider: SupplierProvider, enabled: boolean): Su
     available_groups_url: provider.available_groups_url,
     balance_url: provider.balance_url,
     usage_cost_url: provider.usage_cost_url,
+    group_cost_url: provider.group_cost_url,
     monitor_url: provider.monitor_url,
     email: provider.email,
     username: provider.username,
@@ -3040,6 +3071,7 @@ function normalizePayload(payload: SupplierProviderUpsertPayload): SupplierProvi
     available_groups_url: payload.groups_url?.trim() || '',
     balance_url: payload.balance_url?.trim() || '',
     usage_cost_url: payload.usage_cost_url?.trim() || '',
+    group_cost_url: payload.group_cost_url?.trim() || '',
     monitor_url: payload.monitor_url?.trim() || '',
     email: normalizedProviderType === 'sub2api' ? payload.email?.trim() || '' : '',
     username: normalizedProviderType === 'sub2api' ? '' : payload.username?.trim() || '',
@@ -3064,6 +3096,7 @@ function normalizeTypePayload(payload: SupplierProviderTypeUpsertPayload): Suppl
     available_groups_url: payload.groups_url?.trim() || '',
     balance_url: payload.balance_url?.trim() || '',
     usage_cost_url: payload.usage_cost_url?.trim() || '',
+    group_cost_url: payload.group_cost_url?.trim() || '',
     monitor_url: payload.monitor_url?.trim() || '',
     enabled: Boolean(payload.enabled),
     sort_order: Number(payload.sort_order || 0),
@@ -3078,10 +3111,11 @@ function applySelectedTypeTemplate(overwrite: boolean) {
   applyTemplateField('groups_url', providerType.groups_url, overwrite)
   applyTemplateField('balance_url', providerType.balance_url, overwrite)
   applyTemplateField('usage_cost_url', providerType.usage_cost_url, overwrite)
+  applyTemplateField('group_cost_url', providerType.group_cost_url, overwrite)
   applyTemplateField('monitor_url', providerType.monitor_url, overwrite)
 }
 
-function applyTemplateField(field: keyof Pick<SupplierProviderUpsertPayload, 'login_url' | 'api_keys_url' | 'groups_url' | 'balance_url' | 'usage_cost_url' | 'monitor_url'>, value: string, overwrite: boolean) {
+function applyTemplateField(field: keyof Pick<SupplierProviderUpsertPayload, 'login_url' | 'api_keys_url' | 'groups_url' | 'balance_url' | 'usage_cost_url' | 'group_cost_url' | 'monitor_url'>, value: string, overwrite: boolean) {
   if (!value) return
   if (overwrite || !String(form[field] || '').trim()) form[field] = value
 }

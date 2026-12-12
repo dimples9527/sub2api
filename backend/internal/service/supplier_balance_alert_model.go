@@ -98,6 +98,11 @@ type SupplierBalanceAlertEvent struct {
 	LastSeenAt   time.Time       `json:"last_seen_at"`
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
+	// 只有账号级成本事件会填这三项，供应商级事件保持零值：
+	// 通知需要直接说明「哪个上游账号」，否则运维还得自己按供应商去翻。
+	AccountID   int64  `json:"account_id,omitempty"`
+	AccountName string `json:"account_name,omitempty"`
+	UpstreamKey string `json:"upstream_key,omitempty"`
 }
 
 type SupplierBalanceAlertEventListParams struct {

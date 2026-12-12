@@ -144,6 +144,10 @@ export interface SupplierProviderAccount {
   supplier_current_balance: number
   supplier_today_cost: number
   supplier_estimated_days?: number | null
+  /** 上游该 key 当日实际扣费；取不到时省略（不是 0）。 */
+  upstream_cost?: number
+  /** 本地该账号当日实际扣费；未匹配本地账号时省略。 */
+  local_cost?: number
 }
 
 export interface SupplierProviderGroup {
