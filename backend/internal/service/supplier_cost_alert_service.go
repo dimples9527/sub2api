@@ -219,10 +219,81 @@ func (s *SupplierCostAlertService) recordRecovered(ctx context.Context, evaluati
 	return nil
 }
 
-// EvaluateAccount 评估单个上游账号的成本超额，阈值直接沿用该供应商的生效阈值。
+// AccountCostAlertThreshold 返回账号级判定线：账号覆盖优先，其次全局默认；0 表示未启用。
 //
-// 不单独引入「账号级阈值」：那会出现供应商级没报警、账号级却报警的自相矛盾。
-// 错误只表示评估失败，调用方（成本同步）不因此把已落库的同步判成失败。
+// 与供应商级阈值彻底分离：账号级默认 1 元，供应商级通常是几十上百，
+// 混用会让单个 key 的差额永远够不到阈值。
+func (s *SupplierCostAlertService) AccountCostAlertThreshold(ctx context.Context, accountID int64) (decimal.Decimal, error) {
+	if s == nil || s.repo == nil {
+		return decimal.Zero, ErrSupplierCostAlertInvalid
+	}
+	if accountID > 0 {
+		override, err := s.repo.GetAccountCostAlertOverride(ctx, accountID)
+		if err == nil && override != nil {
+			return override.Amount, nil
+		}
+		if err != nil && !errors.Is(err, ErrSupplierCostAlertConfigNotFound) {
+			return decimal.Zero, err
+		}
+	}
+	settings, err := s.repo.GetAccountCostAlertSettings(ctx)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	if settings == nil {
+		return decimal.Zero, nil
+	}
+	return settings.Amount, nil
+}
+
+func (s *SupplierCostAlertService) GetAccountSettings(ctx context.Context) (*SupplierAccountCostAlertSettings, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrSupplierCostAlertInvalid
+	}
+	return s.repo.GetAccountCostAlertSettings(ctx)
+}
+
+func (s *SupplierCostAlertService) UpdateAccountSettings(ctx context.Context, amount decimal.Decimal) (*SupplierAccountCostAlertSettings, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrSupplierCostAlertInvalid
+	}
+	if err := validateSupplierCostAlertAmount(amount); err != nil {
+		return nil, err
+	}
+	return s.repo.UpdateAccountCostAlertSettings(ctx, amount)
+}
+
+func (s *SupplierCostAlertService) ListAccountOverrides(ctx context.Context) ([]SupplierAccountCostAlertOverride, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrSupplierCostAlertInvalid
+	}
+	return s.repo.ListAccountCostAlertOverrides(ctx)
+}
+
+func (s *SupplierCostAlertService) UpsertAccountOverride(ctx context.Context, accountID int64, amount decimal.Decimal) (*SupplierAccountCostAlertOverride, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrSupplierCostAlertInvalid
+	}
+	if accountID <= 0 {
+		return nil, ErrSupplierCostAlertInvalid
+	}
+	if err := validateSupplierCostAlertAmount(amount); err != nil {
+		return nil, err
+	}
+	return s.repo.UpsertAccountCostAlertOverride(ctx, accountID, amount)
+}
+
+func (s *SupplierCostAlertService) DeleteAccountOverride(ctx context.Context, accountID int64) error {
+	if s == nil || s.repo == nil {
+		return ErrSupplierCostAlertInvalid
+	}
+	if accountID <= 0 {
+		return ErrSupplierCostAlertInvalid
+	}
+	return s.repo.DeleteAccountCostAlertOverride(ctx, accountID)
+}
+
+// EvaluateAccount 评估单个上游账号的成本超额，判定线来自账号级阈值体系。
 func (s *SupplierCostAlertService) EvaluateAccount(ctx context.Context, evaluation SupplierAccountCostAlertEvaluationService) error {
 	if s == nil || s.repo == nil {
 		return ErrSupplierCostAlertInvalid
@@ -237,12 +308,12 @@ func (s *SupplierCostAlertService) EvaluateAccount(ctx context.Context, evaluati
 	local := decimal.NewFromFloat(evaluation.LocalCost)
 	overrun := upstream.Sub(local)
 
-	threshold, err := s.effectiveThreshold(ctx, evaluation.ProviderID)
+	threshold, err := s.AccountCostAlertThreshold(ctx, evaluation.AccountID)
 	if err != nil {
 		return err
 	}
 	if !threshold.IsPositive() {
-		// 阈值为 0 代表未开启：不报警也不主动恢复，避免关掉开关后批量刷出恢复事件。
+		// 阈值为 0 代表未启用：不报警也不主动恢复，避免关掉开关后批量刷出恢复事件。
 		return nil
 	}
 	if overrun.GreaterThan(threshold) {

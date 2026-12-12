@@ -8,6 +8,7 @@
       </div>
       <div class="sp-controls">
         <span v-if="lastLoadedAt" class="sp-data-note">更新于 {{ lastLoadedAt }}</span>
+        <button class="sp-button ghost" type="button" data-test="account-alert-settings-button" @click="openAlertSettings">预警阈值</button>
         <button class="sp-button primary" type="button" :disabled="loading" @click="reload">{{ loading ? '刷新中…' : '刷新数据' }}</button>
       </div>
     </header>
@@ -191,12 +192,65 @@
         <Pagination v-model:page="alertPage" v-model:page-size="alertPageSize" :total="alertTotal" :show-jump="alertTotal > 100" @update:page="loadAlerts" @update:page-size="onAlertPageSizeChange" />
       </div>
     </section>
+
+    <BaseDialog :show="alertSettingsVisible" title="账号级成本预警阈值" width="full" @close="alertSettingsVisible = false">
+      <div class="account-alert-dialog">
+        <section class="account-alert-section">
+          <h3>全局默认阈值</h3>
+          <p class="account-alert-hint">默认 1 元：上游当日扣费比本地多出该金额即触发。填 0 表示关闭账号级预警。</p>
+          <div class="account-alert-row">
+            <Input v-model="alertSettingsAmount" type="number" min="0" step="0.01" label="默认阈值（元）" aria-label="账号级默认阈值" />
+            <button class="sp-button primary" type="button" :disabled="alertSettingsSaving" @click="saveAlertSettings">
+              {{ alertSettingsSaving ? '保存中…' : '保存默认值' }}
+            </button>
+          </div>
+        </section>
+
+        <section class="account-alert-section">
+          <h3>账号级覆盖</h3>
+          <p class="account-alert-hint">个别账号需要更宽或更严的判定线时在这里配置，优先于全局默认。</p>
+          <div class="account-alert-row">
+            <Input
+              v-model="overrideAccountSearch"
+              aria-label="搜索账号"
+              placeholder="输入账号名或上游标识后回车搜索"
+              @keyup.enter="searchOverrideAccounts"
+            />
+            <Select
+              v-model="overrideAccountID"
+              :options="overrideAccountOptions"
+              searchable
+              clearable
+              aria-label="选择账号"
+              placeholder="选择上游账号"
+            />
+            <Input v-model="overrideAmount" type="number" min="0" step="0.01" aria-label="覆盖阈值" placeholder="阈值（元）" />
+            <button class="sp-button primary" type="button" :disabled="overrideSaving" @click="addOverride">
+              {{ overrideSaving ? '保存中…' : '保存覆盖' }}
+            </button>
+          </div>
+
+          <div v-if="alertOverrides.length" class="account-alert-override-list">
+            <div v-for="item in alertOverrides" :key="item.account_id" class="account-alert-override-row" data-test="account-alert-override-row">
+              <div class="account-alert-override-name">
+                <strong>{{ item.account_name || `账号 #${item.account_id}` }}</strong>
+                <span>{{ item.provider_name }} · 上游标识 {{ item.upstream_account_key || '—' }}</span>
+              </div>
+              <span class="account-alert-override-amount">{{ formatCost(item.amount) }}</span>
+              <button class="sp-button small ghost" type="button" @click="removeOverride(item.account_id)">删除</button>
+            </div>
+          </div>
+          <div v-else class="account-alert-hint">还没有账号级覆盖，全部账号按全局默认阈值判定。</div>
+        </section>
+      </div>
+    </BaseDialog>
   </SupplierModuleLayout>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import SupplierModuleLayout from '@/components/admin/supplier-management/SupplierModuleLayout.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Input from '@/components/common/Input.vue'
 import Pagination from '@/components/common/Pagination.vue'
@@ -205,10 +259,17 @@ import Toggle from '@/components/common/Toggle.vue'
 import type { Column } from '@/components/common/types'
 import { useAppStore } from '@/stores/app'
 import { list as listProviders } from '@/api/admin/supplierProviders'
+import { listSupplierAccounts } from '@/api/admin/supplierProviderData'
 import {
+  deleteAccountCostAlertOverride,
+  getAccountCostAlertSettings,
   listAccountCostAlerts,
+  listAccountCostAlertOverrides,
   listAccountCosts,
+  updateAccountCostAlertSettings,
+  upsertAccountCostAlertOverride,
   type SupplierAccountCostAlertEvent,
+  type SupplierAccountCostAlertOverride,
   type SupplierAccountCostAlertSortKey,
   type SupplierAccountCostSortKey,
   type SupplierAccountCostSummary,
@@ -285,6 +346,110 @@ const costTableSortKey = computed(() => `${costSortBy.value}:${costSortOrder.val
 const alertTableSortKey = computed(() => `${alertSortBy.value}:${alertSortOrder.value}`)
 
 const isNarrow = ref(false)
+
+// 账号级阈值配置：全局默认 1 元，可逐账号覆盖。
+const alertSettingsVisible = ref(false)
+const alertSettingsAmount = ref('1')
+const alertSettingsSaving = ref(false)
+const alertOverrides = ref<SupplierAccountCostAlertOverride[]>([])
+const overrideAccountSearch = ref('')
+const overrideAccountOptions = ref<SelectOption[]>([])
+const overrideAccountID = ref<string | number>('')
+const overrideAmount = ref('')
+const overrideSaving = ref(false)
+
+async function openAlertSettings() {
+  alertSettingsVisible.value = true
+  await Promise.all([loadAlertSettings(), loadOverrides(), searchOverrideAccounts()])
+}
+
+async function loadAlertSettings() {
+  try {
+    const settings = await getAccountCostAlertSettings()
+    alertSettingsAmount.value = String(settings?.amount ?? 0)
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, '加载账号预警设置失败'))
+  }
+}
+
+async function saveAlertSettings() {
+  const amount = Number(alertSettingsAmount.value)
+  if (!Number.isFinite(amount) || amount < 0) {
+    appStore.showError('请输入不小于 0 的阈值，0 表示关闭账号级预警')
+    return
+  }
+  alertSettingsSaving.value = true
+  try {
+    await updateAccountCostAlertSettings(amount)
+    appStore.showSuccess('账号级预警阈值已保存')
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, '保存账号预警设置失败'))
+  } finally {
+    alertSettingsSaving.value = false
+  }
+}
+
+async function loadOverrides() {
+  try {
+    alertOverrides.value = await listAccountCostAlertOverrides()
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, '加载账号阈值覆盖失败'))
+  }
+}
+
+// 账号下拉按关键词远程搜索：账号可能上百个，一次性全量拉进选项既慢也没法选。
+async function searchOverrideAccounts() {
+  try {
+    const result = await listSupplierAccounts({
+      search: overrideAccountSearch.value.trim() || undefined,
+      page: 1,
+      page_size: 20,
+    })
+    overrideAccountOptions.value = (result.items || []).map(account => ({
+      label: account.upstream_account_key
+        ? `${account.name}（${account.upstream_account_key}）`
+        : account.name,
+      value: account.id,
+    }))
+  } catch {
+    overrideAccountOptions.value = []
+  }
+}
+
+async function addOverride() {
+  const accountID = Number(overrideAccountID.value)
+  const amount = Number(overrideAmount.value)
+  if (!Number.isInteger(accountID) || accountID <= 0) {
+    appStore.showError('请选择一个上游账号')
+    return
+  }
+  if (!Number.isFinite(amount) || amount < 0) {
+    appStore.showError('请输入不小于 0 的阈值')
+    return
+  }
+  overrideSaving.value = true
+  try {
+    await upsertAccountCostAlertOverride(accountID, amount)
+    overrideAccountID.value = ''
+    overrideAmount.value = ''
+    await loadOverrides()
+    appStore.showSuccess('账号阈值覆盖已保存')
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, '保存账号阈值覆盖失败'))
+  } finally {
+    overrideSaving.value = false
+  }
+}
+
+async function removeOverride(accountID: number) {
+  try {
+    await deleteAccountCostAlertOverride(accountID)
+    await loadOverrides()
+    appStore.showSuccess('已删除该账号的阈值覆盖')
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, '删除账号阈值覆盖失败'))
+  }
+}
 
 // 移动端默认收起筛选：小屏上一整排筛选控件会把成本明细推到首屏之外。
 // 桌面默认展开，保持一屏内可见全部条件。
@@ -646,6 +811,97 @@ onBeforeUnmount(() => {
   margin-top: 6px;
   font-size: 11px;
   color: var(--sp-muted);
+}
+
+.account-alert-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 4px;
+}
+
+.account-alert-section h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.account-alert-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sp-muted);
+}
+
+.account-alert-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 120px) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+/* 全局默认那一行只有输入框和按钮，不需要 4 列。 */
+.account-alert-section:first-child .account-alert-row {
+  grid-template-columns: minmax(0, 220px) auto;
+}
+
+.account-alert-override-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.account-alert-override-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--sp-line);
+  border-radius: 8px;
+}
+
+.account-alert-override-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-alert-override-name strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-alert-override-name span {
+  font-size: 11px;
+  color: var(--sp-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-alert-override-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .account-alert-row,
+  .account-alert-section:first-child .account-alert-row {
+    grid-template-columns: 1fr;
+  }
+
+  .account-alert-override-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .account-alert-override-row .sp-button {
+    grid-column: 2;
+  }
 }
 
 /* 移动端：5 张统计卡压成一行横向滑动。

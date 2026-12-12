@@ -134,6 +134,28 @@ type SupplierAccountCostAlertEvaluationService struct {
 	ObservedAt   time.Time
 }
 
+// SupplierAccountCostAlertSettings 是账号级超额的全局默认阈值。
+type SupplierAccountCostAlertSettings struct {
+	Amount    decimal.Decimal `json:"amount"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+// SupplierAccountCostAlertOverride 是单个上游账号的阈值覆盖，优先于全局默认。
+type SupplierAccountCostAlertOverride struct {
+	AccountID   int64           `json:"account_id"`
+	AccountName string          `json:"account_name"`
+	UpstreamKey string          `json:"upstream_account_key"`
+	ProviderID  int64           `json:"provider_id"`
+	ProviderName string         `json:"provider_name"`
+	Amount      decimal.Decimal `json:"amount"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
+// SupplierAccountCostAlertThresholdProvider 提供账号级判定线：账号覆盖优先，其次全局默认。
+type SupplierAccountCostAlertThresholdProvider interface {
+	AccountCostAlertThreshold(ctx context.Context, accountID int64) (decimal.Decimal, error)
+}
+
 // SupplierCostAlertHandler 由供应商成本预警模块实现，供成本同步成功落库后调用。
 type SupplierCostAlertHandler interface {
 	Evaluate(ctx context.Context, evaluation SupplierCostAlertEvaluation) error
@@ -158,4 +180,11 @@ type SupplierCostAlertRepository interface {
 	CreateAccountEvent(ctx context.Context, event *SupplierAccountCostAlertEvent) error
 	TouchActiveAccountOverrunEvent(ctx context.Context, eventID int64, event SupplierAccountCostAlertEvent) error
 	ResolveActiveAccountOverrunEvent(ctx context.Context, eventID int64, now time.Time) error
+	// 账号级阈值：全局默认一行 + 按账号覆盖。
+	GetAccountCostAlertSettings(ctx context.Context) (*SupplierAccountCostAlertSettings, error)
+	UpdateAccountCostAlertSettings(ctx context.Context, amount decimal.Decimal) (*SupplierAccountCostAlertSettings, error)
+	ListAccountCostAlertOverrides(ctx context.Context) ([]SupplierAccountCostAlertOverride, error)
+	GetAccountCostAlertOverride(ctx context.Context, accountID int64) (*SupplierAccountCostAlertOverride, error)
+	UpsertAccountCostAlertOverride(ctx context.Context, accountID int64, amount decimal.Decimal) (*SupplierAccountCostAlertOverride, error)
+	DeleteAccountCostAlertOverride(ctx context.Context, accountID int64) error
 }

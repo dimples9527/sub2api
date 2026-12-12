@@ -83,6 +83,12 @@ func registerSupplierManagementRoutes(admin *gin.RouterGroup, h *handler.Handler
 			costAlert.PUT("/overrides/:id", h.Admin.SupplierCostAlert.UpdateOverride)
 			costAlert.DELETE("/overrides/:id", h.Admin.SupplierCostAlert.DeleteOverride)
 			costAlert.GET("/events", h.Admin.SupplierCostAlert.ListEvents)
+			// 账号级阈值：全局默认 + 按账号覆盖，与供应商级设置分开。
+			costAlert.GET("/account-settings", h.Admin.SupplierCostAlert.GetAccountSettings)
+			costAlert.PUT("/account-settings", h.Admin.SupplierCostAlert.UpdateAccountSettings)
+			costAlert.GET("/account-overrides", h.Admin.SupplierCostAlert.ListAccountOverrides)
+			costAlert.PUT("/account-overrides", h.Admin.SupplierCostAlert.UpsertAccountOverride)
+			costAlert.DELETE("/account-overrides/:account_id", h.Admin.SupplierCostAlert.DeleteAccountOverride)
 		}
 
 		balanceAlert := supplier.Group("/balance-alert")

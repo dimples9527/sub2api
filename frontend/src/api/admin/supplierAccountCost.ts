@@ -117,3 +117,57 @@ export async function listAccountCostAlerts(
   )
   return data
 }
+
+/** 账号级超额的全局默认阈值。 */
+export interface SupplierAccountCostAlertSettings {
+  amount: number
+  updated_at?: string
+}
+
+/** 单个上游账号的阈值覆盖，优先于全局默认。 */
+export interface SupplierAccountCostAlertOverride {
+  account_id: number
+  account_name: string
+  upstream_account_key: string
+  provider_id: number
+  provider_name: string
+  amount: number
+  updated_at?: string
+}
+
+export async function getAccountCostAlertSettings(): Promise<SupplierAccountCostAlertSettings> {
+  const { data } = await apiClient.get<SupplierAccountCostAlertSettings>(
+    '/admin/supplier-management/cost-alert/account-settings'
+  )
+  return data
+}
+
+export async function updateAccountCostAlertSettings(amount: number): Promise<SupplierAccountCostAlertSettings> {
+  const { data } = await apiClient.put<SupplierAccountCostAlertSettings>(
+    '/admin/supplier-management/cost-alert/account-settings',
+    { amount: String(amount) }
+  )
+  return data
+}
+
+export async function listAccountCostAlertOverrides(): Promise<SupplierAccountCostAlertOverride[]> {
+  const { data } = await apiClient.get<SupplierAccountCostAlertOverride[]>(
+    '/admin/supplier-management/cost-alert/account-overrides'
+  )
+  return data ?? []
+}
+
+export async function upsertAccountCostAlertOverride(
+  accountID: number,
+  amount: number
+): Promise<SupplierAccountCostAlertOverride> {
+  const { data } = await apiClient.put<SupplierAccountCostAlertOverride>(
+    '/admin/supplier-management/cost-alert/account-overrides',
+    { account_id: accountID, amount: String(amount) }
+  )
+  return data
+}
+
+export async function deleteAccountCostAlertOverride(accountID: number): Promise<void> {
+  await apiClient.delete(`/admin/supplier-management/cost-alert/account-overrides/${accountID}`)
+}

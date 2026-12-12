@@ -7,12 +7,35 @@ const mocks = vi.hoisted(() => ({
   listAlerts: vi.fn(),
   listProviders: vi.fn(),
   showError: vi.fn(),
+  showSuccess: vi.fn(),
+  getAlertSettings: vi.fn(),
+  updateAlertSettings: vi.fn(),
+  listOverrides: vi.fn(),
+  upsertOverride: vi.fn(),
+  deleteOverride: vi.fn(),
 }))
 
 vi.mock('@/api/admin/supplierAccountCost', () => ({
   listAccountCosts: mocks.listCosts,
   listAccountCostAlerts: mocks.listAlerts,
+  getAccountCostAlertSettings: mocks.getAlertSettings,
+  updateAccountCostAlertSettings: mocks.updateAlertSettings,
+  listAccountCostAlertOverrides: mocks.listOverrides,
+  upsertAccountCostAlertOverride: mocks.upsertOverride,
+  deleteAccountCostAlertOverride: mocks.deleteOverride,
 }))
+
+// 只给 listSupplierAccounts 会让 @/api/admin/index.ts 里的 supplierProviderDataAPI 变成
+// undefined（同 supplierProviders 那次的坑），必须连聚合对象一起给出。
+vi.mock('@/api/admin/supplierProviderData', () => {
+  const listSupplierAccounts = vi.fn().mockResolvedValue({ items: [], total: 0 })
+  const api = { listSupplierAccounts }
+  return {
+    listSupplierAccounts,
+    supplierProviderDataAPI: api,
+    default: api,
+  }
+})
 
 vi.mock('@/api/admin/supplierProviders', () => ({
   list: mocks.listProviders,
@@ -21,7 +44,7 @@ vi.mock('@/api/admin/supplierProviders', () => ({
 }))
 
 vi.mock('@/stores/app', () => ({
-  useAppStore: () => ({ showError: mocks.showError }),
+  useAppStore: () => ({ showError: mocks.showError, showSuccess: mocks.showSuccess }),
 }))
 
 function toDateValue(date: Date) {
@@ -66,6 +89,7 @@ function mountView() {
     global: {
       stubs: {
         SupplierModuleLayout: { template: '<div><slot /></div>' },
+        BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
         Select: { props: ['modelValue', 'options'], template: '<div />' },
         Input: {
           props: ['modelValue', 'type', 'label'],
@@ -109,6 +133,18 @@ describe('SupplierAccountCostsView', () => {
       summary: { upstream_cost: 3.865305, local_cost: 0, delta: 3.865305, overrun_days: 1, account_count: 1 },
     })
     mocks.listAlerts.mockResolvedValue({ items: [alertRow], total: 1, page: 1, page_size: 10 })
+    mocks.getAlertSettings.mockResolvedValue({ amount: 1 })
+    mocks.updateAlertSettings.mockImplementation(async (amount: number) => ({ amount }))
+    mocks.listOverrides.mockResolvedValue([])
+    mocks.upsertOverride.mockImplementation(async (accountID: number, amount: number) => ({
+      account_id: accountID,
+      account_name: 'sk-pro-001',
+      upstream_account_key: '771',
+      provider_id: 3,
+      provider_name: '示例供应商',
+      amount,
+    }))
+    mocks.deleteOverride.mockResolvedValue(undefined)
   })
 
   it('默认按最近 7 天拉取成本与事件，并渲染汇总和超额状态', async () => {
@@ -191,6 +227,38 @@ describe('SupplierAccountCostsView', () => {
 
     wrapper.unmount()
     widthSpy.mockRestore()
+  })
+
+  it('预警阈值弹窗加载默认值并可保存账号覆盖', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    type Vm = {
+      openAlertSettings: () => Promise<void>
+      alertSettingsAmount: string
+      overrideAccountID: string | number
+      overrideAmount: string
+      addOverride: () => Promise<void>
+    }
+    const vm = wrapper.vm as unknown as Vm
+
+    await vm.openAlertSettings()
+    await flushPromises()
+
+    expect(mocks.getAlertSettings).toHaveBeenCalled()
+    expect(mocks.listOverrides).toHaveBeenCalled()
+    // 全局默认阈值回填为后端返回的 1。
+    expect(vm.alertSettingsAmount).toBe('1')
+
+    vm.overrideAccountID = 101
+    vm.overrideAmount = '2.5'
+    await vm.addOverride()
+    await flushPromises()
+
+    expect(mocks.upsertOverride).toHaveBeenCalledWith(101, 2.5)
+    expect(mocks.showSuccess).toHaveBeenCalledWith('账号阈值覆盖已保存')
+
+    wrapper.unmount()
   })
 
   it('筛选区域可以折叠与展开', async () => {
