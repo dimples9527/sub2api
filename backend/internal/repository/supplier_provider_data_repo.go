@@ -1929,7 +1929,7 @@ type supplierGroupCostLocalAgg struct {
 // 映射存在但 local_group_id 为空时 map 里是 nil，与「完全没有映射」同义，都算 unmatched。
 func supplierGroupCostLocalMappings(ctx context.Context, tx *sql.Tx, providerID int64) (map[string]*int64, error) {
 	rows, err := tx.QueryContext(ctx, `
-SELECT group_key, local_group_id
+SELECT upstream_group_key, local_group_id
 FROM supplier_provider_groups
 WHERE provider_id=$1 AND active = TRUE`, providerID)
 	if err != nil {
