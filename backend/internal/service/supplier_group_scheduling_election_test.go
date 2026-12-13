@@ -315,7 +315,9 @@ func TestGroupElectionStaleTestMarksDecisionDetail(t *testing.T) {
 	store := newFakeGroupElectionStore()
 	svc := NewSupplierGroupSchedulingElectionService(repo, store)
 
-	result, err := svc.Run(context.Background(), SupplierGroupSchedulingElectionConfig{TopN: 1}, now)
+	// 开启在任者健康锁定，才能还原注释描述的场景：锁定组里一个过期账号被关闭。
+	// 不开锁定时本组走正常择优，locked 恒为 false，断言 Locked=true 无从成立。
+	result, err := svc.Run(context.Background(), SupplierGroupSchedulingElectionConfig{TopN: 1, KeepHealthyIncumbentGlobal: true}, now)
 	require.NoError(t, err)
 	require.Equal(t, false, store.calls[71], "测试成功已过期且组内有备选，应当关闭")
 

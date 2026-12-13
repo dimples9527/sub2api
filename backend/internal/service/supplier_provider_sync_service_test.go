@@ -12,6 +12,8 @@ import (
 )
 
 type supplierProviderDataRepoStub struct {
+	// 嵌入接口兜底：仓储接口随功能演进新增方法时，桩不必逐个补实现。
+	SupplierProviderDataRepository
 	accountsCalls      int
 	groupsCalls        int
 	balanceCalls       int

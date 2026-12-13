@@ -928,7 +928,7 @@ func TestSupplierAutomationServiceRejectsInvalidAccountHealthGuardConfig(t *test
 		{name: "单次上限", mutate: func(c *SupplierAutomationConfig) { c.AccountHealthGuardMaxAccountsPerRun = 0 }},
 		{name: "max accounts above limit", mutate: func(c *SupplierAutomationConfig) { c.AccountHealthGuardMaxAccountsPerRun = 1001 }},
 		{name: "并发数", mutate: func(c *SupplierAutomationConfig) { c.AccountHealthGuardConcurrency = 0 }},
-		{name: "concurrency above limit", mutate: func(c *SupplierAutomationConfig) { c.AccountHealthGuardConcurrency = 9 }},
+		{name: "concurrency above limit", mutate: func(c *SupplierAutomationConfig) { c.AccountHealthGuardConcurrency = MaxSupplierAccountHealthGuardConcurrency + 1 }},
 		{name: "单账号超时", mutate: func(c *SupplierAutomationConfig) { c.AccountHealthGuardTimeoutPerAccountSeconds = 0 }},
 		{name: "timeout below limit", mutate: func(c *SupplierAutomationConfig) { c.AccountHealthGuardTimeoutPerAccountSeconds = 4 }},
 		{name: "timeout above limit", mutate: func(c *SupplierAutomationConfig) { c.AccountHealthGuardTimeoutPerAccountSeconds = 301 }},

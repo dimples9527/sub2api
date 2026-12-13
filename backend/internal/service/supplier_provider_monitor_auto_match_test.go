@@ -10,6 +10,7 @@ import (
 
 // supplierProviderMonitorAutoMatchDataStub is a dedicated stub for testing auto-match logic.
 type supplierProviderMonitorAutoMatchDataStub struct {
+	SupplierProviderDataRepository
 	accounts      []SupplierProviderAccount
 	monitorTargets []SupplierProviderMonitorTarget
 	appliedBindings []appliedBinding

@@ -11,6 +11,7 @@ import (
 )
 
 type supplierCostAlertRepoStub struct {
+	SupplierCostAlertRepository
 	settings       *SupplierCostAlertSettings
 	override       *SupplierCostAlertOverride
 	active         *SupplierCostAlertEvent

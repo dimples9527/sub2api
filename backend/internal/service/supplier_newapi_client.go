@@ -335,6 +335,72 @@ func (c *SupplierNewAPIClient) FetchCost(ctx context.Context, provider *Supplier
 	return cost, parseErr
 }
 
+// FetchGroupCosts 按分组拉取上游当日消费。
+//
+// new-api 没有「一次返回全部分组花费」的接口，但 /api/log/self/stat 支持 group
+// 精确过滤，且 SumUsedQuota 内部固定 type=consume（充值、管理日志不会混入），
+// 因此先取分组列表，再逐组查询 quota 换算成金额：一个分组一次请求。
+//
+// 分组为空时返回 SupplierProviderGroupCostEmptyError，让调用方保留历史并标记 stale，
+// 而不是把「看不到分组」当成「今天没花费」写成 0。
+func (c *SupplierNewAPIClient) FetchGroupCosts(ctx context.Context, provider *SupplierProvider, password string, day time.Time) ([]SupplierProviderGroupCost, error) {
+	groups, err := c.FetchGroups(ctx, provider, password)
+	if err != nil {
+		return nil, err
+	}
+	basePath := strings.TrimSpace(provider.UsageCostURL)
+	if basePath == "" {
+		basePath = defaultSupplierNewAPIUsageCostURL
+	}
+	items := make([]SupplierProviderGroupCost, 0, len(groups))
+	seen := make(map[string]struct{}, len(groups))
+	for _, group := range groups {
+		// 日志表里的 group 是原始分组名（大小写敏感），不能拿规范化后的 Key 去查：
+		// Key 可能是上游 id，也可能被 normalize 成小写，两种都匹配不到日志行。
+		name := strings.TrimSpace(group.Name)
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		cost, costErr := c.fetchGroupUsageCost(ctx, provider, password, basePath, day, name)
+		if costErr != nil {
+			// 任一分组失败即整体失败：漏掉一组会把该组花费按「0」算进差异，
+			// 调用方保留历史值 + stale 比一个静默偏低的合计更有价值。
+			return nil, costErr
+		}
+		items = append(items, SupplierProviderGroupCost{
+			// GroupKey 与供应商分组表保持一致，方便页面把明细关联到分组行。
+			GroupKey:   firstSupplierSub2APIString(strings.TrimSpace(group.Key), name),
+			GroupName:  name,
+			Cost:       cost,
+			ActualCost: cost,
+		})
+	}
+	if len(items) == 0 {
+		return nil, SupplierProviderGroupCostEmptyError{ProviderSlug: provider.Code}
+	}
+	return items, nil
+}
+
+// fetchGroupUsageCost 查询单个分组的当日消费并换算成金额。
+func (c *SupplierNewAPIClient) fetchGroupUsageCost(ctx context.Context, provider *SupplierProvider, password, basePath string, day time.Time, group string) (float64, error) {
+	path := supplierNewAPIUsageCostURL(basePath, day)
+	if parsed, parseErr := url.Parse(path); parseErr == nil {
+		query := parsed.Query()
+		query.Set("group", group)
+		parsed.RawQuery = query.Encode()
+		path = parsed.String()
+	}
+	raw, err := c.fetchJSONWithRetry(ctx, provider, password, path, "group_cost")
+	if err != nil {
+		return 0, fmt.Errorf("supplier newapi group cost %q: %w", group, err)
+	}
+	return parseSupplierNewAPINumber(raw, "group_cost")
+}
+
 func (c *SupplierNewAPIClient) FetchRechargeAmount(ctx context.Context, provider *SupplierProvider, password string, day time.Time) (float64, error) {
 	const pageSize = 100
 	var totalAmount float64

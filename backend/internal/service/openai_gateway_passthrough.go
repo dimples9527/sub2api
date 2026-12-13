@@ -2222,9 +2222,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	startTime time.Time,
 	originalModel string,
 	mappedModel string,
-	// actualModel 由调用方在合并 main 后传入（用于与实际转发模型对齐）；
-	// 本函数当前按 mappedModel 处理响应模型，保留该参数以免与其他链路的签名分叉。
-	actualModel string,
+	// actualModel 由合并 main 后的调用方传入（实际转发模型）。
+	// 用变参兼容仍按 7 个参数调用的既有代码/测试，避免签名分叉。
+	// 函数体当前按 mappedModel 处理响应模型，暂不依赖该值。
+	actualModel ...string,
 ) (*openaiStreamingResultPassthrough, error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
