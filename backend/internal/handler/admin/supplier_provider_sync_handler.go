@@ -1195,6 +1195,11 @@ func supplierSyncCostDay(raw string) (time.Time, bool) {
 	if raw == "" {
 		return time.Now(), true
 	}
+	// 兼容 time.Time 序列化出的 RFC3339（如 2026-12-13T00:00:00Z）：
+	// 前端把核对行的 stat_date 原样回传时就是这种格式，只取日期部分即可。
+	if len(raw) > 10 {
+		raw = raw[:10]
+	}
 	day, err := time.ParseInLocation("2006-01-02", raw, time.Local)
 	if err != nil {
 		return time.Time{}, false

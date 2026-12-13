@@ -1186,7 +1186,8 @@ async function openGroupCosts(row: SupplierProviderCostReview) {
     stale_count: 0,
   }
   try {
-    groupCosts.value = await listGroupCosts(row.provider_id, row.stat_date)
+    // stat_date 是后端 time.Time 序列化出的 RFC3339，取日期部分再传，避免后端按 YYYY-MM-DD 解析失败。
+    groupCosts.value = await listGroupCosts(row.provider_id, String(row.stat_date).slice(0, 10))
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, '加载分组花费明细失败'))
   } finally {
