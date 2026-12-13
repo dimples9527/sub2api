@@ -340,7 +340,7 @@
               ]"
               role="link"
               tabindex="0"
-              :title="`打开供应商「${account.provider_name || '—'}」的管理页面`"
+              :title="`打开供应商「${account.provider_name || '—'}」的主页`"
               :data-test="`provider-chip-${account.provider_id}`"
               @click.stop="openProviderPage(account)"
               @keydown.enter.prevent.stop="openProviderPage(account)"
@@ -354,6 +354,10 @@
                 <div class="sp-entity">{{ account.provider_name || '—' }}</div>
                 <div class="sp-sub sp-account-meta">
                   <span>供应商 #{{ account.provider_id }}</span>
+                </div>
+                <div class="sp-sub sp-account-meta sp-provider-finance">
+                  <span>今日 {{ formatCNY(account.supplier_today_cost) }}</span>
+                  <span>余额 {{ formatCNY(account.supplier_current_balance) }}</span>
                 </div>
               </div>
             </div>
@@ -4062,10 +4066,17 @@ function openHealthTrend(account: SupplierProviderAccount) {
   })
 }
 
-// 供应商胶囊跳供应商管理页，并带上 provider_id：目标页据此直接打开该供应商的配置弹窗。
+// 供应商胶囊在新标签打开该供应商配置的主页地址（supplier_providers.base_url）。
+// 这里直接用已加载的 providers 列表取地址，和供应商管理页「主页」列的口径完全一致。
+// 没配地址或列表里找不到时降级回管理页，避免胶囊变成点了没反应的死链。
 function openProviderPage(account: SupplierProviderAccount) {
   const providerID = Number(account.provider_id)
   if (!Number.isInteger(providerID) || providerID <= 0) return
+  const url = providers.value.find(provider => provider.id === providerID)?.base_url?.trim()
+  if (url) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
   void router.push({
     name: 'AdminSupplierProviders',
     query: { provider_id: String(providerID) },
@@ -6044,6 +6055,13 @@ function formatTime(value?: string): string {
   align-items: center;
   gap: 0.375rem;
   margin-top: 0.2rem;
+}
+
+/* 供应商胶囊内的今日成本/余额：与「供应商 #id」同色阶，单独一行不撑宽胶囊。 */
+.sp-provider-finance {
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
 
 .sp-platform-badge {

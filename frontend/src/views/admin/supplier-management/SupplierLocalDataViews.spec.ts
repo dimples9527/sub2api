@@ -21,6 +21,7 @@ const supplierAccountMocks = vi.hoisted(() => ({
   setSchedulable: vi.fn(),
   updateAccount: vi.fn(),
   routerPush: vi.fn(),
+  windowOpen: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
 }))
@@ -492,6 +493,7 @@ async function mountSupplierAccounts() {
 describe('supplier local data views component usage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(window, 'open').mockImplementation(supplierAccountMocks.windowOpen as never)
     supplierAccountMocks.listProviders.mockResolvedValue({ items: [] })
     supplierAccountMocks.listCustomPlatforms.mockResolvedValue([])
     supplierAccountMocks.listAccountRateGuardUnbindLogs.mockResolvedValue({
@@ -791,17 +793,48 @@ describe('supplier local data views component usage', () => {
     wrapper.unmount()
   })
 
-  it('jumps to the supplier management page when the provider chip is clicked', async () => {
+  it('opens the configured supplier homepage in a new tab when the provider chip is clicked', async () => {
+    supplierAccountMocks.listProviders.mockResolvedValue({
+      items: [{ id: 11, name: '供应商 A', base_url: 'https://supplier-a.example.com' }],
+    })
     const wrapper = await mountSupplierAccounts()
 
     await wrapper.get('[data-test="provider-chip-11"]').trigger('click')
 
+    // 与供应商管理页「主页」列口径一致：新标签打开配置的主页地址，不再跳管理页。
+    expect(supplierAccountMocks.windowOpen).toHaveBeenCalledWith(
+      'https://supplier-a.example.com', '_blank', 'noopener,noreferrer'
+    )
+    expect(supplierAccountMocks.routerPush).not.toHaveBeenCalled()
+    // 点击必须阻止冒泡：否则会顺带触发行点击，把详情抽屉也打开。
+    expect(wrapper.find('.supplier-drawer-stub').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('falls back to the management page when the supplier has no configured homepage', async () => {
+    // 列表里找不到供应商（没配主页地址）时，降级到原管理页入口，胶囊不能变成死链。
+    const wrapper = await mountSupplierAccounts()
+
+    await wrapper.get('[data-test="provider-chip-11"]').trigger('click')
+
+    expect(supplierAccountMocks.windowOpen).not.toHaveBeenCalled()
     expect(supplierAccountMocks.routerPush).toHaveBeenCalledWith({
       name: 'AdminSupplierProviders',
       query: { provider_id: '11' },
     })
-    // 点击必须阻止冒泡：否则会顺带触发行点击，把详情抽屉也打开。
-    expect(wrapper.find('.supplier-drawer-stub').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('shows supplier today cost and balance inside the provider chip', async () => {
+    const wrapper = await mountSupplierAccounts()
+
+    const finance = wrapper.get('.runtime-cell-provider_name[data-row-index="1"] .sp-provider-finance')
+    expect(finance.text()).toContain('今日')
+    expect(finance.text()).toContain('余额')
+    expect(finance.text()).toContain('¥1.23')
+    expect(finance.text()).toContain('¥12.34')
 
     wrapper.unmount()
   })
