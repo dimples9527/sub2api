@@ -138,6 +138,18 @@
             />
           </div>
         </div>
+        <!-- 今日成本合计：放在按钮行（含调度告警按钮）上方，一眼能看到当前筛选下花了多少。
+             口径与表格成本列一致，范围是全部筛选结果而非当前页。 -->
+        <div class="sp-account-cost-summary" data-test="supplier-account-cost-summary">
+          <span class="sp-account-cost-summary-item">
+            <em>今日总成本</em>
+            <b>{{ formatCNY(costTotals.local) }}</b>
+          </span>
+          <span class="sp-account-cost-summary-item">
+            <em>今日上游总成本</em>
+            <b>{{ formatCNY(costTotals.upstream) }}</b>
+          </span>
+        </div>
         <div class="sp-account-filter-actions" data-test="supplier-account-filter-actions">
           <!-- 刷新排在首位：这一排里只有它是「就地重取数据、不打开任何弹窗」的动作，
                其余按钮都会开弹窗或跳到别处。放排头后一眼就能找到。 -->
@@ -5073,6 +5085,33 @@ const schedulingAlertSummary = computed(() => {
   }
 })
 
+// 当前筛选下的今日成本合计，口径与表格「成本对比（上游 / 本地）」列完全一致：
+//   今日总成本 = 各账号本地实际扣费（local_cost）之和
+//   今日上游总成本 = 各账号上游当日成本（upstream_cost）之和
+// 两个字段取不到时是 undefined（不是 0），跳过该账号；一个账号都没有有效值时返回 null，
+// 让页面显示「—」而不是「¥0.00」——没数据不能被读成「今天真的一分没花」。
+// 基于全量筛选数据而非当前页，和调度告警汇总保持同一范围。
+const costTotals = computed(() => {
+  let local = 0
+  let upstream = 0
+  let localCount = 0
+  let upstreamCount = 0
+  for (const account of accountSourceItems.value) {
+    if (typeof account.local_cost === 'number' && Number.isFinite(account.local_cost)) {
+      local += account.local_cost
+      localCount++
+    }
+    if (typeof account.upstream_cost === 'number' && Number.isFinite(account.upstream_cost)) {
+      upstream += account.upstream_cost
+      upstreamCount++
+    }
+  }
+  return {
+    local: localCount > 0 ? local : null,
+    upstream: upstreamCount > 0 ? upstream : null,
+  }
+})
+
 // 分类计数原来由横幅里的 chips 展示，横幅撤掉后改挂按钮的 title：
 // 信息一条不丢，又不占工具栏宽度（按钮行本来就放不下、会折行，再塞 chips 只会多占一行）。
 const schedulingAlertButtonHint = computed(() => {
@@ -5553,6 +5592,35 @@ function formatTime(value?: string): string {
   gap: 0.3rem;
 }
 
+
+/* 今日成本合计行：单独占满一行、排在操作按钮行上方。
+   与筛选区同宽左对齐，弱化为次要信息（em 标签 + 常规字重数字），不抢按钮的视觉焦点。 */
+.sp-account-cost-summary {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding: 0 0.125rem;
+}
+
+.sp-account-cost-summary-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  white-space: nowrap;
+}
+
+.sp-account-cost-summary-item em {
+  color: var(--sp-muted, #94a3b8);
+  font-size: 0.8125rem;
+  font-style: normal;
+}
+
+.sp-account-cost-summary-item b {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
 
 .sp-account-filter-actions {
   display: flex;

@@ -827,6 +827,36 @@ describe('supplier local data views component usage', () => {
     wrapper.unmount()
   })
 
+  it('sums today local and upstream cost across all filtered accounts', async () => {
+    const wrapper = await mountSupplierAccounts()
+
+    const summary = wrapper.get('[data-test="supplier-account-cost-summary"]')
+    // 只有账号 0 有成本数据（本地 0 / 上游 3.865305），其余账号取不到、不计入。
+    expect(summary.text()).toContain('今日总成本')
+    expect(summary.text()).toContain('¥0.00')
+    expect(summary.text()).toContain('今日上游总成本')
+    expect(summary.text()).toContain('¥3.87')
+
+    wrapper.unmount()
+  })
+
+  it('shows dash instead of zero when no account has cost data', async () => {
+    supplierAccountMocks.listAccounts.mockResolvedValue({
+      items: [{ ...testAccounts[0], upstream_cost: undefined, local_cost: undefined }],
+      total: 1,
+      page: 1,
+      page_size: 100,
+    })
+    const wrapper = await mountSupplierAccounts()
+
+    const summary = wrapper.get('[data-test="supplier-account-cost-summary"]')
+    const dashes = summary.findAll('b').filter(node => node.text() === '—')
+    expect(dashes.length).toBe(2)
+    expect(summary.text()).not.toContain('¥0.00')
+
+    wrapper.unmount()
+  })
+
   it('shows supplier today cost and balance inside the provider chip', async () => {
     const wrapper = await mountSupplierAccounts()
 
