@@ -10,8 +10,8 @@ export interface SupplierAccountCostItem {
   upstream_account_key: string
   upstream_cost?: number
   local_cost?: number
-  /** 上游减本地；本地取不到时为 null，不能按 0 参与比较。 */
-  delta?: number | null
+  /** 收益 = 本地成本 - 上游成本；正数为收益，负数为亏损。本地取不到时为 null。 */
+  profit?: number | null
   /** 该账号当天是否存在 active 超额事件。 */
   has_active_alert: boolean
   /** 前端表格行键：账号 + 日期，由页面拼出，后端不返回。 */
@@ -21,8 +21,10 @@ export interface SupplierAccountCostItem {
 export interface SupplierAccountCostSummary {
   upstream_cost: number
   local_cost: number
-  delta: number
-  overrun_days: number
+  /** 收益合计（本地 - 上游），正数为整体有收益。 */
+  profit: number
+  /** 亏损且亏损额超过账号阈值的行数，即真正会触发预警的天数。 */
+  loss_alert_days: number
   account_count: number
 }
 
@@ -40,7 +42,7 @@ export type SupplierAccountCostSortKey =
   | 'provider_name'
   | 'upstream_cost'
   | 'local_cost'
-  | 'delta'
+  | 'profit'
 
 export interface SupplierAccountCostListParams {
   provider_id?: number

@@ -44,7 +44,9 @@ type SupplierAccountCostItem struct {
 	UpstreamKey    string   `json:"upstream_account_key"`
 	UpstreamCost   *float64 `json:"upstream_cost"`
 	LocalCost      *float64 `json:"local_cost"`
-	Delta          *float64 `json:"delta"`
+	// Profit = 本地成本 - 上游成本。正数代表收益（本地收得比上游多），
+	// 负数代表亏损；本地成本取不到时为 null，不能按 0 参与计算。
+	Profit         *float64 `json:"profit"`
 	HasActiveAlert bool     `json:"has_active_alert"`
 }
 
@@ -53,9 +55,11 @@ type SupplierAccountCostItem struct {
 type SupplierAccountCostSummary struct {
 	UpstreamCost float64 `json:"upstream_cost"`
 	LocalCost    float64 `json:"local_cost"`
-	Delta        float64 `json:"delta"`
-	OverrunDays  int64   `json:"overrun_days"`
-	AccountCount int64   `json:"account_count"`
+	// Profit 为正表示整体有收益。
+	Profit float64 `json:"profit"`
+	// LossAlertDays 是「亏损且亏损额超过账号阈值」的行数，也就是真正会触发预警的天数。
+	LossAlertDays int64 `json:"loss_alert_days"`
+	AccountCount  int64 `json:"account_count"`
 }
 
 type SupplierAccountCostListResult struct {

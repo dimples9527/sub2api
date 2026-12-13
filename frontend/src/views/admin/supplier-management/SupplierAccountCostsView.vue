@@ -4,7 +4,7 @@
       <div>
         <div class="sp-eyebrow">供应商管理 / 账号成本</div>
         <h1>账号成本明细</h1>
-        <p class="sp-subtitle">按天记录上游 key 的当日扣费与本地账号的实际花费。差额为正表示上游扣得比本地多，是排查方向。</p>
+        <p class="sp-subtitle">按天记录上游 key 的当日扣费与本地账号的实际花费。收益 = 本地花费 − 上游花费，负数表示这笔在倒亏；亏损额超过账号阈值会触发预警。</p>
       </div>
       <div class="sp-controls">
         <span v-if="lastLoadedAt" class="sp-data-note">更新于 {{ lastLoadedAt }}</span>
@@ -25,13 +25,13 @@
         <div class="sp-metric-foot">本地账号实际扣费</div>
       </article>
       <article class="sp-metric-card sp-amber">
-        <div class="sp-metric-label">差额</div>
-        <div class="sp-metric-value" :class="summary.delta > 0 ? 'cost-positive' : ''">{{ formatSignedCost(summary.delta) }}</div>
+        <div class="sp-metric-label">收益合计</div>
+        <div class="sp-metric-value" :class="profitTone(summary.profit)">{{ formatSignedCost(summary.profit) }}</div>
         <div class="sp-metric-foot">正数代表上游多扣</div>
       </article>
       <article class="sp-metric-card sp-violet">
-        <div class="sp-metric-label">超额天数</div>
-        <div class="sp-metric-value">{{ summary.overrun_days }}</div>
+        <div class="sp-metric-label">亏损预警天数</div>
+        <div class="sp-metric-value">{{ summary.loss_alert_days }}</div>
         <div class="sp-metric-foot">本地有值且上游高于本地的行数</div>
       </article>
       <article class="sp-metric-card sp-gray">
@@ -58,7 +58,7 @@
         <Input v-model="filters.startDate" type="date" aria-label="开始日期" label="开始日期" @change="applyFilters" />
         <Input v-model="filters.endDate" type="date" aria-label="结束日期" label="结束日期" @change="applyFilters" />
         <label class="account-cost-switch">
-          <span>只看超额</span>
+          <span>只看亏损预警</span>
           <Toggle v-model="filters.onlyOverrun" @update:model-value="applyFilters" />
         </label>
         <button class="sp-button ghost" type="button" :disabled="loading" @click="resetFilters">重置筛选</button>
@@ -90,7 +90,7 @@
           <div class="cost-card-metrics">
             <div><span>上游</span><strong>{{ formatCost(row.upstream_cost) }}</strong></div>
             <div><span>本地</span><strong>{{ formatCost(row.local_cost) }}</strong></div>
-            <div><span>差额</span><strong :class="deltaTone(row.delta)">{{ formatSignedCost(row.delta) }}</strong></div>
+            <div><span>收益</span><strong :class="profitTone(row.profit)">{{ formatSignedCost(row.profit) }}</strong></div>
           </div>
         </article>
         <div v-if="!items.length && !loading" class="sp-panel-body sp-empty-state">所选范围内没有成本记录；新部署需要等「供应商账号成本同步」任务至少跑一轮</div>
@@ -115,9 +115,9 @@
         </template>
         <template #cell-upstream_cost="{ row }">{{ formatCost(row.upstream_cost) }}</template>
         <template #cell-local_cost="{ row }">{{ formatCost(row.local_cost) }}</template>
-        <template #cell-delta="{ row }">
-          <span v-if="row.delta === null || row.delta === undefined" class="sp-sub">—</span>
-          <span v-else :class="deltaTone(row.delta)">{{ formatSignedCost(row.delta) }}</span>
+        <template #cell-profit="{ row }">
+          <span v-if="row.profit === null || row.profit === undefined" class="sp-sub">—</span>
+          <span v-else :class="profitTone(row.profit)">{{ formatSignedCost(row.profit) }}</span>
         </template>
         <template #cell-alert="{ row }">
           <span class="sp-status" :class="alertTone(row)">{{ alertLabel(row) }}</span>
@@ -134,7 +134,7 @@
         <div class="sp-panel-title">
           <span class="sp-section-index">02</span>
           <div>
-            <h2>超额事件</h2>
+            <h2>亏损预警事件</h2>
             <span>共 {{ alertTotal }} 条，事件永久保留；同一账号在报警期间只记一次</span>
           </div>
         </div>
@@ -147,14 +147,14 @@
         <article v-for="row in alerts" :key="row.id" class="cost-card" data-test="alert-card">
           <div class="cost-card-head">
             <span class="cost-card-date">{{ formatDateTime(row.observed_at) }}</span>
-            <span class="sp-status" :class="row.status === 'active' ? 'warn' : 'good'">{{ row.status === 'active' ? '超额中' : '已恢复' }}</span>
+            <span class="sp-status" :class="row.status === 'active' ? 'warn' : 'good'">{{ row.status === 'active' ? '亏损预警中' : '已恢复' }}</span>
           </div>
           <div class="cost-card-title">{{ row.account_name || '—' }}</div>
-          <div class="cost-card-sub">{{ row.provider_name }} · 上游标识 {{ row.upstream_key || '—' }} · {{ row.event_type === 'account_cost_overrun' ? '超额' : '恢复' }}</div>
+          <div class="cost-card-sub">{{ row.provider_name }} · 上游标识 {{ row.upstream_key || '—' }} · {{ row.event_type === 'account_cost_overrun' ? '亏损' : '恢复' }}</div>
           <div class="cost-card-metrics">
             <div><span>上游</span><strong>{{ formatCost(row.upstream_cost) }}</strong></div>
             <div><span>本地</span><strong>{{ formatCost(row.local_cost) }}</strong></div>
-            <div><span>超额</span><strong class="cost-positive">{{ formatSignedCost(row.overrun_amount) }}</strong></div>
+            <div><span>亏损</span><strong class="profit-loss">{{ formatSignedCost(row.overrun_amount) }}</strong></div>
           </div>
           <div class="cost-card-foot">触发阈值 {{ formatCost(row.threshold) }}</div>
         </article>
@@ -178,9 +178,9 @@
           <div class="sp-entity">{{ row.account_name || '—' }}</div>
           <div class="sp-sub">上游标识 {{ row.upstream_key || '—' }}</div>
         </template>
-        <template #cell-event_type="{ row }">{{ row.event_type === 'account_cost_overrun' ? '超额' : '恢复' }}</template>
+        <template #cell-event_type="{ row }">{{ row.event_type === 'account_cost_overrun' ? '亏损' : '恢复' }}</template>
         <template #cell-status="{ row }">
-          <span class="sp-status" :class="row.status === 'active' ? 'warn' : 'good'">{{ row.status === 'active' ? '超额中' : '已恢复' }}</span>
+          <span class="sp-status" :class="row.status === 'active' ? 'warn' : 'good'">{{ row.status === 'active' ? '亏损预警中' : '已恢复' }}</span>
         </template>
         <template #cell-upstream_cost="{ row }">{{ formatCost(row.upstream_cost) }}</template>
         <template #cell-local_cost="{ row }">{{ formatCost(row.local_cost) }}</template>
@@ -285,7 +285,7 @@ const costColumns: Column[] = [
   { key: 'account_name', label: '上游账号', sortable: true, class: 'min-w-44' },
   { key: 'upstream_cost', label: '上游成本', sortable: true, class: 'text-right tabular-col cost-col' },
   { key: 'local_cost', label: '本地成本', sortable: true, class: 'text-right tabular-col cost-col' },
-  { key: 'delta', label: '差额', sortable: true, class: 'text-right tabular-col cost-col' },
+  { key: 'profit', label: '收益', sortable: true, class: 'text-right tabular-col cost-col' },
   { key: 'alert', label: '状态', class: 'cost-col' },
 ]
 
@@ -297,7 +297,7 @@ const alertColumns: Column[] = [
   { key: 'status', label: '状态', class: 'cost-col' },
   { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col cost-col' },
   { key: 'local_cost', label: '本地成本', class: 'text-right tabular-col cost-col' },
-  { key: 'overrun_amount', label: '超额金额', sortable: true, class: 'text-right tabular-col cost-col' },
+  { key: 'overrun_amount', label: '亏损金额', sortable: true, class: 'text-right tabular-col cost-col' },
   { key: 'threshold', label: '触发阈值', sortable: true, class: 'text-right tabular-col cost-col' },
 ]
 
@@ -305,8 +305,8 @@ const alertColumns: Column[] = [
 const costSortOptions: SelectOption[] = [
   { label: '日期（新→旧）', value: 'stat_date:desc' },
   { label: '日期（旧→新）', value: 'stat_date:asc' },
-  { label: '差额（大→小）', value: 'delta:desc' },
-  { label: '差额（小→大）', value: 'delta:asc' },
+  { label: '收益（高→低）', value: 'profit:desc' },
+  { label: '收益（低→高，亏损优先）', value: 'profit:asc' },
   { label: '上游成本（高→低）', value: 'upstream_cost:desc' },
   { label: '本地成本（高→低）', value: 'local_cost:desc' },
   { label: '账号名（A→Z）', value: 'account_name:asc' },
@@ -325,7 +325,7 @@ const loading = ref(false)
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
-const summary = ref<SupplierAccountCostSummary>({ upstream_cost: 0, local_cost: 0, delta: 0, overrun_days: 0, account_count: 0 })
+const summary = ref<SupplierAccountCostSummary>({ upstream_cost: 0, local_cost: 0, profit: 0, loss_alert_days: 0, account_count: 0 })
 
 const alerts = ref<SupplierAccountCostAlertEvent[]>([])
 const alertLoading = ref(false)
@@ -540,24 +540,24 @@ function formatSignedCost(value?: number | null): string {
   return text
 }
 
-// 差额为正＝上游扣得比本地多，是需要关注的方；为负说明本地反而扣得多，通常是对账口径差异。
-function deltaTone(value?: number | null): string {
+// 收益为正（本地收得比上游多）显示绿色；为负即亏损，显示红色。
+function profitTone(value?: number | null): string {
   if (value === null || value === undefined) return 'sp-sub'
-  if (Number(value) > 0) return 'cost-positive'
-  if (Number(value) < 0) return 'cost-negative'
+  if (Number(value) > 0) return 'profit-income'
+  if (Number(value) < 0) return 'profit-loss'
   return 'sp-sub'
 }
 
 // 行状态以「有没有 active 事件」为准，而不是靠差额大小猜：差额为正但没超阈值时只是有差额。
 function alertLabel(row: SupplierAccountCostItem): string {
-  if (row.has_active_alert) return '超额中'
-  if (row.delta !== null && row.delta !== undefined && row.delta > 0) return '有差额'
+  if (row.has_active_alert) return '亏损预警'
+  if (row.profit !== null && row.profit !== undefined && row.profit < 0) return '亏损'
   return '正常'
 }
 
 function alertTone(row: SupplierAccountCostItem): string {
   if (row.has_active_alert) return 'warn'
-  if (row.delta !== null && row.delta !== undefined && row.delta > 0) return 'info'
+  if (row.profit !== null && row.profit !== undefined && row.profit < 0) return 'info'
   return 'good'
 }
 
@@ -591,7 +591,7 @@ async function loadCosts() {
     // 行键用「账号 + 日期」：同一天不同账号、同一账号不同天都要唯一。
     items.value = (result.items || []).map(item => ({ ...item, row_key: `${item.account_id}-${item.stat_date}` }))
     total.value = result.total || 0
-    summary.value = result.summary || { upstream_cost: 0, local_cost: 0, delta: 0, overrun_days: 0, account_count: 0 }
+    summary.value = result.summary || { upstream_cost: 0, local_cost: 0, profit: 0, loss_alert_days: 0, account_count: 0 }
     lastLoadedAt.value = formatDateTime(new Date().toISOString())
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, '加载账号成本明细失败'))
@@ -719,12 +719,12 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
-.cost-positive {
-  color: var(--sp-danger, #dc2626);
+.profit-income {
+  color: var(--sp-success, #16a34a);
 }
 
-.cost-negative {
-  color: var(--sp-success, #16a34a);
+.profit-loss {
+  color: var(--sp-danger, #dc2626);
 }
 
 /* 窄屏把表格换成卡片：一条记录一张卡，金额三列并排。

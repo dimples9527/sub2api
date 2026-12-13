@@ -60,7 +60,8 @@ const costRow = {
   upstream_account_key: '771',
   upstream_cost: 3.865305,
   local_cost: 0,
-  delta: 3.865305,
+  // 收益 = 本地 - 上游 = -3.865305（倒亏）
+  profit: -3.865305,
   has_active_alert: true,
   row_key: '101-2026-12-12',
 }
@@ -107,7 +108,7 @@ function mountView() {
               <slot name="cell-account_name" :row="row" />
               <slot name="cell-upstream_cost" :row="row" />
               <slot name="cell-local_cost" :row="row" />
-              <slot name="cell-delta" :row="row" />
+              <slot name="cell-profit" :row="row" />
               <slot name="cell-alert" :row="row" />
               <slot name="cell-event_type" :row="row" />
               <slot name="cell-status" :row="row" />
@@ -124,13 +125,15 @@ function mountView() {
 describe('SupplierAccountCostsView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // 每个用例从桌面视口开始：窄屏用例会临时改成 375，靠这里复位，避免串用例。
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 })
     mocks.listProviders.mockResolvedValue({ items: [{ id: 3, name: '示例供应商' }], total: 1 })
     mocks.listCosts.mockResolvedValue({
       items: [costRow],
       total: 1,
       page: 1,
       page_size: 20,
-      summary: { upstream_cost: 3.865305, local_cost: 0, delta: 3.865305, overrun_days: 1, account_count: 1 },
+      summary: { upstream_cost: 3.865305, local_cost: 0, profit: -3.865305, loss_alert_days: 1, account_count: 1 },
     })
     mocks.listAlerts.mockResolvedValue({ items: [alertRow], total: 1, page: 1, page_size: 10 })
     mocks.getAlertSettings.mockResolvedValue({ amount: 1 })
@@ -167,10 +170,11 @@ describe('SupplierAccountCostsView', () => {
 
     // 汇总取接口返回值，不是前端累加当前页：跨页时前端无法算出真实合计。
     expect(wrapper.text()).toContain('3.87')
-    expect(wrapper.text()).toContain('+¥3.87')
+    // 收益为负 → 带减号展示
+    expect(wrapper.text()).toContain('-¥3.87')
 
     // 有 active 事件的行必须优先显示「超额中」，而不是按差额大小猜。
-    expect(wrapper.text()).toContain('超额中')
+    expect(wrapper.text()).toContain('亏损预警')
     expect(wrapper.text()).toContain('sk-pro-001')
     expect(wrapper.text()).toContain('771')
 
@@ -199,11 +203,11 @@ describe('SupplierAccountCostsView', () => {
     await flushPromises()
 
     const vm = wrapper.vm as unknown as { handleCostSort: (key: string, order: 'asc' | 'desc') => void }
-    vm.handleCostSort('delta', 'desc')
+    vm.handleCostSort('profit', 'desc')
     await flushPromises()
 
     expect(mocks.listCosts).toHaveBeenLastCalledWith(expect.objectContaining({
-      sort_by: 'delta',
+      sort_by: 'profit',
       sort_order: 'desc',
       page: 1,
     }))
@@ -212,7 +216,7 @@ describe('SupplierAccountCostsView', () => {
   })
 
   it('窄屏渲染卡片列表而不是横向表格', async () => {
-    const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(375)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 375 })
     const wrapper = mountView()
     await flushPromises()
 
@@ -220,13 +224,12 @@ describe('SupplierAccountCostsView', () => {
     const cards = wrapper.findAll('[data-test="cost-card"]')
     expect(cards).toHaveLength(1)
     expect(cards[0].text()).toContain('sk-pro-001')
-    expect(cards[0].text()).toContain('超额中')
-    expect(cards[0].text()).toContain('+¥3.87')
+    expect(cards[0].text()).toContain('亏损预警')
+    expect(cards[0].text()).toContain('-¥3.87')
     // 窄屏下排序改由下拉承担，因此下拉必须存在。
     expect(wrapper.find('.cost-mobile-sort').exists()).toBe(true)
 
     wrapper.unmount()
-    widthSpy.mockRestore()
   })
 
   it('预警阈值弹窗加载默认值并可保存账号覆盖', async () => {

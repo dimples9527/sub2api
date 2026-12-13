@@ -76,11 +76,20 @@ func supplierAccountCostWhere(params service.SupplierAccountCostListParams) (str
 		where = append(where, fmt.Sprintf("c.stat_date <= $%d", len(args)))
 	}
 	if params.OnlyOverrun {
-		// 「只看超额」必须排除本地成本缺失的行：那是未匹配，不是超额。
-		where = append(where, "c.local_cost IS NOT NULL AND c.upstream_cost > c.local_cost")
+		// 本地成本缺失的行是「未匹配」，既不能算收益也不算亏损，直接排除；
+		// 剩余条件要求收益为负（本地收得比上游少）且亏损额超过该账号的生效阈值。
+		where = append(where, `c.local_cost IS NOT NULL AND c.local_cost < c.upstream_cost AND (c.upstream_cost - c.local_cost) > `+supplierAccountCostThresholdExpr)
 	}
 	return strings.Join(where, " AND "), args
 }
+
+// supplierAccountCostThresholdExpr 是「该账号生效阈值」的 SQL 表达式：账号覆盖优先，其次全局默认。
+// 与预警判定（AccountCostAlertThreshold）保持同一口径，否则会出现「页面标了亏损预警、实际没报警」。
+const supplierAccountCostThresholdExpr = `COALESCE(
+  (SELECT o.amount FROM supplier_account_cost_alert_overrides o WHERE o.account_id = c.account_id),
+  (SELECT s.amount FROM supplier_account_cost_alert_settings s WHERE s.id = 1),
+  0
+)`
 
 // supplierAccountCostOrderBy 把外部传入的排序键映射成固定列，未命中一律回落默认排序。
 // 直接拼接列名会被拼 SQL，所以只允许白名单里的键。
@@ -94,9 +103,9 @@ func supplierAccountCostOrderBy(sortBy, sortOrder string) string {
 		return "c.upstream_cost " + direction
 	case "local_cost":
 		return "c.local_cost " + direction + " NULLS LAST"
-	case "delta":
-		// delta 是 SELECT 里的别名，PostgreSQL 允许在 ORDER BY 引用。
-		return "delta " + direction + " NULLS LAST"
+	case "profit":
+		// profit 是 SELECT 里的别名（本地 - 上游），PostgreSQL 允许在 ORDER BY 引用。
+		return "profit " + direction + " NULLS LAST"
 	case "account_name":
 		return "LOWER(a.name) " + direction
 	case "provider_name":
@@ -104,7 +113,8 @@ func supplierAccountCostOrderBy(sortBy, sortOrder string) string {
 	case "stat_date":
 		return "c.stat_date " + direction + ", c.account_id ASC"
 	default:
-		return "c.stat_date DESC, delta DESC NULLS LAST, c.account_id ASC"
+		// 默认按日期倒序、同日按收益从低到高：亏损最严重的排在最前，符合排查习惯。
+		return "c.stat_date DESC, profit ASC NULLS LAST, c.account_id ASC"
 	}
 }
 
@@ -152,10 +162,10 @@ JOIN supplier_provider_accounts a ON a.id = c.account_id`
 	if err := r.db.QueryRowContext(ctx, `
 SELECT COALESCE(SUM(c.upstream_cost), 0),
        COALESCE(SUM(c.local_cost), 0),
-       COALESCE(SUM(CASE WHEN c.local_cost IS NULL THEN 0 ELSE c.upstream_cost - c.local_cost END), 0),
-       COUNT(*) FILTER (WHERE c.local_cost IS NOT NULL AND c.upstream_cost > c.local_cost),
+       COALESCE(SUM(CASE WHEN c.local_cost IS NULL THEN 0 ELSE c.local_cost - c.upstream_cost END), 0),
+       COUNT(*) FILTER (WHERE c.local_cost IS NOT NULL AND c.local_cost < c.upstream_cost AND (c.upstream_cost - c.local_cost) > `+supplierAccountCostThresholdExpr+`),
        COUNT(DISTINCT c.account_id)`+fromClause+`
-WHERE `+where, args...).Scan(&summary.UpstreamCost, &summary.LocalCost, &summary.Delta, &summary.OverrunDays, &summary.AccountCount); err != nil {
+WHERE `+where, args...).Scan(&summary.UpstreamCost, &summary.LocalCost, &summary.Profit, &summary.LossAlertDays, &summary.AccountCount); err != nil {
 		return service.SupplierAccountCostListResult{}, fmt.Errorf("summarize supplier account cost: %w", err)
 	}
 
@@ -168,7 +178,7 @@ WHERE `+where, args...).Scan(&summary.UpstreamCost, &summary.LocalCost, &summary
 	rows, err := r.db.QueryContext(ctx, `
 SELECT c.stat_date, c.provider_id, p.name, c.account_id, a.name, a.upstream_account_key,
        c.upstream_cost, c.local_cost,
-       CASE WHEN c.local_cost IS NULL THEN NULL ELSE c.upstream_cost - c.local_cost END AS delta,
+       CASE WHEN c.local_cost IS NULL THEN NULL ELSE c.local_cost - c.upstream_cost END AS profit,
        EXISTS (
          SELECT 1 FROM supplier_account_cost_alert_events ev
          WHERE ev.account_id = c.account_id AND ev.stat_date = c.stat_date
@@ -186,9 +196,9 @@ WHERE `+where+fmt.Sprintf(" ORDER BY %s LIMIT $%d OFFSET $%d", supplierAccountCo
 		var statDate time.Time
 		var upstream decimal.NullDecimal
 		var local decimal.NullDecimal
-		var delta decimal.NullDecimal
+		var profit decimal.NullDecimal
 		if err := rows.Scan(&statDate, &item.ProviderID, &item.ProviderName, &item.AccountID, &item.AccountName,
-			&item.UpstreamKey, &upstream, &local, &delta, &item.HasActiveAlert); err != nil {
+			&item.UpstreamKey, &upstream, &local, &profit, &item.HasActiveAlert); err != nil {
 			return service.SupplierAccountCostListResult{}, fmt.Errorf("scan supplier account cost: %w", err)
 		}
 		item.StatDate = statDate.Format("2006-01-02")
@@ -200,9 +210,9 @@ WHERE `+where+fmt.Sprintf(" ORDER BY %s LIMIT $%d OFFSET $%d", supplierAccountCo
 			value := local.Decimal.InexactFloat64()
 			item.LocalCost = &value
 		}
-		if delta.Valid {
-			value := delta.Decimal.InexactFloat64()
-			item.Delta = &value
+		if profit.Valid {
+			value := profit.Decimal.InexactFloat64()
+			item.Profit = &value
 		}
 		items = append(items, item)
 	}
