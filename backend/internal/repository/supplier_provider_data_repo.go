@@ -467,6 +467,10 @@ func (r *supplierProviderDataRepository) ListAccounts(ctx context.Context, param
 	// 而不是让整个账号列表 500 —— 页面缺一列数据总好过整页打不开。
 	// to_regclass 走 pg_class 索引，开销可以忽略。
 	upstreamCostColumn := "NULL::NUMERIC AS upstream_cost_today"
+	// 本地成本列必须排在 SELECT 末尾（紧接 remark 之后）：
+	// Scan 的目标顺序是 …remark、local_cost、upstream_cost，
+	// 插在中间会导致列与目标错位（曾把 numeric 扫进 time.Time 直接 500）。
+	localCostColumn := "CASE WHEN matched_account.id IS NULL THEN NULL ELSE COALESCE(local_cost_agg.local_cost, 0) END AS local_cost_today"
 	accountCostJoin := ""
 	if r.supplierAccountCostTableReady(ctx) {
 		upstreamCostColumn = "acc_cost.upstream_cost AS upstream_cost_today"
@@ -503,9 +507,7 @@ SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.n
          ELSE 'missing'
        END AS group_status,
        a.rate_multiplier, a.raw_status, a.active,
-       `+`CASE WHEN matched_account.id IS NULL THEN NULL ELSE COALESCE(local_cost_agg.local_cost, 0) END AS local_cost_today,`+`
        a.last_seen_at, a.inactive_at,
-       ` + upstreamCostColumn + `,
        CASE
          WHEN bound_account.id IS NOT NULL THEN 'matched'
          WHEN local_match.match_count = 0 THEN 'unmatched'
@@ -583,7 +585,9 @@ SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.n
          AND inactive_group_record.rate_guard_selected = FALSE,
          FALSE
        ) AS group_record_delete_eligible,
-       a.remark
+       a.remark,
+       ` + localCostColumn + `,
+       ` + upstreamCostColumn + `
 FROM supplier_provider_accounts a
 JOIN supplier_providers p ON p.id = a.provider_id
 LEFT JOIN supplier_provider_runtime_stats runtime ON runtime.provider_id = p.id
