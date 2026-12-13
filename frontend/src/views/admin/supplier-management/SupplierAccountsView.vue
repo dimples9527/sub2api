@@ -138,19 +138,19 @@
             />
           </div>
         </div>
-        <!-- 今日成本合计：放在按钮行（含调度告警按钮）上方，一眼能看到当前筛选下花了多少。
-             口径与表格成本列一致，范围是全部筛选结果而非当前页。 -->
-        <div class="sp-account-cost-summary" data-test="supplier-account-cost-summary">
-          <span class="sp-account-cost-summary-item">
-            <em>今日总成本</em>
-            <b>{{ formatCNY(costTotals.local) }}</b>
-          </span>
-          <span class="sp-account-cost-summary-item">
-            <em>今日上游总成本</em>
-            <b>{{ formatCNY(costTotals.upstream) }}</b>
-          </span>
-        </div>
         <div class="sp-account-filter-actions" data-test="supplier-account-filter-actions">
+          <!-- 今日成本合计：与按钮同处一行、作为一组靠右排列，不单独占整行。
+               口径与表格成本列一致，范围是全部筛选结果而非当前页。 -->
+          <div class="sp-account-cost-summary" data-test="supplier-account-cost-summary">
+            <span class="sp-account-cost-summary-item is-local">
+              <em>今日总成本</em>
+              <b>{{ formatCNY(costTotals.local) }}</b>
+            </span>
+            <span class="sp-account-cost-summary-item is-upstream">
+              <em>今日上游总成本</em>
+              <b>{{ formatCNY(costTotals.upstream) }}</b>
+            </span>
+          </div>
           <!-- 刷新排在首位：这一排里只有它是「就地重取数据、不打开任何弹窗」的动作，
                其余按钮都会开弹窗或跳到别处。放排头后一眼就能找到。 -->
           <button
@@ -5593,15 +5593,16 @@ function formatTime(value?: string): string {
 }
 
 
-/* 今日成本合计行：单独占满一行、排在操作按钮行上方。
-   与筛选区同宽左对齐，弱化为次要信息（em 标签 + 常规字重数字），不抢按钮的视觉焦点。 */
+/* 今日成本合计：与操作按钮同处一行、作为一组。不单独占整行，
+   用右侧竖分隔线与按钮区分；窄窗口下会随按钮一起换行。 */
 .sp-account-cost-summary {
   display: flex;
-  flex: 1 1 100%;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1.25rem;
-  padding: 0 0.125rem;
+  gap: 0.5rem 1rem;
+  padding-right: 0.875rem;
+  border-right: 1px solid var(--sp-line);
 }
 
 .sp-account-cost-summary-item {
@@ -5619,7 +5620,28 @@ function formatTime(value?: string): string {
 
 .sp-account-cost-summary-item b {
   font-size: 0.875rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+/* 数字配色与成本语义对齐：本地扣费用青、上游成本用琥珀，
+   一眼能把「自己花的」和「上游记的」区分开。 */
+.sp-account-cost-summary-item.is-local b {
+  color: var(--sp-cyan);
+}
+
+.sp-account-cost-summary-item.is-upstream b {
+  color: var(--sp-amber);
+}
+
+@media (max-width: 720px) {
+  .sp-account-cost-summary {
+    width: 100%;
+    padding-right: 0;
+    padding-bottom: 0.625rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--sp-line);
+  }
 }
 
 .sp-account-filter-actions {

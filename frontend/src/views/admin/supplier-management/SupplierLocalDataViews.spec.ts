@@ -837,6 +837,14 @@ describe('supplier local data views component usage', () => {
     expect(summary.text()).toContain('今日上游总成本')
     expect(summary.text()).toContain('¥3.87')
 
+    // 汇总与按钮同处一行：模板上汇总块必须嵌在 filter-actions 内，
+    // CSS 里不能再出现让它独占整行的 flex: 1 1 100%。
+    expect(accountsSource).toContain('class="sp-account-filter-actions"')
+    expect(accountsSource.indexOf('data-test="supplier-account-cost-summary"')).toBeGreaterThan(
+      accountsSource.indexOf('class="sp-account-filter-actions"')
+    )
+    expect(accountsSource).not.toContain('flex: 1 1 100%;')
+
     wrapper.unmount()
   })
 
