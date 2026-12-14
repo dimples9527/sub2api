@@ -182,8 +182,14 @@ func (s *SupplierProviderSyncService) syncAccountCostStage(ctx context.Context, 
 		return result, stageErr
 	}
 
-	client, ok := s.remote.(SupplierProviderRemoteAccountCostClient)
-	if !ok {
+	// 两条取数路径：
+	//   1. byGroup —— 「分组即账号」型供应商（newapi）：按账号的 group_key 取分组花费。
+	//   2. byKey   —— 常规供应商（sub2api）：按数字 key ID 取 key 级用量。
+	// 先探测 byGroup：它只在分组与账号一一对应时实现，优先走它能覆盖 newapi。
+	// 两者都不支持才跳过。
+	groupClient, byGroup := s.remote.(SupplierProviderRemoteAccountCostByGroupClient)
+	keyClient, byKey := s.remote.(SupplierProviderRemoteAccountCostClient)
+	if !byGroup && !byKey {
 		return finish(SupplierSyncStatusSkipped, "当前供应商类型未实现账号成本拉取", SupplierSyncCounts{}, nil)
 	}
 
@@ -198,8 +204,6 @@ func (s *SupplierProviderSyncService) syncAccountCostStage(ctx context.Context, 
 	}
 
 	rows := make([]SupplierProviderAccountCostRow, len(accounts))
-	keyIndexes := make([]int, 0, len(accounts))
-	keyIDs := make([]int64, 0, len(accounts))
 	for index, account := range accounts {
 		rows[index] = SupplierProviderAccountCostRow{
 			AccountID:   account.ID,
@@ -207,57 +211,96 @@ func (s *SupplierProviderSyncService) syncAccountCostStage(ctx context.Context, 
 			UpstreamKey: account.UpstreamKey,
 			LocalCost:   account.LocalCost,
 		}
-		keyID, parseErr := strconv.ParseInt(strings.TrimSpace(account.UpstreamKey), 10, 64)
-		if parseErr != nil || keyID <= 0 {
-			// 上游账号标识不是数字 ID 时查不到成本，保持 nil 让页面显示「—」。
-			continue
-		}
-		keyIndexes = append(keyIndexes, index)
-		keyIDs = append(keyIDs, keyID)
-	}
-	if len(keyIDs) == 0 {
-		return finish(SupplierSyncStatusSkipped, "上游账号标识不是数字 ID，无法查询 key 级成本", SupplierSyncCounts{}, nil)
 	}
 
-	SupplierSyncProgress(ctx, SupplierSyncProgressStageCost, fmt.Sprintf("正在请求 %d 个上游 key 的当日用量", len(keyIDs)), nil)
-	costs := make(map[int64]float64, len(keyIDs))
-	for start := 0; start < len(keyIDs); start += supplierAccountCostBatchSize {
-		end := start + supplierAccountCostBatchSize
-		if end > len(keyIDs) {
-			end = len(keyIDs)
+	// costByRowIndex 是两条路径的统一产出：行下标 → 上游当日成本。
+	costByRowIndex := make(map[int]float64, len(accounts))
+	checkedCount := 0
+	if byGroup {
+		// 按 group_key 取数：账号没配分组时跳过，不能拿空 key 去查全部。
+		groupKeys := make([]string, 0, len(accounts))
+		groupIndexes := make([]int, 0, len(accounts))
+		for index, account := range accounts {
+			key := strings.TrimSpace(account.GroupKey)
+			if key == "" {
+				continue
+			}
+			groupKeys = append(groupKeys, key)
+			groupIndexes = append(groupIndexes, index)
 		}
-		batch, batchErr := client.FetchAccountCosts(ctx, provider, password, keyIDs[start:end])
-		if errors.Is(batchErr, ErrSupplierProviderAccountCostUnsupported) {
-			return finish(SupplierSyncStatusSkipped, "当前供应商类型未实现账号成本拉取", SupplierSyncCounts{}, nil)
+		checkedCount = len(groupKeys)
+		if checkedCount > 0 {
+			SupplierSyncProgress(ctx, SupplierSyncProgressStageCost, fmt.Sprintf("正在请求 %d 个分组的当日用量", checkedCount), nil)
+			batch, batchErr := groupClient.FetchAccountCostsByGroup(ctx, provider, password, statDay, groupKeys)
+			if batchErr != nil {
+				SupplierSyncProgressFail(ctx, SupplierSyncProgressStageCost, batchErr)
+				return finish(SupplierSyncStatusFailed, batchErr.Error(), SupplierSyncCounts{CheckedCount: checkedCount}, batchErr)
+			}
+			for position, index := range groupIndexes {
+				cost, exists := batch[groupKeys[position]]
+				if exists {
+					costByRowIndex[index] = cost
+				}
+			}
 		}
-		if batchErr != nil {
-			SupplierSyncProgressFail(ctx, SupplierSyncProgressStageCost, batchErr)
-			return finish(SupplierSyncStatusFailed, batchErr.Error(), SupplierSyncCounts{CheckedCount: len(keyIDs)}, batchErr)
+	} else {
+		keyIndexes := make([]int, 0, len(accounts))
+		keyIDs := make([]int64, 0, len(accounts))
+		for index, account := range accounts {
+			keyID, parseErr := strconv.ParseInt(strings.TrimSpace(account.UpstreamKey), 10, 64)
+			if parseErr != nil || keyID <= 0 {
+				// 上游账号标识不是数字 ID 时查不到成本，保持 nil 让页面显示「—」。
+				continue
+			}
+			keyIndexes = append(keyIndexes, index)
+			keyIDs = append(keyIDs, keyID)
 		}
-		for keyID, cost := range batch {
-			costs[keyID] = cost
+		checkedCount = len(keyIDs)
+		if checkedCount == 0 {
+			return finish(SupplierSyncStatusSkipped, "上游账号标识不是数字 ID，无法查询 key 级成本", SupplierSyncCounts{}, nil)
+		}
+		SupplierSyncProgress(ctx, SupplierSyncProgressStageCost, fmt.Sprintf("正在请求 %d 个上游 key 的当日用量", checkedCount), nil)
+		costs := make(map[int64]float64, checkedCount)
+		for start := 0; start < checkedCount; start += supplierAccountCostBatchSize {
+			end := start + supplierAccountCostBatchSize
+			if end > checkedCount {
+				end = checkedCount
+			}
+			batch, batchErr := keyClient.FetchAccountCosts(ctx, provider, password, keyIDs[start:end])
+			if errors.Is(batchErr, ErrSupplierProviderAccountCostUnsupported) {
+				return finish(SupplierSyncStatusSkipped, "当前供应商类型未实现账号成本拉取", SupplierSyncCounts{}, nil)
+			}
+			if batchErr != nil {
+				SupplierSyncProgressFail(ctx, SupplierSyncProgressStageCost, batchErr)
+				return finish(SupplierSyncStatusFailed, batchErr.Error(), SupplierSyncCounts{CheckedCount: checkedCount}, batchErr)
+			}
+			for keyID, cost := range batch {
+				costs[keyID] = cost
+			}
+		}
+		for position, index := range keyIndexes {
+			cost, exists := costs[keyIDs[position]]
+			if exists {
+				costByRowIndex[index] = cost
+			}
 		}
 	}
 
 	// 只写拿到上游成本的行：写 0 会被预警判成「上游没花钱」，把真实超额掩盖掉。
-	persistRows := make([]SupplierProviderAccountCostRow, 0, len(keyIndexes))
-	for position, index := range keyIndexes {
-		cost, exists := costs[keyIDs[position]]
-		if !exists {
-			continue
-		}
+	persistRows := make([]SupplierProviderAccountCostRow, 0, len(costByRowIndex))
+	for index, cost := range costByRowIndex {
 		value := cost
 		rows[index].UpstreamCost = &value
 		persistRows = append(persistRows, rows[index])
 	}
 	if len(persistRows) == 0 {
-		return finish(SupplierSyncStatusSkipped, "上游未返回任何 key 的当日用量", SupplierSyncCounts{CheckedCount: len(keyIDs)}, nil)
+		return finish(SupplierSyncStatusSkipped, "上游未返回任何账号的当日用量", SupplierSyncCounts{CheckedCount: checkedCount}, nil)
 	}
 
 	SupplierSyncProgress(ctx, SupplierSyncProgressStagePersist, fmt.Sprintf("正在写入 %d 个账号的成本快照", len(persistRows)), nil)
 	if writeErr := s.dataRepo.UpsertAccountCosts(ctx, provider.ID, statDay, persistRows, time.Now().UTC()); writeErr != nil {
 		SupplierSyncProgressFail(ctx, SupplierSyncProgressStagePersist, writeErr)
-		return finish(SupplierSyncStatusFailed, writeErr.Error(), SupplierSyncCounts{CheckedCount: len(keyIDs)}, writeErr)
+		return finish(SupplierSyncStatusFailed, writeErr.Error(), SupplierSyncCounts{CheckedCount: checkedCount}, writeErr)
 	}
 
 	// 预警是旁路能力：评估失败只记日志，不能把已经落库的成功同步翻成失败。
@@ -266,7 +309,7 @@ func (s *SupplierProviderSyncService) syncAccountCostStage(ctx context.Context, 
 	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePersist, "账号成本同步完成")
 	return finish(SupplierSyncStatusSuccess,
 		fmt.Sprintf("已同步 %d 个账号的当日成本", len(persistRows)),
-		SupplierSyncCounts{CheckedCount: len(keyIDs), UpdatedCount: len(persistRows)}, nil)
+		SupplierSyncCounts{CheckedCount: checkedCount, UpdatedCount: len(persistRows)}, nil)
 }
 
 // listAccountsForAccountCost 分页取回该供应商所有启用账号，供成本同步使用。

@@ -385,6 +385,37 @@ func (c *SupplierNewAPIClient) FetchGroupCosts(ctx context.Context, provider *Su
 	return items, nil
 }
 
+// FetchAccountCostsByGroup 实现「分组即账号」型供应商的账号成本取数。
+//
+// newapi 没有按 key 查用量的接口，但上游一个分组恰好对应一个账号（账号表 group_key 与
+// 分组花费 group_key 一一对应，生产已核实）。因此复用 FetchGroupCosts 按分组名取花费，
+// 再把分组名归一化后映射到调用方传入的账号 group_key。
+//
+// 用 GroupName 而非 GroupKey 建索引：GroupKey 优先取上游分组的数字 ID，和账号的
+// 规范化组名对不上；GroupName 才是日志接口用的原始名，归一化后与账号 group_key 同源。
+func (c *SupplierNewAPIClient) FetchAccountCostsByGroup(ctx context.Context, provider *SupplierProvider, password string, day time.Time, groupKeys []string) (map[string]float64, error) {
+	if len(groupKeys) == 0 {
+		return map[string]float64{}, nil
+	}
+	groups, err := c.FetchGroupCosts(ctx, provider, password, day)
+	if err != nil {
+		return nil, fmt.Errorf("supplier newapi account cost by group: %w", err)
+	}
+	// normalize(分组名) → cost。同名的分组取一次即可（FetchGroupCosts 已按名去重）。
+	costByName := make(map[string]float64, len(groups))
+	for _, item := range groups {
+		costByName[normalizeSupplierNewAPIGroupName(item.GroupName)] = item.ActualCost
+	}
+	result := make(map[string]float64, len(groupKeys))
+	for _, key := range groupKeys {
+		normalized := normalizeSupplierNewAPIGroupName(key)
+		if cost, ok := costByName[normalized]; ok {
+			result[key] = cost
+		}
+	}
+	return result, nil
+}
+
 // fetchGroupUsageCost 查询单个分组的当日消费并换算成金额。
 func (c *SupplierNewAPIClient) fetchGroupUsageCost(ctx context.Context, provider *SupplierProvider, password, basePath string, day time.Time, group string) (float64, error) {
 	path := supplierNewAPIUsageCostURL(basePath, day)

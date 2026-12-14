@@ -118,3 +118,50 @@ func TestSupplierNewAPIClientFetchGroupCostsFailsWholeCallOnGroupError(t *testin
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "broken")
 }
+
+// newapi 的「分组即账号」成本取数：按账号 group_key 匹配分组花费，
+// 归一化要吃掉大小写/空格差异（账号 group_key 是小写，上游分组名是原始大小写）。
+func TestSupplierNewAPIClientFetchAccountCostsByGroupMatchesNormalizedName(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/user/login":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"by-group-token","access_expires_at":4102444800,"user":{"id":42}}}`))
+		case "/api/group/":
+			_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"CodeX_plus":{"ratio":1},"claude":{"ratio":1}}}`))
+		case "/api/log/self/stat":
+			switch r.URL.Query().Get("group") {
+			case "CodeX_plus":
+				_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"quota":50000,"rpm":0,"tpm":0}}`))
+			case "claude":
+				_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"quota":100000,"rpm":0,"tpm":0}}`))
+			default:
+				_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"quota":0,"rpm":0,"tpm":0}}`))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewSupplierNewAPIClient(server.Client(), cache, nil)
+	provider := supplierNewAPICacheTestProvider(server.URL)
+	// 传小写 group_key 和带空格的大小写变体，都能匹配到原始分组名。
+	costs, err := client.FetchAccountCostsByGroup(context.Background(), provider, "secret",
+		time.Date(2026, 8, 18, 12, 0, 0, 0, time.UTC),
+		[]string{"codex_plus", " CLAUDE ", "no_such_group"})
+	require.NoError(t, err)
+	require.InDelta(t, 50000.0/500000.0, costs["codex_plus"], 1e-9)
+	require.InDelta(t, 100000.0/500000.0, costs[" CLAUDE "], 1e-9)
+	// 上游没有的分组不能凭空写 0（0 会被预警当成「没花钱」）。
+	_, exists := costs["no_such_group"]
+	require.False(t, exists)
+}
+
+func TestSupplierNewAPIClientFetchAccountCostsByGroupEmptyInput(t *testing.T) {
+	client := NewSupplierNewAPIClient(nil, newSupplierSub2APIFakeTokenCache(), nil)
+	costs, err := client.FetchAccountCostsByGroup(context.Background(), supplierNewAPICacheTestProvider(""), "secret", time.Now(), nil)
+	require.NoError(t, err)
+	require.Empty(t, costs)
+}

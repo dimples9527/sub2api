@@ -107,6 +107,15 @@ type SupplierProviderRemoteAccountCostClient interface {
 	FetchAccountCosts(ctx context.Context, provider *SupplierProvider, password string, apiKeyIDs []int64) (map[int64]float64, error)
 }
 
+// SupplierProviderRemoteAccountCostByGroupClient 提供「分组即账号」型供应商的当日用量。
+//
+// newapi 没有按 key 查用量的接口，但一个分组恰好对应一个上游账号（账号表的 group_key
+// 与分组花费的 group_key 一一对应），因此按分组名取花费即可当作该账号的成本。
+// 与 key 维度接口并存、优先使用：sub2api 仍走 key 维度，不能按分组取（一个组可能挂多个 key）。
+type SupplierProviderRemoteAccountCostByGroupClient interface {
+	FetchAccountCostsByGroup(ctx context.Context, provider *SupplierProvider, password string, day time.Time, groupKeys []string) (map[string]float64, error)
+}
+
 // SupplierProviderUpstreamSession 描述上游一条登录会话的可展示信息。
 // 上游不返回 is_current，Current 由本地已缓存会话的 sid 精确比对得出。
 type SupplierProviderUpstreamSession struct {
