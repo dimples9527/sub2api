@@ -194,6 +194,9 @@
 
     <!-- Bottom Section -->
     <div class="mt-auto border-t border-gray-100 p-3 dark:border-dark-800">
+      <!-- Community Group CTA（业务模块，实现见 features/community-group） -->
+      <CommunityGroupCta :collapsed="sidebarCollapsed" />
+
       <!-- Theme Toggle -->
       <button
         @click="toggleTheme"
@@ -238,6 +241,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import VersionBadge from '@/components/common/VersionBadge.vue'
+import CommunityGroupCta from '@/features/community-group/CommunityGroupCta.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
 import { sanitizeUrl } from '@/utils/url'
