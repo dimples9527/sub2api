@@ -5594,16 +5594,18 @@ function formatTime(value?: string): string {
 }
 
 
-/* 今日成本合计：与操作按钮同处一行、作为一组。不单独占整行，
-   用右侧竖分隔线与按钮区分；窄窗口下会随按钮一起换行。 */
+/* 今日成本合计：占满按钮容器的一整行、内容右对齐，与下方按钮形成上下两块；
+   底部分隔线把两块分开。grid 布局（窄屏）下跨满所有列，仍独占一行。 */
 .sp-account-cost-summary {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 100%;
+  grid-column: 1 / -1;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1rem;
-  padding-right: 0.875rem;
-  border-right: 1px solid var(--sp-line);
+  justify-content: flex-end;
+  gap: 0.5rem 1.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--sp-line);
 }
 
 .sp-account-cost-summary-item {
@@ -5620,8 +5622,8 @@ function formatTime(value?: string): string {
 }
 
 .sp-account-cost-summary-item b {
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: 1.0625rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -5633,16 +5635,6 @@ function formatTime(value?: string): string {
 
 .sp-account-cost-summary-item.is-upstream b {
   color: var(--sp-amber);
-}
-
-@media (max-width: 720px) {
-  .sp-account-cost-summary {
-    width: 100%;
-    padding-right: 0;
-    padding-bottom: 0.625rem;
-    border-right: 0;
-    border-bottom: 1px solid var(--sp-line);
-  }
 }
 
 .sp-account-filter-actions {
