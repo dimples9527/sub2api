@@ -26,6 +26,23 @@
         :default-sort-order="defaultSortOrder"
         @sort="(key, order) => $emit('sort', key, order)"
       >
+        <!-- Token 列表头图例：说明 ↓ / ↑ 分别对应输入与输出 Token，避免被误读为流量方向 -->
+        <template #header-tokens="{ column }">
+          <span>{{ column.label }}</span>
+          <span
+            class="ml-1 inline-flex select-none items-center gap-1 whitespace-nowrap text-[10px] font-normal tracking-normal text-gray-400 dark:text-dark-400"
+          >
+            <span class="inline-flex items-center gap-0.5">
+              <Icon name="arrowDown" size="xs" class="h-2.5 w-2.5 shrink-0 text-emerald-500" />
+              {{ t('usage.tokenLegendInput') }}
+            </span>
+            <span class="inline-flex items-center gap-0.5">
+              <Icon name="arrowUp" size="xs" class="h-2.5 w-2.5 shrink-0 text-violet-500" />
+              {{ t('usage.tokenLegendOutput') }}
+            </span>
+          </span>
+        </template>
+
         <template #cell-user="{ row }">
           <div class="text-sm">
             <button
