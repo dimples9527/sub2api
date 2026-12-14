@@ -2179,6 +2179,11 @@ import {
   type UpstreamModelBatchSyncMode,
 } from '@/api/admin/supplierProviderData'
 import Icon from '@/components/icons/Icon.vue'
+// 成本预警阈值：账号列表的收益标红口径必须与后端预警一致（覆盖优先、全局默认、0 关闭）。
+import {
+  getAccountCostAlertSettings,
+  listAccountCostAlertOverrides,
+} from '@/api/admin/supplierAccountCost'
 import { listAccountRateGuardUnbindLogs, listRuns, listTasks as listAutomationTasks } from '@/api/admin/supplierAutomation'
 // 「设为分组默认账号」要整份回写任务配置（更新接口是覆盖式的），所以还要拿到 updateTask。
 // 单独起一行、不并进上面那行：上面那行的写法被 SupplierLocalDataViews.spec.ts 逐字断言。
@@ -2274,6 +2279,35 @@ type SupplierBatchResultFilter =
   | 'skipped'
 
 const providers = ref<SupplierProvider[]>([])
+
+// 账号级成本预警阈值：全局默认 + 账号覆盖。收益标红必须复用这套口径，
+// 否则会出现「列表标红但没真预警」或「真预警了列表却没标红」。
+const costAlertDefaultThreshold = ref<number>(0)
+const costAlertOverrideThresholds = ref<Map<number, number>>(new Map())
+
+async function loadCostAlertThresholds() {
+  try {
+    const [settings, overrides] = await Promise.all([
+      getAccountCostAlertSettings(),
+      listAccountCostAlertOverrides(),
+    ])
+    costAlertDefaultThreshold.value = Number(settings?.amount) || 0
+    costAlertOverrideThresholds.value = new Map(
+      (overrides ?? []).map(item => [item.account_id, Number(item.amount) || 0])
+    )
+  } catch {
+    // 阈值是标注用途的旁路数据：取不到就按「无阈值」处理，不阻断账号列表。
+    costAlertDefaultThreshold.value = 0
+    costAlertOverrideThresholds.value = new Map()
+  }
+}
+
+// 单个账号的生效阈值：账号覆盖优先，否则全局默认；0 表示关闭（永不标红）。
+function effectiveCostAlertThreshold(account: SupplierProviderAccount): number {
+  const override = costAlertOverrideThresholds.value.get(account.id)
+  if (override !== undefined) return override
+  return costAlertDefaultThreshold.value
+}
 const localGroups = ref<AdminGroup[]>([])
 const customPlatforms = ref<CustomPlatform[]>([])
 const accountSourceItems = ref<SupplierProviderAccount[]>([])
@@ -3444,7 +3478,7 @@ onMounted(async () => {
     guardFreshnessNow.value = Date.now()
   }, 30000)
   // 用 finally 而不是紧随其后的一句赋值：分组接口失败时也要恢复筛选监听，否则之后所有筛选都不生效。
-  await Promise.all([ensureCustomPlatformLabels(), loadCustomPlatforms(), loadProviders(), loadLocalGroups(), loadAccountRateGuardPendingCount(), loadAutomationTaskHints()]).finally(() => {
+  await Promise.all([ensureCustomPlatformLabels(), loadCustomPlatforms(), loadProviders(), loadLocalGroups(), loadAccountRateGuardPendingCount(), loadAutomationTaskHints(), loadCostAlertThresholds()]).finally(() => {
     accountFiltersInitialized = true
   })
   await loadAccounts()
@@ -5367,11 +5401,24 @@ function accountProfit(account: SupplierProviderAccount): number | null {
   return local - upstream
 }
 
-// 与明细页 profitTone 同色阶：盈利绿、亏损红，一眼能看出这笔是赚是亏。
+// 亏损是否触发预警：收益为负（倒亏）且亏损额严格大于该账号生效阈值才算，
+// 与后端 AccountCostAlertThreshold 的判定（overrun > threshold，0 关闭）完全一致。
+// 注意：这里只决定列表里的标色，不产生预警事件；事件仍由后端成本同步负责。
+function accountProfitAlert(account: SupplierProviderAccount): boolean {
+  const profit = accountProfit(account)
+  if (profit === null || profit >= 0) return false
+  const threshold = effectiveCostAlertThreshold(account)
+  if (!(threshold > 0)) return false
+  return Math.abs(profit) > threshold
+}
+
+// 盈利绿；亏损仅在超过预警阈值时才标红，未超阈值的轻微亏损用中性色，
+// 避免把「还没到预警线」的波动也渲染成告警色。
 function accountProfitTone(account: SupplierProviderAccount): string {
   const profit = accountProfit(account)
   if (profit === null || profit === 0) return ''
-  return profit > 0 ? 'is-income' : 'is-loss'
+  if (profit > 0) return 'is-income'
+  return accountProfitAlert(account) ? 'is-loss' : ''
 }
 
 function formatSignedCNY(value: number): string {

@@ -22,6 +22,8 @@ const supplierAccountMocks = vi.hoisted(() => ({
   updateAccount: vi.fn(),
   routerPush: vi.fn(),
   windowOpen: vi.fn(),
+  getCostAlertSettings: vi.fn(),
+  listCostAlertOverrides: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
 }))
@@ -61,6 +63,11 @@ vi.mock('@/api/admin/supplierProviders', () => ({
   default: {
     list: supplierAccountMocks.listProviders,
   },
+}))
+
+vi.mock('@/api/admin/supplierAccountCost', () => ({
+  getAccountCostAlertSettings: supplierAccountMocks.getCostAlertSettings,
+  listAccountCostAlertOverrides: supplierAccountMocks.listCostAlertOverrides,
 }))
 
 vi.mock('@/api/admin/customPlatforms', () => ({
@@ -494,6 +501,9 @@ describe('supplier local data views component usage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.spyOn(window, 'open').mockImplementation(supplierAccountMocks.windowOpen as never)
+    // 预警阈值默认关闭：避免既有断言因亏损色变化而受影响，需测标红的用例单独覆盖。
+    supplierAccountMocks.getCostAlertSettings.mockResolvedValue({ amount: 0 })
+    supplierAccountMocks.listCostAlertOverrides.mockResolvedValue([])
     supplierAccountMocks.listProviders.mockResolvedValue({ items: [] })
     supplierAccountMocks.listCustomPlatforms.mockResolvedValue([])
     supplierAccountMocks.listAccountRateGuardUnbindLogs.mockResolvedValue({
@@ -778,12 +788,13 @@ describe('supplier local data views component usage', () => {
     expect(cell).toContain('¥3.87')
     expect(cell).toContain('本地')
     expect(cell).toContain('¥0.00')
-    // 收益 = 本地 - 上游。本行本地 0、上游 3.87 ⇒ 倒亏 3.87，负数用危险色。
+    // 收益 = 本地 - 上游。本行本地 0、上游 3.87 ⇒ 倒亏 3.87。
     expect(cell).toContain('收益')
     expect(cell).toContain('-¥3.87')
+    // 默认阈值 0（未启用预警）⇒ 亏损只标数字色，不进 is-loss 告警态。
     expect(
       wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"] .sp-cost-delta').classes()
-    ).toContain('is-loss')
+    ).not.toContain('is-loss')
 
     // 没有成本数据的行显示破折号，而不是 0。
     expect(wrapper.get('.runtime-cell-upstream_cost[data-row-index="1"]').text()).toContain('—')
@@ -840,6 +851,45 @@ describe('supplier local data views component usage', () => {
     expect(cell.text()).toContain('收益')
     expect(cell.text()).toContain('+¥1.30')
     expect(cell.get('.sp-cost-delta').classes()).toContain('is-income')
+
+    wrapper.unmount()
+  })
+
+  it('marks a loss red only when it exceeds the global alert threshold', async () => {
+    supplierAccountMocks.getCostAlertSettings.mockResolvedValue({ amount: 3 })
+    const wrapper = await mountSupplierAccounts()
+
+    // 账号 0 倒亏 3.865305 > 全局阈值 3 ⇒ 标红。
+    expect(
+      wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"] .sp-cost-delta').classes()
+    ).toContain('is-loss')
+
+    wrapper.unmount()
+  })
+
+  it('keeps a loss neutral when it is below the threshold', async () => {
+    supplierAccountMocks.getCostAlertSettings.mockResolvedValue({ amount: 5 })
+    const wrapper = await mountSupplierAccounts()
+
+    // 倒亏 3.87 < 全局阈值 5 ⇒ 不标红。
+    expect(
+      wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"] .sp-cost-delta').classes()
+    ).not.toContain('is-loss')
+
+    wrapper.unmount()
+  })
+
+  it('prefers the per-account threshold override over the global default', async () => {
+    supplierAccountMocks.getCostAlertSettings.mockResolvedValue({ amount: 100 })
+    supplierAccountMocks.listCostAlertOverrides.mockResolvedValue([
+      { account_id: 1, amount: 1, account_name: '上游账号 A', upstream_account_key: 'key-a', provider_id: 11, provider_name: '供应商 A' },
+    ])
+    const wrapper = await mountSupplierAccounts()
+
+    // 全局 100 本不该标红，但账号 1 覆盖为 1 ⇒ 倒亏 3.87 > 1 ⇒ 标红。
+    expect(
+      wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"] .sp-cost-delta').classes()
+    ).toContain('is-loss')
 
     wrapper.unmount()
   })
