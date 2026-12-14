@@ -62,6 +62,8 @@
                   />
                   <span class="sp-status" :class="task.enabled ? 'good' : ''">{{ task.enabled ? '已启用' : '已停用' }}</span>
                 </div>
+                <!-- 停用标记：仅用于让整行灰化（见 .sp-task-row-disabled 的 :has 选择器），不承载交互。 -->
+                <span v-if="!task.enabled" class="sp-task-row-disabled" aria-hidden="true"></span>
               </template>
               <template #cell-cron_expression="{ row: task }">
                 <span class="sp-status info">{{ formatInterval(task.cron_expression) }}</span>
@@ -2965,6 +2967,30 @@ function intervalSecondsToCron(seconds: number): string | null {
 
 .sp-table-region {
   min-width: 0;
+}
+
+/* 已停用的任务整行灰化：靠行内 .sp-task-row-disabled 标记命中，
+   复用 DataTable 现有 DOM、不改通用组件。文字降到次要色，任务名徽标去色。 */
+.sp-task-table-region :deep(tbody tr:has(.sp-task-row-disabled)) {
+  background: color-mix(in srgb, var(--sp-muted) 10%, transparent);
+}
+
+.sp-task-table-region :deep(tbody tr:has(.sp-task-row-disabled) td) {
+  color: var(--sp-muted);
+}
+
+.sp-task-table-region :deep(tbody tr:has(.sp-task-row-disabled) .sp-task-name) {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.sp-task-table-region :deep(tbody tr:has(.sp-task-row-disabled) .sp-sub) {
+  opacity: 0.7;
+}
+
+/* 标记本身不显示，只为 :has 提供锚点。 */
+.sp-task-row-disabled {
+  display: none;
 }
 
 .sp-history-toolbar {

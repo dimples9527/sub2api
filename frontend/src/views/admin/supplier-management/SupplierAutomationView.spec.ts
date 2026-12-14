@@ -72,6 +72,12 @@ describe('SupplierAutomationView task status toggle', () => {
     )
   })
 
+  it('greys out rows of disabled tasks via a row marker', () => {
+    // 停用任务整行灰化：模板打标记，样式靠 :has 命中整行（不改 DataTable 组件）。
+    expect(supplierAutomationSource).toContain('<span v-if="!task.enabled" class="sp-task-row-disabled"')
+    expect(supplierAutomationSource).toContain('tr:has(.sp-task-row-disabled)')
+  })
+
   it('prevents duplicate requests and restores the previous state when an update fails', () => {
     expect(supplierAutomationSource).toContain('const updatingTaskIDs = ref<Set<string>>(new Set())')
     expect(supplierAutomationSource).toContain(
