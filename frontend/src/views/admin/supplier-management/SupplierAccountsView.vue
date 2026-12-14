@@ -6101,8 +6101,15 @@ function formatTime(value?: string): string {
   font-variant-numeric: tabular-nums;
 }
 
+/* 数字加粗（与工具栏汇总行同字重），前缀标签 em 保持次要，便于扫读金额。 */
+.sp-cost-line,
+.sp-cost-delta {
+  font-weight: 600;
+}
+
 .sp-cost-line em {
   font-style: normal;
+  font-weight: 400;
   margin-right: 4px;
   font-size: 11px;
   color: var(--sp-muted, #6b7280);
