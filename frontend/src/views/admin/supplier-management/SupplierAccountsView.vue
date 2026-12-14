@@ -464,10 +464,10 @@
               <span class="sp-cost-line" title="当日上游成本，由「供应商账号成本同步」任务写入；尚未同步时显示 —"><em>上游</em>{{ formatCNY(account.upstream_cost) }}</span>
               <span class="sp-cost-line" title="当日本地该账号的实际扣费；未匹配本地账号时显示 —"><em>本地</em>{{ formatCNY(account.local_cost) }}</span>
               <span
-                v-if="accountCostDelta(account) !== null"
+                v-if="accountProfit(account) !== null"
                 class="sp-cost-delta"
-                :class="accountCostDeltaTone(account)"
-              >差额 {{ formatSignedCNY(accountCostDelta(account) as number) }}</span>
+                :class="accountProfitTone(account)"
+              >收益 {{ formatSignedCNY(accountProfit(account) as number) }}</span>
             </div>
           </template>
 
@@ -3383,7 +3383,7 @@ const accountColumns: Column[] = [
   { key: 'rate_multiplier', label: '上游状态 / 倍率', sortable: true, class: 'min-w-[116px]' },
   { key: 'local_account_name', label: '本地账号', sortable: true, class: 'min-w-[190px]' },
   // 成本列不做排序：上游值是列表返回时实时补的，服务端没有对应排序字段。
-  { key: 'upstream_cost', label: '成本对比（上游 / 本地）', class: 'min-w-[132px]' },
+  { key: 'upstream_cost', label: '成本对比（上游 / 本地 / 收益）', class: 'min-w-[132px]' },
   { key: 'local_account_priority', label: '优先级 / 调度', sortable: true, class: 'min-w-[104px]' },
   { key: 'group_name', label: '账号绑定的分组', class: 'min-w-[260px]' },
   { key: 'local_account_status', label: '本地账号状态', sortable: true, class: 'min-w-[136px]' },
@@ -5085,7 +5085,7 @@ const schedulingAlertSummary = computed(() => {
   }
 })
 
-// 当前筛选下的今日成本合计，口径与表格「成本对比（上游 / 本地）」列完全一致：
+// 当前筛选下的今日成本合计，口径与表格「成本对比（上游 / 本地 / 收益）」列完全一致：
 //   今日总成本 = 各账号本地实际扣费（local_cost）之和
 //   今日上游总成本 = 各账号上游当日成本（upstream_cost）之和
 // 两个字段取不到时是 undefined（不是 0），跳过该账号；一个账号都没有有效值时返回 null，
@@ -5358,19 +5358,20 @@ function formatCNY(value?: number | null): string {
   return cnyFormatter.format(Number(value))
 }
 
-// 上游与本地都拿到数值才算差额：任一为空是「取不到」，不是「没花钱」，不能当 0 参与相减。
-function accountCostDelta(account: SupplierProviderAccount): number | null {
+// 收益口径与账号成本明细页一致：本地花费 − 上游花费。正数＝本地收得比上游多（盈利），
+// 负数＝倒亏。任一为空是「取不到」而非「没花钱」，不能当 0 参与相减。
+function accountProfit(account: SupplierProviderAccount): number | null {
   const upstream = account.upstream_cost
   const local = account.local_cost
   if (typeof upstream !== 'number' || typeof local !== 'number') return null
-  return upstream - local
+  return local - upstream
 }
 
-// 正数＝上游扣得比本地多，是排查方向，用危险色；负数反过来用成功色。
-function accountCostDeltaTone(account: SupplierProviderAccount): string {
-  const delta = accountCostDelta(account)
-  if (delta === null || delta === 0) return ''
-  return delta > 0 ? 'is-positive' : 'is-negative'
+// 与明细页 profitTone 同色阶：盈利绿、亏损红，一眼能看出这笔是赚是亏。
+function accountProfitTone(account: SupplierProviderAccount): string {
+  const profit = accountProfit(account)
+  if (profit === null || profit === 0) return ''
+  return profit > 0 ? 'is-income' : 'is-loss'
 }
 
 function formatSignedCNY(value: number): string {
@@ -6112,12 +6113,12 @@ function formatTime(value?: string): string {
   color: var(--sp-muted, #6b7280);
 }
 
-.sp-cost-delta.is-positive {
-  color: var(--sp-danger, #dc2626);
+.sp-cost-delta.is-income {
+  color: var(--sp-success, #16a34a);
 }
 
-.sp-cost-delta.is-negative {
-  color: var(--sp-success, #16a34a);
+.sp-cost-delta.is-loss {
+  color: var(--sp-danger, #dc2626);
 }
 
 .sp-account-avatar {

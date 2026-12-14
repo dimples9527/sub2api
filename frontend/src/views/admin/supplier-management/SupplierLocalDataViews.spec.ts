@@ -770,7 +770,7 @@ describe('supplier local data views component usage', () => {
     fallbackWrapper.unmount()
   })
 
-  it('shows upstream versus local cost and marks the positive delta', async () => {
+  it('shows upstream versus local cost and marks profit as local minus upstream', async () => {
     const wrapper = await mountSupplierAccounts()
 
     const cell = wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"]').text()
@@ -778,12 +778,12 @@ describe('supplier local data views component usage', () => {
     expect(cell).toContain('¥3.87')
     expect(cell).toContain('本地')
     expect(cell).toContain('¥0.00')
-    // 差额 = 上游 - 本地，正数代表上游扣得比本地多，需要被一眼看到。
-    expect(cell).toContain('差额')
-    expect(cell).toContain('+¥3.87')
+    // 收益 = 本地 - 上游。本行本地 0、上游 3.87 ⇒ 倒亏 3.87，负数用危险色。
+    expect(cell).toContain('收益')
+    expect(cell).toContain('-¥3.87')
     expect(
       wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"] .sp-cost-delta').classes()
-    ).toContain('is-positive')
+    ).toContain('is-loss')
 
     // 没有成本数据的行显示破折号，而不是 0。
     expect(wrapper.get('.runtime-cell-upstream_cost[data-row-index="1"]').text()).toContain('—')
@@ -823,6 +823,23 @@ describe('supplier local data views component usage', () => {
       name: 'AdminSupplierProviders',
       query: { provider_id: '11' },
     })
+
+    wrapper.unmount()
+  })
+
+  it('marks positive profit (local above upstream) with income color', async () => {
+    supplierAccountMocks.listAccounts.mockResolvedValue({
+      items: [{ ...testAccounts[0], upstream_cost: 1.2, local_cost: 2.5 }],
+      total: 1,
+      page: 1,
+      page_size: 100,
+    })
+    const wrapper = await mountSupplierAccounts()
+
+    const cell = wrapper.get('.runtime-cell-upstream_cost[data-row-index="0"]')
+    expect(cell.text()).toContain('收益')
+    expect(cell.text()).toContain('+¥1.30')
+    expect(cell.get('.sp-cost-delta').classes()).toContain('is-income')
 
     wrapper.unmount()
   })
@@ -1245,7 +1262,7 @@ describe('supplier local data views component usage', () => {
       { key: 'upstream_account_key', label: '上游账号' },
       { key: 'rate_multiplier', label: '上游状态 / 倍率' },
       { key: 'local_account_name', label: '本地账号' },
-      { key: 'upstream_cost', label: '成本对比（上游 / 本地）' },
+      { key: 'upstream_cost', label: '成本对比（上游 / 本地 / 收益）' },
       { key: 'local_account_priority', label: '优先级 / 调度' },
       { key: 'group_name', label: '账号绑定的分组' },
       { key: 'local_account_status', label: '本地账号状态' },
