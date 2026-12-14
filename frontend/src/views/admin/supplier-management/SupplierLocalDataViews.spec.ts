@@ -942,6 +942,22 @@ describe('supplier local data views component usage', () => {
     expect(finance.text()).toContain('余额')
     expect(finance.text()).toContain('¥1.23')
     expect(finance.text()).toContain('¥12.34')
+    // 标签用 em、数字用 b 加粗：形成「弱标签 → 强数字」的层级。
+    expect(finance.findAll('em')).toHaveLength(2)
+    expect(finance.findAll('b')).toHaveLength(2)
+
+    wrapper.unmount()
+  })
+
+  it('marks low supplier balance in red inside the provider chip', async () => {
+    const wrapper = await mountSupplierAccounts()
+
+    // 账号 0 的供应商余额为 0（低于 10 元阈值）⇒ 余额数字带 is-low 标记。
+    const balanceValue = wrapper.get('.runtime-cell-provider_name[data-row-index="0"] .sp-provider-finance .sp-finance-item:last-child b')
+    expect(balanceValue.classes()).toContain('is-low')
+    // 余额充足的账号 1 不带该标记。
+    const normalBalance = wrapper.get('.runtime-cell-provider_name[data-row-index="1"] .sp-provider-finance .sp-finance-item:last-child b')
+    expect(normalBalance.classes()).not.toContain('is-low')
 
     wrapper.unmount()
   })

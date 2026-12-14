@@ -367,9 +367,15 @@
                 <div class="sp-sub sp-account-meta">
                   <span>供应商 #{{ account.provider_id }}</span>
                 </div>
-                <div class="sp-sub sp-account-meta sp-provider-finance">
-                  <span>今日 {{ formatCNY(account.supplier_today_cost) }}</span>
-                  <span>余额 {{ formatCNY(account.supplier_current_balance) }}</span>
+                <div class="sp-account-meta sp-provider-finance">
+                  <span class="sp-finance-item">
+                    <em>今日</em>
+                    <b>{{ formatCNY(account.supplier_today_cost) }}</b>
+                  </span>
+                  <span class="sp-finance-item">
+                    <em>余额</em>
+                    <b :class="{ 'is-low': isSupplierBalanceLow(account) }">{{ formatCNY(account.supplier_current_balance) }}</b>
+                  </span>
                 </div>
               </div>
             </div>
@@ -5392,6 +5398,12 @@ function formatCNY(value?: number | null): string {
   return cnyFormatter.format(Number(value))
 }
 
+// 余额偏低：与供应商管理页「余额可用」列同阈值（< 10 元），低余额在卡片里用红色警示。
+function isSupplierBalanceLow(account: SupplierProviderAccount): boolean {
+  const balance = Number(account.supplier_current_balance)
+  return Number.isFinite(balance) && balance < 10
+}
+
 // 收益口径与账号成本明细页一致：本地花费 − 上游花费。正数＝本地收得比上游多（盈利），
 // 负数＝倒亏。任一为空是「取不到」而非「没花钱」，不能当 0 参与相减。
 function accountProfit(account: SupplierProviderAccount): number | null {
@@ -6195,10 +6207,35 @@ function formatTime(value?: string): string {
 }
 
 /* 供应商胶囊内的今日成本/余额：与「供应商 #id」同色阶，单独一行不撑宽胶囊。 */
+/* 卡片内今日成本/余额：标签弱化为卡片主色的淡版，数字用卡片主色加粗，
+   在彩色淡底上也能和标题同色系、形成「标签 → 数字」的清晰层级。 */
 .sp-provider-finance {
-  gap: 0.5rem;
+  gap: 0.625rem;
   font-variant-numeric: tabular-nums;
-  opacity: 0.85;
+}
+
+.sp-finance-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.2rem;
+}
+
+.sp-finance-item em {
+  font-style: normal;
+  font-size: 0.6875rem;
+  color: inherit;
+  opacity: 0.7;
+}
+
+.sp-finance-item b {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: inherit;
+}
+
+/* 余额告急：红色压过卡片主色，和供应商管理页的低余额警示一致。 */
+.sp-finance-item b.is-low {
+  color: var(--sp-red);
 }
 
 .sp-platform-badge {
