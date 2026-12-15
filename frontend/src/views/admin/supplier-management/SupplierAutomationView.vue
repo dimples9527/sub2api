@@ -349,7 +349,7 @@
               <div>
                 <strong>未开调度账号按倍率间隔测试</strong>
                 <span v-if="editForm.config.account_health_guard_platform_multiplier_intervals_enabled">
-                  已开启：未开调度的账号改由所属平台的倍率区间决定检查间隔（覆盖账号级间隔），可在「配置检查账号」里为各平台设置区间。
+                  已开启：未开调度的账号优先按所属平台的倍率区间决定检查间隔；未命中区间时回退账号级检查间隔，账号级也未配置时才跟随任务每轮检查。可在「配置检查账号」里为各平台设置区间。
                 </span>
                 <span v-else>关闭时未开调度账号沿用账号级检查间隔；已开调度账号始终不受此规则影响。</span>
               </div>

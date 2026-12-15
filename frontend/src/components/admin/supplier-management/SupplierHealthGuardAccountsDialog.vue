@@ -38,7 +38,7 @@
       <section v-if="config.account_health_guard_platform_multiplier_intervals_enabled" class="sp-health-guard-platform-models sp-health-guard-multiplier-entry-section">
         <div class="sp-health-guard-dialog-section-head">
           <strong>未开调度账号按倍率间隔</strong>
-          <span>仅对未开启调度的账号生效：按账号所属平台 + 计费倍率落入的区间取检查间隔（覆盖账号级间隔）。区间取 [下限, 上限)，上限留空表示无上界；未命中任何区间的账号每轮都会检查。间隔不得低于 60 秒。</span>
+          <span>仅对未开启调度的账号生效：优先按账号所属平台 + 计费倍率落入的区间取检查间隔；未命中任何区间时回退使用账号级检查间隔，账号级也未配置时才跟随任务每轮检查。区间取 [下限, 上限)，上限留空表示无上界。间隔不得低于 60 秒。</span>
         </div>
         <div class="sp-health-guard-multiplier-entry">
           <span>{{ healthGuardMultiplierSummary }}</span>
@@ -434,13 +434,13 @@
               </button>
             </div>
           </div>
-          <div v-else class="sp-rate-guard-empty">未配置区间：该平台下未开调度的账号每轮都会检查。</div>
+          <div v-else class="sp-rate-guard-empty">未配置区间：该平台下未开调度的账号优先使用账号级检查间隔，账号级未配置时才每轮检查。</div>
         </article>
       </div>
       <div v-else class="sp-rate-guard-empty">当前没有可配置倍率间隔的平台。</div>
     </div>
     <template #footer>
-      <span class="sp-multiplier-interval-hint">区间取 [下限, 上限)，上限留空表示无上界；未命中任何区间的账号每轮都会检查。</span>
+      <span class="sp-multiplier-interval-hint">区间取 [下限, 上限)，上限留空表示无上界；未命中区间时回退账号级检查间隔，账号级也未配置才每轮检查。</span>
       <button class="sp-button primary" type="button" @click="closeMultiplierIntervalDialog">完成</button>
     </template>
   </BaseDialog>
@@ -660,8 +660,8 @@ const healthGuardMultiplierSummary = computed(() => {
   const configured = healthGuardPlatformSummaries.value.filter(
     summary => healthGuardMultiplierRules(summary.platform).length > 0
   ).length
-  if (configured === 0) return `共 ${total} 个平台，均未配置区间（每轮都会检查）。`
-  return `已为 ${configured}/${total} 个平台配置区间，其余平台每轮都会检查。`
+  if (configured === 0) return `共 ${total} 个平台，均未配置区间（未命中时回退账号级检查间隔，未配置账号间隔则每轮检查）。`
+  return `已为 ${configured}/${total} 个平台配置区间，其余平台回退账号级检查间隔（未配置账号间隔则每轮检查）。`
 })
 
 function openMultiplierIntervalDialog() {

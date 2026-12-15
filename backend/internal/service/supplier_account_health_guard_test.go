@@ -1068,11 +1068,14 @@ func TestSupplierAccountHealthGuardResolveInterval(t *testing.T) {
 	multiplier := func(v float64) *float64 { return &v }
 	config := SupplierAccountHealthGuardConfig{
 		PlatformMultiplierIntervalsEnabled: true,
-		AccountIntervals:                   map[int64]int{1: 120},
+		AccountIntervals:                   map[int64]int{1: 120, 5: 900, 6: 600},
 		PlatformMultiplierIntervals: map[string][]SupplierAccountHealthGuardMultiplierInterval{
 			"openai": {
 				{MinMultiplier: 0, MaxMultiplier: 2, IntervalSeconds: 300},
 				{MinMultiplier: 2, MaxMultiplier: 5, IntervalSeconds: 600},
+				{MinMultiplier: 5, MaxMultiplier: 0, IntervalSeconds: 1800},
+			},
+			"claude": {
 				{MinMultiplier: 5, MaxMultiplier: 0, IntervalSeconds: 1800},
 			},
 		},
@@ -1100,7 +1103,9 @@ func TestSupplierAccountHealthGuardResolveInterval(t *testing.T) {
 		{name: "未调度命中中倍率区间(下界含)", target: target(2, "openai", false, multiplier(2)), want: 600},
 		{name: "未调度命中无上界区间", target: target(3, "openai", false, multiplier(9)), want: 1800},
 		{name: "未调度无倍率按1.0落低区间", target: target(4, "openai", false, nil), want: 300},
-		{name: "未调度但平台无规则", target: target(5, "claude", false, multiplier(1)), want: 0},
+		{name: "未调度平台有规则但倍率未命中回退账号级", target: target(5, "claude", false, multiplier(1)), want: 900},
+		{name: "未调度平台无规则且账号级已配置回退账号级", target: target(6, "gemini", false, multiplier(1)), want: 600},
+		{name: "未调度平台无规则且无账号级配置跟随每轮", target: target(7, "gemini", false, multiplier(1)), want: 0},
 		{name: "已调度不受平台规则影响仍用账号级", target: target(1, "openai", true, multiplier(1)), want: 120},
 		{name: "已调度且无账号级配置", target: target(3, "openai", true, multiplier(1)), want: 0},
 	}

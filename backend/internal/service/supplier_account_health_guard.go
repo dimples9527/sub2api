@@ -86,9 +86,10 @@ type SupplierAccountHealthGuardConfig struct {
 	AccountFailureThresholds  map[int64]int `json:"account_health_guard_account_failure_thresholds"`
 	AccountSlowThresholds     map[int64]int `json:"account_health_guard_account_slow_thresholds"`
 	AccountRecoveryThresholds map[int64]int `json:"account_health_guard_account_recovery_thresholds"`
-	// 未开调度账号按平台倍率区间取检查间隔：总开关开启后，!Schedulable 的账号改由
-	// PlatformMultiplierIntervals 命中的区间决定间隔，覆盖账号级 AccountIntervals；
-	// 未命中任何区间则不设间隔（每轮都测）。已开调度账号不受影响，仍走 AccountIntervals。
+	// 未开调度账号的间隔优先级：平台倍率区间命中 > 账号级 AccountIntervals > 任务默认周期（0 表示每轮）。
+	// 总开关开启后，!Schedulable 的账号先按 PlatformMultiplierIntervals 命中区间取间隔；未命中
+	// （含平台未配置规则、倍率不在任何区间）时回退账号级 AccountIntervals，账号级也未配置才按 0 跟随任务周期。
+	// 已开调度账号不受平台区间影响，优先账号级 AccountIntervals，未配置同样按 0 跟随任务周期。
 	PlatformMultiplierIntervalsEnabled bool                                                      `json:"account_health_guard_platform_multiplier_intervals_enabled"`
 	PlatformMultiplierIntervals        map[string][]SupplierAccountHealthGuardMultiplierInterval `json:"account_health_guard_platform_multiplier_intervals"`
 	CursorAccountID                    int64                                                     `json:"account_health_guard_cursor_account_id"`
@@ -741,7 +742,10 @@ func supplierAccountHealthGuardSkippedItem(candidate SupplierAccountHealthGuardC
 }
 
 // supplierAccountHealthGuardResolveInterval 决定单个 target 的检查间隔（秒，<=0 表示每轮都测）。
-// 未开调度账号在总开关开启时以平台倍率规则为准，覆盖账号级 AccountIntervals；其余情况沿用 AccountIntervals。
+//
+// 未开调度账号在总开关开启时：优先按平台倍率区间取间隔；未命中任何区间（含该平台未配置规则）
+// 时回退到账号级 AccountIntervals；账号级也没有配置才返回 0（跟随任务每轮检查）。
+// 已开调度账号或总开关关闭时沿用账号级 AccountIntervals。
 func supplierAccountHealthGuardResolveInterval(config SupplierAccountHealthGuardConfig, target supplierAccountHealthGuardTarget) int {
 	if config.PlatformMultiplierIntervalsEnabled && !target.account.Schedulable {
 		platform := strings.ToLower(strings.TrimSpace(target.platform))
@@ -758,6 +762,9 @@ func supplierAccountHealthGuardResolveInterval(config SupplierAccountHealthGuard
 				continue
 			}
 			return rule.IntervalSeconds
+		}
+		if interval := config.AccountIntervals[target.account.ID]; interval > 0 {
+			return interval
 		}
 		return 0
 	}
