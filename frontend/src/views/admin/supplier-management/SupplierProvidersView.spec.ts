@@ -18,6 +18,8 @@ const providerViewMocks = vi.hoisted(() => ({
   getUpstreamSessions: vi.fn(),
   getUpstreamSessionDetails: vi.fn(),
   revokeUpstreamSessions: vi.fn(),
+  getUpstreamSessionSettings: vi.fn(),
+  updateUpstreamSessionSettings: vi.fn(),
   getAuthStatus: vi.fn(),
   listAuthHistory: vi.fn(),
   syncProvider: vi.fn(),
@@ -54,6 +56,8 @@ vi.mock('@/api/admin/supplierProviders', () => ({
     getUpstreamSessions: providerViewMocks.getUpstreamSessions,
     getUpstreamSessionDetails: providerViewMocks.getUpstreamSessionDetails,
     revokeUpstreamSessions: providerViewMocks.revokeUpstreamSessions,
+    getUpstreamSessionSettings: providerViewMocks.getUpstreamSessionSettings,
+    updateUpstreamSessionSettings: providerViewMocks.updateUpstreamSessionSettings,
     getAuthStatus: providerViewMocks.getAuthStatus,
     listAuthHistory: providerViewMocks.listAuthHistory,
     getCostDeviationSettings: providerViewMocks.getCostDeviationSettings,
@@ -236,6 +240,8 @@ describe('SupplierProvidersView payload normalization', () => {
     providerRows = createProviderRows()
     providerViewMocks.listProviderTypes.mockResolvedValue([])
     providerViewMocks.updateProvider.mockResolvedValue({})
+    providerViewMocks.getUpstreamSessionSettings.mockResolvedValue({ threshold: 5 })
+    providerViewMocks.updateUpstreamSessionSettings.mockImplementation(async (threshold: number) => ({ threshold }))
     providerViewMocks.getAuthStatus.mockResolvedValue({
       provider_id: 1,
       summary: {
@@ -357,10 +363,12 @@ describe('SupplierProvidersView payload normalization', () => {
     const wrapper = await mountSupplierProviders()
     // 按行定位而不是「全表第一个登录记录按钮」：列表默认排序一变，第一个匹配到的就换人了
     const providerRow = wrapper.get('tbody tr[data-row-id="1"]')
-    const loginHistoryButton = providerRow.findAll('button').find(button => button.text() === '登录记录')
-    expect(loginHistoryButton).toBeDefined()
-
-    await loginHistoryButton!.trigger('click')
+    // 「登录记录」已收进行操作「更多」下拉，菜单 Teleport 到 body。
+    expect(providerRow.text()).not.toContain('登录记录')
+    await providerRow.get('[data-test="supplier-provider-more-1"]').trigger('click')
+    const loginHistoryButton = document.body.querySelector<HTMLButtonElement>('[data-test="supplier-provider-auth-history-1"]')
+    expect(loginHistoryButton).not.toBeNull()
+    loginHistoryButton!.click()
     await flushPromises()
 
     expect(providerViewMocks.getAuthStatus).toHaveBeenCalledWith(1)
@@ -484,8 +492,9 @@ describe('SupplierProvidersView payload normalization', () => {
     // 夹具余额 1→100 / 2→20 / 3→50，默认余额升序即 2、3、1
     expect(rowIds()).toEqual(['2', '3', '1'])
 
-    // 换一列点：余额与今日成本的升序在夹具里恰好同序，点今日成本验不出「换列生效」
-    const nameHeader = wrapper.findAll('thead th').at(1)
+    // 换一列点：余额与今日成本的升序在夹具里恰好同序，点今日成本验不出「换列生效」；
+    // 主页列已并入供应商单元格，名称现在是第一列。
+    const nameHeader = wrapper.findAll('thead th').at(0)
     await nameHeader.trigger('click')
     await flushPromises()
     expect(rowIds()).toEqual(['1', '2', '3'])
@@ -553,7 +562,7 @@ describe('SupplierProvidersView payload normalization', () => {
 
     // 从源码取卡片键：新增卡片却忘了加筛选分支时，会在这里失败
     const metricKeys = [...supplierProvidersSource.matchAll(/\{ key: '([a-z_]+)', tone: '/g)].map(match => match[1])
-    expect(metricKeys).toEqual(['enabled', 'risk', 'balance', 'sync', 'rate'])
+    expect(metricKeys).toEqual(['enabled', 'risk', 'balance', 'sync'])
 
     // 这类缺陷不抛错：卡片能点、能高亮，只是列表一行不少。夹具里 3 行供应商
     // 没有任何一行同时命中全部 5 个维度，故每张卡都应筛出真子集。
@@ -782,13 +791,10 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(supplierProvidersSource).not.toContain('type="checkbox"')
   })
 
-  it('places a homepage shortcut first and opens the supplier base URL in a new tab', () => {
+  it('folds the homepage shortcut into the provider name cell and opens the base URL in a new tab', () => {
     expect(supplierProvidersSource).toContain("import Icon from '@/components/icons/Icon.vue'")
-    expect(supplierProvidersSource).toContain("{ key: 'homepage', label: '主页'")
-    expect(supplierProvidersSource.indexOf("{ key: 'homepage'")).toBeLessThan(
-      supplierProvidersSource.indexOf("{ key: 'name'")
-    )
-    expect(supplierProvidersSource).toContain('<template #cell-homepage="{ row: provider }">')
+    expect(supplierProvidersSource).not.toContain("{ key: 'homepage'")
+    expect(supplierProvidersSource).toContain('sp-provider-name-line')
     expect(supplierProvidersSource).toContain(':data-test="`supplier-provider-home-${provider.id}`"')
     expect(supplierProvidersSource).toContain('@click.stop="openProviderHomepage(provider)"')
     expect(supplierProvidersSource).toContain("window.open(url, '_blank', 'noopener,noreferrer')")
@@ -799,12 +805,8 @@ describe('SupplierProvidersView payload normalization', () => {
       'name',
       'status',
       'account_counts',
-      'success_rate',
       'today_cost',
       'current_balance',
-      'rate_risk_count',
-      'credential_configured',
-      'auth_summary',
       'last_sync_at',
     ]) {
       expect(supplierProvidersSource).toContain(`{ key: '${key}',`)
@@ -816,8 +818,10 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(supplierProvidersSource).toContain('@sort="handleProviderSort"')
     expect(supplierProvidersSource).toContain("const providerSortKey = ref('current_balance')")
     expect(supplierProvidersSource).toContain("const providerSortOrder = ref<'asc' | 'desc'>('asc')")
-    expect(supplierProvidersSource).toContain("case 'auth_summary':")
-    expect(supplierProvidersSource).toContain('numericValue(left.auth_summary?.login_count) - numericValue(right.auth_summary?.login_count)')
+    expect(supplierProvidersSource).not.toContain("{ key: 'auth_summary'")
+    expect(supplierProvidersSource).not.toContain("{ key: 'credential_configured'")
+    expect(supplierProvidersSource).not.toContain("{ key: 'success_rate',")
+    expect(supplierProvidersSource).not.toContain("{ key: 'rate_risk_count',")
     expect(supplierProvidersSource).not.toContain("const sorts = ['风险优先', '成本效率', '最近同步']")
   })
 
@@ -869,7 +873,7 @@ describe('SupplierProvidersView payload normalization', () => {
     providerViewMocks.getUpstreamSessions.mockImplementation(async (id: number) => ({
       provider_id: id,
       supported: true,
-      count: id === 1 ? 4 : 1,
+      count: id === 1 ? 6 : 1,
       message: '',
       checked_at: '2026-08-05T07:30:00Z',
     }))
@@ -880,9 +884,52 @@ describe('SupplierProvidersView payload normalization', () => {
     // 只查询 newapi 类型，sub2api 不在统计范围内。
     expect(providerViewMocks.getUpstreamSessions).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[data-test="supplier-upstream-session-tone"]').text()).toContain('需清理')
-    expect(wrapper.get('[data-test="supplier-upstream-session-item-1"]').text()).toContain('4 个')
-    expect(wrapper.get('[data-test="supplier-upstream-session-item-1"]').text()).toContain('存在 3 个残留会话')
+    expect(wrapper.get('[data-test="supplier-upstream-session-item-1"]').text()).toContain('6 个')
+    expect(wrapper.get('[data-test="supplier-upstream-session-item-1"]').text()).toContain('存在 5 个残留会话')
+    expect(wrapper.get('[data-test="supplier-upstream-session-item-1"]').text()).toContain('超过提醒阈值 5')
     expect(wrapper.get('[data-test="supplier-upstream-session-item-2"]').text()).toContain('无残留会话')
+  })
+
+  it('按配置的会话数阈值判断是否提醒，并可在面板内保存阈值', async () => {
+    providerViewMocks.listProviders.mockResolvedValueOnce({
+      items: [{ ...createProviderRow(1, 'Alpha', 30, 100, 1), provider_type: 'newapi' }],
+      summary: {
+        total_count: 1,
+        enabled_count: 1,
+        high_risk_count: 0,
+        low_balance_count: 0,
+        sync_failure_count: 0,
+        rate_risk_count: 0,
+      },
+      total: 1,
+      page: 1,
+      page_size: 100,
+    })
+    providerViewMocks.getUpstreamSessions.mockResolvedValue({
+      provider_id: 1,
+      supported: true,
+      count: 5,
+      message: '',
+      checked_at: '2026-08-05T07:30:00Z',
+    })
+
+    const wrapper = await mountSupplierProviders()
+    await flushPromises()
+
+    // 默认阈值 5：会话数等于 5 不提醒，状态为正常。
+    expect(wrapper.get('[data-test="supplier-upstream-session-tone"]').text()).toContain('正常')
+    expect(wrapper.get('[data-test="supplier-upstream-session-item-1"]').text()).toContain('未超过提醒阈值 5')
+
+    // 把阈值改为 3 后保存，会话数 5 超过阈值，立即变为需清理。
+    const input = wrapper.get('[data-test="supplier-upstream-session-threshold-input"] input')
+    await input.setValue('3')
+    await wrapper.get('[data-test="supplier-upstream-session-threshold-save"]').trigger('click')
+    await flushPromises()
+
+    expect(providerViewMocks.updateUpstreamSessionSettings).toHaveBeenCalledWith(3)
+    expect(wrapper.get('[data-test="supplier-upstream-session-tone"]').text()).toContain('需清理')
+    expect(wrapper.get('[data-test="supplier-upstream-session-item-1"]').text()).toContain('存在 4 个残留会话')
+    expect(providerViewMocks.showSuccess).toHaveBeenCalledWith('会话提醒阈值已更新')
   })
 
   it('清理残留会话后重新查询上游会话数量', async () => {
@@ -1266,14 +1313,18 @@ describe('SupplierProvidersView payload normalization', () => {
     wrapper.unmount()
   })
 
-  it('opens one supplier recharge history dialog from the provider row', async () => {
+  it('opens one supplier recharge history dialog from the provider row more menu', async () => {
     const wrapper = await mountSupplierProviders()
-    await wrapper.get('[data-test="supplier-provider-recharges-1"]').trigger('click')
+    await wrapper.get('[data-test="supplier-provider-more-1"]').trigger('click')
+    const rechargeButton = document.body.querySelector<HTMLButtonElement>('[data-test="supplier-provider-recharges-1"]')
+    expect(rechargeButton).not.toBeNull()
+    rechargeButton!.click()
     await flushPromises()
 
     const dialog = wrapper.get('[data-test="supplier-recharge-dialog-stub"]')
     expect(dialog.text()).toContain('1 Alpha')
     expect(supplierProvidersSource).toContain('openProviderRechargeHistory')
+    wrapper.unmount()
   })
 
   it('opens all supplier recharge history dialog from the toolbar', async () => {

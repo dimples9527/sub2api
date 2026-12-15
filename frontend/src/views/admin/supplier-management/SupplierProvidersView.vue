@@ -75,23 +75,15 @@
     <div v-if="error" class="sp-alert sp-error-line">{{ error }}</div>
 
     <section class="sp-panel sp-balance-summary-panel" data-test="supplier-balance-summary">
-      <header class="sp-panel-head">
+      <header class="sp-panel-head sp-balance-summary-head">
         <div class="sp-panel-title">
           <span class="sp-section-index">◈</span>
           <div>
             <h2>余额与成本汇总</h2>
-            <span>来自供应商每日同步快照：今日为最近统计日，历史为上一统计日对比口径；后 5 张为上游花费诊断（上游成本 − 本地用量折算 = 额外花费）</span>
           </div>
         </div>
         <div class="sp-summary-panel-actions">
           <router-link class="sp-cost-attribution-link" to="/admin/supplier-management/cost-attribution">上游花费诊断明细 →</router-link>
-          <button
-            class="sp-button small ghost"
-            type="button"
-            :disabled="balanceSummaryLoading || costAttributionLoading"
-            data-test="supplier-balance-summary-refresh"
-            @click="refreshSummaryPanel"
-          >{{ balanceSummaryLoading || costAttributionLoading ? '加载中…' : '刷新' }}</button>
         </div>
       </header>
       <div class="sp-panel-body sp-balance-summary-body">
@@ -220,7 +212,17 @@
       </div>
     </section>
 
-    <section class="sp-metric-grid">
+    <section class="sp-grid-2">
+      <div class="sp-panel">
+        <header class="sp-panel-head sp-provider-list-head">
+          <div class="sp-panel-title">
+            <span class="sp-section-index">01</span>
+            <div>
+              <h2>供应商运行列表</h2>
+              <span>默认按余额从少到多排序</span>
+            </div>
+          </div>
+    <section class="sp-metric-grid sp-metric-grid-inline" aria-label="供应商指标筛选">
       <article
         v-for="metric in metrics"
         :key="metric.key"
@@ -230,6 +232,7 @@
         tabindex="0"
         :aria-pressed="filter === metric.key"
         :data-test="`supplier-provider-metric-${metric.key}`"
+        :title="metric.foot"
         @click="toggleMetricFilter(metric.key)"
         @keydown.enter.prevent="toggleMetricFilter(metric.key)"
         @keydown.space.prevent="toggleMetricFilter(metric.key)"
@@ -240,16 +243,6 @@
       </article>
     </section>
 
-    <section class="sp-grid-2">
-      <div class="sp-panel">
-        <header class="sp-panel-head">
-          <div class="sp-panel-title">
-            <span class="sp-section-index">01</span>
-            <div>
-              <h2>供应商运行列表</h2>
-              <span>默认按余额从少到多排序</span>
-            </div>
-          </div>
           <!-- 手机端列表渲染成卡片、没有表头可点，排序只能靠这一组控件；
                桌面端隐藏它，继续点表头，两处不重复。 -->
           <div class="sp-provider-mobile-sort" data-test="supplier-provider-mobile-sort">
@@ -288,25 +281,25 @@
           @sort="handleProviderSort"
           @row-click="selectProviderForDetail"
         >
-          <template #cell-homepage="{ row: provider }">
-            <button
-              class="sp-provider-home-button"
-              type="button"
-              :disabled="!provider.base_url?.trim()"
-              :title="`打开${provider.name}主页`"
-              :aria-label="`打开${provider.name}主页`"
-              :data-test="`supplier-provider-home-${provider.id}`"
-              @click.stop="openProviderHomepage(provider)"
-            >
-              <Icon name="home" size="sm" />
-            </button>
-          </template>
           <template #cell-name="{ row: provider }">
-            <div
-              class="sp-entity sp-provider-name"
-              :class="providerNameTypeClass(provider.provider_type)"
-              :style="providerNameTypeStyle(provider.provider_type)"
-            >{{ provider.name }}</div>
+            <div class="sp-provider-name-line">
+              <div
+                class="sp-entity sp-provider-name"
+                :class="providerNameTypeClass(provider.provider_type)"
+                :style="providerNameTypeStyle(provider.provider_type)"
+              >{{ provider.name }}</div>
+              <button
+                class="sp-provider-home-button"
+                type="button"
+                :disabled="!provider.base_url?.trim()"
+                :title="`打开${provider.name}主页`"
+                :aria-label="`打开${provider.name}主页`"
+                :data-test="`supplier-provider-home-${provider.id}`"
+                @click.stop="openProviderHomepage(provider)"
+              >
+                <Icon name="home" size="sm" />
+              </button>
+            </div>
             <div class="sp-sub">{{ provider.code }} · {{ provider.provider_type }} · {{ provider.base_url }}</div>
           </template>
           <template #cell-status="{ row: provider }">
@@ -327,9 +320,6 @@
           <template #cell-account_counts="{ row: provider }">
             <span class="sp-num">{{ provider.valid_account_count }} / {{ provider.schedulable_account_count }}</span>
           </template>
-          <template #cell-success_rate="{ row: provider }">
-            <span :class="{ 'sp-up': provider.success_rate > 0 && provider.success_rate < 95 }">{{ percent(provider.success_rate) }}</span>
-          </template>
           <template #cell-today_cost="{ row: provider }">
             <span class="sp-provider-today-cost">{{ currency(provider.today_cost) }}</span>
           </template>
@@ -338,22 +328,11 @@
               {{ balanceText(provider) }}
             </span>
           </template>
-          <template #cell-rate_risk_count="{ row: provider }">
-            <span class="sp-status" :class="rateTone(provider)">{{ rateRiskText(provider) }}</span>
-          </template>
-          <template #cell-credential_configured="{ row: provider }">
-            <span class="sp-status" :class="provider.credential_configured ? 'good' : 'warn'">{{ provider.credential_configured ? '已配置' : '未配置' }}</span>
-          </template>
           <template #cell-last_sync_at="{ row: provider }">
             {{ syncText(provider) }}
           </template>
-          <template #cell-auth_summary="{ row: provider }">
-            <div class="sp-entity">{{ provider.auth_summary?.login_count || 0 }} 次</div>
-            <div class="sp-sub">成功 {{ provider.auth_summary?.login_success_count || 0 }} / 失败 {{ provider.auth_summary?.login_failure_count || 0 }}</div>
-            <div class="sp-sub">缓存命中 {{ provider.auth_summary?.cache_hit_count || 0 }}</div>
-          </template>
           <template #cell-actions="{ row: provider }">
-            <div class="sp-inline" @click.stop>
+            <div class="sp-inline sp-provider-row-actions" @click.stop>
               <button
                 v-if="provider.provider_type === 'newapi'"
                 class="sp-button small"
@@ -362,8 +341,6 @@
                 :disabled="!provider.enabled || isRefreshingToken(provider)"
                 @click="refreshProviderToken(provider)"
               >{{ isRefreshingToken(provider) ? newAPIAuthActionLoadingLabel(provider) : newAPIAuthActionLabel(provider) }}</button>
-              <button class="sp-button small" type="button" :data-test="`supplier-provider-recharges-${provider.id}`" @click="openProviderRechargeHistory(provider)">充值记录</button>
-              <button class="sp-button small" type="button" @click="openAuthHistory(provider)">登录记录</button>
               <button class="sp-button small" type="button" @click="openEdit(provider)">编辑</button>
               <button
                 class="sp-button small"
@@ -373,8 +350,18 @@
                 :title="provider.enabled ? '同步全部数据' : supplierProviderDisabledSyncMessage"
                 @click="syncProviderData(provider, 'all')"
               >{{ isProviderSyncing(provider) ? '同步中' : '同步全部' }}</button>
-              <button class="sp-button small" type="button" :disabled="provider.is_default" @click="makeDefault(provider)">默认</button>
-              <button class="sp-button small danger" type="button" @click="removeProvider(provider)">删除</button>
+              <!-- 低频操作收进「更多」下拉：充值记录、登录记录、设为默认、删除。 -->
+              <button
+                class="sp-button small ghost sp-provider-more"
+                type="button"
+                title="更多操作"
+                :aria-expanded="providerActionMenu.open && providerActionMenu.provider?.id === provider.id"
+                :data-test="`supplier-provider-more-${provider.id}`"
+                @click="openProviderActionMenu(provider, $event)"
+              >
+                <Icon name="more" size="sm" />
+                <span>更多</span>
+              </button>
             </div>
           </template>
           <template #empty>
@@ -389,21 +376,11 @@
             <span class="sp-section-index">02</span>
             <div>
               <h2>上游登录会话</h2>
-              <span>残留会话检查与清理</span>
+              <span>共 {{ upstreamSessionProviders.length }} 个 New API 供应商</span>
             </div>
           </div>
           <div class="sp-session-head-right">
             <span class="sp-status" :class="upstreamSessionTone" data-test="supplier-upstream-session-tone">{{ upstreamSessionLabel }}</span>
-          </div>
-        </header>
-        <div class="sp-panel-body sp-session-body">
-          <div class="sp-session-summary" :class="upstreamSessionTone" data-test="supplier-upstream-session-summary">
-            <strong>{{ upstreamSessionLabel }}</strong>
-            <p>{{ upstreamSessionMessage }}</p>
-          </div>
-
-          <div class="sp-session-toolbar">
-            <span>共 {{ upstreamSessionProviders.length }} 个 New API 供应商</span>
             <button
               class="sp-button small"
               type="button"
@@ -411,6 +388,37 @@
               :disabled="upstreamSessionLoading"
               @click="loadUpstreamSessions"
             >{{ upstreamSessionLoading ? '检查中' : '重新检查' }}</button>
+          </div>
+        </header>
+        <div class="sp-panel-body sp-session-body">
+          <div class="sp-session-threshold" data-test="supplier-upstream-session-threshold">
+            <span>会话数超过</span>
+            <Input
+              v-model="upstreamSessionThresholdDraft"
+              type="number"
+              class="sp-session-threshold-input"
+              data-test="supplier-upstream-session-threshold-input"
+              aria-label="上游登录会话提醒阈值"
+              @keyup.enter="saveUpstreamSessionThreshold"
+            />
+            <span>个时提醒</span>
+            <button
+              class="sp-button small"
+              type="button"
+              :disabled="upstreamSessionThresholdSaving"
+              data-test="supplier-upstream-session-threshold-save"
+              @click="saveUpstreamSessionThreshold"
+            >{{ upstreamSessionThresholdSaving ? '保存中' : '保存' }}</button>
+          </div>
+          <!-- 正常状态不再重复展示状态卡（表头徽章已表达）；仅异常/无法检查时显示精简提示。 -->
+          <div
+            v-if="upstreamSessionTone !== 'good'"
+            class="sp-session-summary"
+            :class="upstreamSessionTone"
+            data-test="supplier-upstream-session-summary"
+          >
+            <strong>{{ upstreamSessionLabel }}</strong>
+            <p>{{ upstreamSessionMessage }}</p>
           </div>
 
           <div v-if="upstreamSessionLoading && !upstreamSessionEntries.length" class="sp-session-empty">正在读取上游登录会话…</div>
@@ -438,11 +446,11 @@
                   @click="openUpstreamSessionDetail(entry)"
                 >明细</button>
                 <button
-                  v-if="entry.supported && entry.credentialAvailable && !entry.error"
-                  class="sp-button small"
+                  v-if="entry.supported && entry.credentialAvailable && !entry.error && entry.count > 1"
+                  class="sp-button small danger-ghost"
                   type="button"
                   :data-test="`supplier-upstream-session-revoke-${entry.providerId}`"
-                  :disabled="entry.count <= 1 || revokingProviderIDs.has(entry.providerId)"
+                  :disabled="revokingProviderIDs.has(entry.providerId)"
                   @click="revokeProviderUpstreamSessions(entry)"
                 >{{ revokingProviderIDs.has(entry.providerId) ? '清理中' : '清理' }}</button>
               </div>
@@ -451,11 +459,6 @@
         </div>
       </aside>
     </section>
-
-    <div class="sp-footer-note">
-      <span>数据来源：新供应商管理接口</span>
-      <span>编辑时密码留空会保留原凭据</span>
-    </div>
 
     <SupplierDrawer
       :show="Boolean(selectedProvider)"
@@ -1284,6 +1287,58 @@
       @close="rechargeDialogVisible = false"
     />
 
+    <!-- 供应商行操作「更多」下拉：Teleport 到 body，避免被表格 overflow 裁掉；由点击位置固定定位。 -->
+    <Teleport to="body">
+      <div v-if="providerActionMenu.open">
+        <div class="fixed inset-0 z-[9998]" @click="closeProviderActionMenu"></div>
+        <div
+          v-for="provider in providerActionMenuTargets"
+          :key="provider.id"
+          class="sp-provider-action-menu fixed z-[9999]"
+          :style="{ top: `${providerActionMenu.top}px`, left: `${providerActionMenu.left}px` }"
+        >
+          <button
+            type="button"
+            class="sp-provider-action-item"
+            :data-test="`supplier-provider-recharges-${provider.id}`"
+            @click="runProviderActionMenuAction(openProviderRechargeHistory)"
+          >
+            <Icon name="dollar" size="sm" />
+            <span>充值记录</span>
+          </button>
+          <button
+            type="button"
+            class="sp-provider-action-item"
+            :data-test="`supplier-provider-auth-history-${provider.id}`"
+            @click="runProviderActionMenuAction(provider => { void openAuthHistory(provider) })"
+          >
+            <Icon name="login" size="sm" />
+            <span>登录记录</span>
+          </button>
+          <button
+            type="button"
+            class="sp-provider-action-item"
+            :data-test="`supplier-provider-default-${provider.id}`"
+            :disabled="provider.is_default"
+            @click="runProviderActionMenuAction(provider => { void makeDefault(provider) })"
+          >
+            <Icon name="trophy" size="sm" />
+            <span>{{ provider.is_default ? '已是默认供应商' : '设为默认' }}</span>
+          </button>
+          <div class="sp-provider-action-divider"></div>
+          <button
+            type="button"
+            class="sp-provider-action-item danger"
+            :data-test="`supplier-provider-delete-${provider.id}`"
+            @click="runProviderActionMenuAction(provider => { void removeProvider(provider) })"
+          >
+            <Icon name="trash" size="sm" />
+            <span>删除</span>
+          </button>
+        </div>
+      </div>
+    </Teleport>
+
     <SupplierSummaryDetailDialog
       :show="summaryDetail.visible"
       :title="summaryDetail.title"
@@ -1488,6 +1543,45 @@ type SummaryDetailKey =
   | 'attribution-extra'
   | 'attribution-health'
   | 'attribution-idle'
+
+// 供应商行「更多」下拉：Teleport 到 body，位置在打开时按点击坐标计算并夹在视口内。
+const providerActionMenu = reactive<{
+  open: boolean
+  provider: SupplierProvider | null
+  top: number
+  left: number
+}>({ open: false, provider: null, top: 0, left: 0 })
+
+const providerActionMenuTargets = computed(() =>
+  providerActionMenu.provider ? [providerActionMenu.provider] : []
+)
+
+function openProviderActionMenu(provider: SupplierProvider, event: MouseEvent) {
+  const menuWidth = 200
+  const menuHeight = 220
+  const viewportPadding = 8
+  providerActionMenu.open = true
+  providerActionMenu.provider = provider
+  providerActionMenu.top = Math.max(
+    viewportPadding,
+    Math.min(event.clientY, window.innerHeight - menuHeight - viewportPadding)
+  )
+  providerActionMenu.left = Math.max(
+    viewportPadding,
+    Math.min(event.clientX, window.innerWidth - menuWidth - viewportPadding)
+  )
+}
+
+function closeProviderActionMenu() {
+  providerActionMenu.open = false
+  providerActionMenu.provider = null
+}
+
+function runProviderActionMenuAction(action: (provider: SupplierProvider) => void) {
+  const provider = providerActionMenu.provider
+  closeProviderActionMenu()
+  if (provider) action(provider)
+}
 
 const summaryDetail = reactive({
   visible: false,
@@ -1926,19 +2020,15 @@ const newAPIAuthModeOptions: SelectOption[] = [
   { value: 'cookie_session', label: 'Cookie 会话' },
   { value: 'access_token_refresh', label: 'Access Token + Refresh Token' },
 ]
+// 「主页」入口已并入供应商名称单元格；「凭据」「登录认证」低频且明细可在登录记录弹窗查看，不再占表格列。
 const providerColumns: Column[] = [
-  { key: 'homepage', label: '主页', class: 'w-[64px]' },
-  { key: 'name', label: '供应商', sortable: true, class: 'min-w-[220px]' },
+  { key: 'name', label: '供应商', sortable: true, class: 'min-w-[240px]' },
   { key: 'status', label: '运行状态', sortable: true },
   { key: 'account_counts', label: '有效 / 可调度账号', sortable: true, class: 'min-w-[150px]' },
-  { key: 'success_rate', label: '成功率', sortable: true },
   { key: 'today_cost', label: '今日成本', sortable: true },
   { key: 'current_balance', label: '余额可用', sortable: true },
-  { key: 'rate_risk_count', label: '倍率风险', sortable: true },
-  { key: 'credential_configured', label: '凭据', sortable: true },
   { key: 'last_sync_at', label: '最近同步', sortable: true, class: 'min-w-[110px]' },
-  { key: 'auth_summary', label: '登录认证', sortable: true, class: 'min-w-[130px]' },
-  { key: 'actions', label: '操作', class: 'min-w-[330px]' },
+  { key: 'actions', label: '操作', class: 'min-w-[230px]' },
 ]
 
 // 手机排序与桌面表头使用同一份可排序列，字段增加后两边口径不会各走各的。
@@ -1986,7 +2076,6 @@ const metrics = computed(() => [
   { key: 'risk', tone: 'red', label: '高风险供应商', value: String(summary.value.high_risk_count), foot: '风险等级为 high 或 critical' },
   { key: 'balance', tone: 'orange', label: '余额不足 3 天', value: String(summary.value.low_balance_count), foot: '按预计可用天数判断' },
   { key: 'sync', tone: 'blue', label: '同步异常', value: String(summary.value.sync_failure_count), foot: '最近同步状态失败' },
-  { key: 'rate', tone: 'amber', label: '倍率风险项', value: String(summary.value.rate_risk_count), foot: '供应商账号倍率风险累计' },
 ])
 
 /**
@@ -2017,7 +2106,6 @@ const filteredProviders = computed(() => providers.value.filter(provider => {
   if (filter.value === 'risk' && !['high', 'critical'].includes(provider.risk_level)) return false
   if (filter.value === 'balance' && !isLowBalance(provider)) return false
   if (filter.value === 'sync' && provider.sync_status !== 'failed') return false
-  if (filter.value === 'rate' && provider.rate_risk_count <= 0) return false
   return true
 }))
 
@@ -2043,6 +2131,9 @@ type UpstreamSessionEntry = {
 
 const upstreamSessionEntries = ref<UpstreamSessionEntry[]>([])
 const upstreamSessionLoading = ref(false)
+const upstreamSessionAlertThreshold = ref(5)
+const upstreamSessionThresholdDraft = ref('5')
+const upstreamSessionThresholdSaving = ref(false)
 const revokingProviderIDs = ref<Set<number>>(new Set())
 
 // 会话明细弹窗：与面板的「数量概览」分离，只有用户主动打开时才按需拉取明细，
@@ -2095,7 +2186,7 @@ const upstreamSessionProviders = computed(() => providers.value.filter(provider 
 
 // 上游返回的会话列表包含当前会话，所以数量大于 1 即表示存在残留会话。
 // 没有凭据的条目其 count 固定为 0，不能算作「正常」，否则会把「读不到」当成「很干净」。
-const upstreamSessionResidualCount = computed(() => upstreamSessionEntries.value.filter(entry => entry.supported && entry.credentialAvailable && !entry.error && entry.count > 1).length)
+const upstreamSessionResidualCount = computed(() => upstreamSessionEntries.value.filter(entry => entry.supported && entry.credentialAvailable && !entry.error && entry.count > upstreamSessionAlertThreshold.value).length)
 
 const upstreamSessionUnavailableCount = computed(() => upstreamSessionEntries.value.filter(entry => entry.supported && !entry.credentialAvailable && !entry.error).length)
 
@@ -2116,7 +2207,7 @@ const upstreamSessionLabel = computed(() => {
 const upstreamSessionMessage = computed(() => {
   if (upstreamSessionLoading.value && !upstreamSessionEntries.value.length) return '正在读取上游登录会话…'
   if (!upstreamSessionProviders.value.length) return '当前没有 New API 类型供应商，无需检查上游会话。'
-  if (upstreamSessionResidualCount.value > 0) return `有 ${upstreamSessionResidualCount.value} 个供应商在上游残留了未清理的登录会话，会持续占用上游会话额度，直到自然过期。`
+  if (upstreamSessionResidualCount.value > 0) return `有 ${upstreamSessionResidualCount.value} 个供应商的上游登录会话数超过提醒阈值（${upstreamSessionAlertThreshold.value} 个），会持续占用上游会话额度，建议及时清理。`
   if (upstreamSessionUnavailableCount.value > 0) return `有 ${upstreamSessionUnavailableCount.value} 个供应商本地没有可用凭据，本次没能真正查询上游；它们的会话数为未知，不代表没有残留。`
   return '各供应商上游登录会话数量正常，没有残留会话。'
 })
@@ -2133,14 +2224,48 @@ function upstreamSessionItemDetail(entry: UpstreamSessionEntry): string {
   if (entry.error) return entry.error
   if (!entry.supported) return entry.message || '上游未提供会话管理接口'
   if (!entry.credentialAvailable) return entry.message || '本地没有该供应商的登录凭据，未能查询上游'
-  if (entry.count > 1) return `存在 ${entry.count - 1} 个残留会话`
+  if (entry.count > upstreamSessionAlertThreshold.value) return `存在 ${entry.count - 1} 个残留会话（超过提醒阈值 ${upstreamSessionAlertThreshold.value}）`
+  if (entry.count > 1) return `会话数 ${entry.count} 个，未超过提醒阈值 ${upstreamSessionAlertThreshold.value}`
   return '无残留会话'
 }
 
 function upstreamSessionItemTone(entry: UpstreamSessionEntry): Tone {
   if (entry.error || !entry.supported || !entry.credentialAvailable) return 'warn'
-  if (entry.count > 1) return 'bad'
+  if (entry.count > upstreamSessionAlertThreshold.value) return 'bad'
   return 'good'
+}
+
+async function loadUpstreamSessionSettings() {
+  try {
+    const settings = await supplierProvidersAPI.getUpstreamSessionSettings()
+    const threshold = Number(settings?.threshold)
+    if (Number.isInteger(threshold) && threshold >= 1 && threshold <= 1000) {
+      upstreamSessionAlertThreshold.value = threshold
+      upstreamSessionThresholdDraft.value = String(threshold)
+    }
+  } catch {
+    // 读取失败时沿用默认阈值 5，不打断页面加载。
+  }
+}
+
+async function saveUpstreamSessionThreshold() {
+  const threshold = Number(upstreamSessionThresholdDraft.value)
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > 1000) {
+    appStore.showError('会话提醒阈值需为 1 到 1000 之间的整数')
+    return
+  }
+  upstreamSessionThresholdSaving.value = true
+  try {
+    const updated = await supplierProvidersAPI.updateUpstreamSessionSettings(threshold)
+    const next = Number(updated?.threshold || threshold)
+    upstreamSessionAlertThreshold.value = next
+    upstreamSessionThresholdDraft.value = String(next)
+    appStore.showSuccess('会话提醒阈值已更新')
+  } catch (err) {
+    appStore.showError(errorMessage(err, '保存会话提醒阈值失败'))
+  } finally {
+    upstreamSessionThresholdSaving.value = false
+  }
 }
 
 // loadUpstreamSessions 逐个查询上游会话数量；单个供应商失败不影响其余结果。
@@ -2642,7 +2767,7 @@ onMounted(async () => {
   await loadCostDeviationSettings()
   await Promise.all([loadProviders(), loadCostTrendData(), loadCostBreakdownData(), refreshSummaryPanel()])
   // 会话检查需要逐个请求上游，放到列表渲染之后异步执行，避免拖慢首屏。
-  void loadUpstreamSessions()
+  void loadUpstreamSessionSettings().then(() => loadUpstreamSessions())
   await openProviderFromQuery()
 })
 
@@ -3677,23 +3802,11 @@ function compareProviders(left: SupplierProvider, right: SupplierProvider, key: 
       comparison = numericValue(left.valid_account_count) - numericValue(right.valid_account_count)
         || numericValue(left.schedulable_account_count) - numericValue(right.schedulable_account_count)
       break
-    case 'success_rate':
-      comparison = numericValue(left.success_rate) - numericValue(right.success_rate)
-      break
     case 'today_cost':
       comparison = numericValue(left.today_cost) - numericValue(right.today_cost)
       break
     case 'current_balance':
       comparison = numericValue(left.current_balance) - numericValue(right.current_balance)
-      break
-    case 'rate_risk_count':
-      comparison = numericValue(left.rate_risk_count) - numericValue(right.rate_risk_count)
-      break
-    case 'credential_configured':
-      comparison = Number(left.credential_configured) - Number(right.credential_configured)
-      break
-    case 'auth_summary':
-      comparison = numericValue(left.auth_summary?.login_count) - numericValue(right.auth_summary?.login_count)
       break
   }
   return comparison === 0 ? left.id - right.id : comparison * sortDirection(order)
@@ -3757,13 +3870,6 @@ function statusText(provider: SupplierProvider): string {
   return provider.is_default ? '默认启用' : '启用'
 }
 
-function rateTone(provider: SupplierProvider): Tone {
-  return provider.rate_risk_count > 0 ? 'warn' : 'good'
-}
-
-function rateRiskText(provider: SupplierProvider): string {
-  return provider.rate_risk_count > 0 ? `${provider.rate_risk_count} 个风险` : '无风险'
-}
 
 function balanceText(provider: SupplierProvider): string {
   return currency(provider.current_balance)
@@ -3827,12 +3933,20 @@ function errorMessage(err: unknown, fallback: string): string {
 </script>
 
 <style scoped>
+.sp-provider-name-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
 .sp-provider-home-button {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: 1.65rem;
+  height: 1.65rem;
   border: 1px solid color-mix(in srgb, var(--sp-cyan) 30%, var(--sp-line));
   border-radius: 0.5rem;
   background: color-mix(in srgb, var(--sp-cyan) 8%, var(--sp-panel));
@@ -4143,9 +4257,76 @@ function errorMessage(err: unknown, fallback: string): string {
   line-height: 1.3;
 }
 
+/* 供应商统计指标内嵌到「供应商运行列表」表头：紧凑行内条目，点击仍按指标筛选列表。 */
+.sp-provider-list-head {
+  min-height: 0;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.sp-provider-list-head .sp-panel-title {
+  flex: 0 0 auto;
+}
+
+.sp-provider-list-head .sp-metric-grid-inline {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.sp-provider-list-head .sp-metric-grid-inline > .sp-metric-card {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 0.3rem;
+  width: auto;
+  max-width: none;
+  min-height: 0;
+  padding: 0.24rem 0.48rem;
+  border: 1px solid var(--sp-line);
+  border-left: 2px solid color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: 0.45rem;
+  background: var(--sp-panel-2);
+  box-shadow: none;
+}
+
+.sp-provider-list-head .sp-metric-grid-inline > .sp-metric-card.selected {
+  border-color: var(--sp-cyan);
+  background: color-mix(in srgb, var(--sp-cyan) 10%, var(--sp-panel));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sp-cyan) 40%, transparent);
+}
+
+.sp-provider-list-head .sp-metric-grid-inline .sp-metric-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.sp-provider-list-head .sp-metric-grid-inline .sp-metric-value {
+  margin: 0;
+  color: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-provider-list-head .sp-metric-grid-inline .sp-metric-foot {
+  display: none;
+}
+
 /* 余额与成本汇总卡 */
 .sp-balance-summary-panel {
   margin-top: 0.75rem;
+}
+
+.sp-balance-summary-head {
+  min-height: 0;
+  padding: 0.5rem 0.75rem;
 }
 
 .sp-balance-summary-body {
@@ -4243,7 +4424,7 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 .sp-balance-summary-value {
-  color: var(--sp-text);
+  color: var(--sp-card-accent, var(--sp-text));
   font-size: 1.02rem;
   font-weight: 800;
   letter-spacing: -0.01em;
@@ -5207,8 +5388,62 @@ function errorMessage(err: unknown, fallback: string): string {
 
 .sp-session-head-right {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 0.5rem;
+}
+
+.sp-session-panel .sp-panel-head {
+  min-height: 0;
+  padding: 0.55rem 0.75rem;
+  gap: 0.5rem;
+}
+
+.sp-session-body {
+  padding: 0.65rem 0.75rem 0.75rem;
+  gap: 0.55rem;
+}
+
+.sp-session-threshold {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  color: var(--sp-muted);
+  font-size: 0.72rem;
+}
+
+.sp-session-threshold-input {
+  width: 4.2rem;
+}
+
+.sp-session-threshold .sp-button {
+  margin-left: auto;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.72rem;
+}
+
+.sp-session-item {
+  padding: 0.55rem 0.7rem;
+}
+
+.sp-session-summary {
+  padding: 0.55rem 0.7rem;
+}
+
+.sp-session-summary strong {
+  font-size: 0.82rem;
+}
+
+.sp-session-summary p {
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+}
+
+.sp-session-item-actions .sp-button.danger-ghost {
+  border-color: color-mix(in srgb, var(--sp-red) 30%, var(--sp-line));
+  background: color-mix(in srgb, var(--sp-red) 8%, var(--sp-panel));
+  color: var(--sp-red);
 }
 
 .sp-session-body {
@@ -6485,6 +6720,17 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 @media (max-width: 760px) {
+  .sp-provider-list-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: 0.4rem;
+  }
+
+  .sp-provider-list-head .sp-metric-grid-inline {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+
   .sp-auth-kpi-grid,
   .sp-auth-meta-grid,
   .sp-auth-token-card,
@@ -6501,5 +6747,98 @@ function errorMessage(err: unknown, fallback: string): string {
   .sp-auth-pager {
     justify-content: flex-start;
   }
+}
+
+/* 供应商行操作栏与「更多」下拉：面板 Teleport 到 body，需自带 --sp-* 兜底变量。 */
+.sp-provider-row-actions {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.sp-provider-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sp-provider-more[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--sp-blue) 42%, var(--sp-line));
+  background: color-mix(in srgb, var(--sp-blue) 9%, var(--sp-panel));
+  color: var(--sp-blue);
+}
+
+:global(.sp-provider-action-menu) {
+  --sp-panel: #ffffff;
+  --sp-panel-2: #f9fafb;
+  --sp-line: #e5e7eb;
+  --sp-text: #111827;
+  --sp-muted: #64748b;
+  --sp-cyan: #3b82f6;
+  --sp-blue: #2563eb;
+  --sp-amber: #d97706;
+  --sp-green: #16a34a;
+  --sp-red: #dc2626;
+  color: var(--sp-text);
+}
+
+:global(.dark .sp-provider-action-menu) {
+  --sp-panel: #1f2937;
+  --sp-panel-2: #111827;
+  --sp-line: #374151;
+  --sp-text: #f9fafb;
+  --sp-muted: #9ca3af;
+}
+
+.sp-provider-action-menu {
+  display: flex;
+  width: 12.5rem;
+  flex-direction: column;
+  padding: 0.375rem;
+  border: 1px solid var(--sp-line);
+  border-radius: 0.75rem;
+  background: var(--sp-panel);
+  box-shadow: 0 0.875rem 2.25rem rgba(15, 23, 42, 0.18);
+}
+
+.sp-provider-action-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--sp-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.sp-provider-action-item:hover {
+  background: color-mix(in srgb, var(--sp-cyan) 8%, transparent);
+  color: var(--sp-text);
+}
+
+.sp-provider-action-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.sp-provider-action-item.danger {
+  color: var(--sp-red);
+}
+
+.sp-provider-action-item.danger:hover {
+  background: color-mix(in srgb, var(--sp-red) 9%, transparent);
+  color: var(--sp-red);
+}
+
+.sp-provider-action-divider {
+  margin: 0.375rem 0;
+  border-top: 1px solid var(--sp-line);
 }
 </style>

@@ -558,6 +558,25 @@ export async function listAuthHistory(id: number, params: SupplierProviderAuthHi
   return data
 }
 
+export interface SupplierUpstreamSessionSettings {
+  threshold: number
+}
+
+export async function getUpstreamSessionSettings(): Promise<SupplierUpstreamSessionSettings> {
+  const { data } = await apiClient.get<SupplierUpstreamSessionSettings>(
+    '/admin/supplier-management/upstream-session-settings'
+  )
+  return data
+}
+
+export async function updateUpstreamSessionSettings(threshold: number): Promise<SupplierUpstreamSessionSettings> {
+  const { data } = await apiClient.put<SupplierUpstreamSessionSettings>(
+    '/admin/supplier-management/upstream-session-settings',
+    { threshold }
+  )
+  return data
+}
+
 export async function getCostDeviationSettings(): Promise<SupplierProviderCostDeviationSettings> {
   const { data } = await apiClient.get<SupplierProviderCostDeviationSettings>(
     '/admin/supplier-management/cost-deviation-settings'
@@ -597,6 +616,8 @@ export const supplierProvidersAPI = {
   getUpstreamSessions,
   getUpstreamSessionDetails,
   revokeUpstreamSessions,
+  getUpstreamSessionSettings,
+  updateUpstreamSessionSettings,
   getAuthStatus,
   listAuthHistory,
   getCostDeviationSettings,
