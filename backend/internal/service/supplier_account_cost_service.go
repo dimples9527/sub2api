@@ -185,10 +185,15 @@ func (s *SupplierProviderSyncService) syncAccountCostStage(ctx context.Context, 
 	// 两条取数路径：
 	//   1. byGroup —— 「分组即账号」型供应商（newapi）：按账号的 group_key 取分组花费。
 	//   2. byKey   —— 常规供应商（sub2api）：按数字 key ID 取 key 级用量。
-	// 先探测 byGroup：它只在分组与账号一一对应时实现，优先走它能覆盖 newapi。
+	// 优先按供应商能力选择 byGroup：注册表统一实现了两条路径的调用方法，不能只看
+	// 接口断言（否则 sub2api 也会被当成 byGroup），要结合 SupportsAccountCostByGroup 判断。
 	// 两者都不支持才跳过。
-	groupClient, byGroup := s.remote.(SupplierProviderRemoteAccountCostByGroupClient)
+	groupClient, hasGroupClient := s.remote.(SupplierProviderRemoteAccountCostByGroupClient)
 	keyClient, byKey := s.remote.(SupplierProviderRemoteAccountCostClient)
+	byGroup := hasGroupClient
+	if capability, ok := s.remote.(SupplierProviderRemoteAccountCostByGroupCapability); ok {
+		byGroup = hasGroupClient && capability.SupportsAccountCostByGroup(provider)
+	}
 	if !byGroup && !byKey {
 		return finish(SupplierSyncStatusSkipped, "当前供应商类型未实现账号成本拉取", SupplierSyncCounts{}, nil)
 	}

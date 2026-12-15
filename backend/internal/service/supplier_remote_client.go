@@ -116,6 +116,15 @@ type SupplierProviderRemoteAccountCostByGroupClient interface {
 	FetchAccountCostsByGroup(ctx context.Context, provider *SupplierProvider, password string, day time.Time, groupKeys []string) (map[string]float64, error)
 }
 
+// SupplierProviderRemoteAccountCostByGroupCapability 按供应商声明是否支持按分组取账号成本。
+//
+// 注册表本身统一实现 FetchAccountCostsByGroup（内部按供应商类型分派），因此不能只靠
+// 接口断言决定走不走向分组路径，否则只支持 key 维度的 sub2api 也会被误判；需要由
+// 注册表按底层客户端能力回答。
+type SupplierProviderRemoteAccountCostByGroupCapability interface {
+	SupportsAccountCostByGroup(provider *SupplierProvider) bool
+}
+
 // SupplierProviderUpstreamSession 描述上游一条登录会话的可展示信息。
 // 上游不返回 is_current，Current 由本地已缓存会话的 sid 精确比对得出。
 type SupplierProviderUpstreamSession struct {
@@ -231,6 +240,30 @@ func (r *SupplierProviderRemoteRegistry) FetchAccountCosts(ctx context.Context, 
 		return nil, ErrSupplierProviderAccountCostUnsupported
 	}
 	return accountCostClient.FetchAccountCosts(ctx, provider, password, apiKeyIDs)
+}
+
+// FetchAccountCostsByGroup 拉取「分组即账号」型供应商的分组当日花费；类型未实现时返回
+// ErrSupplierProviderAccountCostUnsupported，由调用方按能力选择其它路径或跳过。
+func (r *SupplierProviderRemoteRegistry) FetchAccountCostsByGroup(ctx context.Context, provider *SupplierProvider, password string, day time.Time, groupKeys []string) (map[string]float64, error) {
+	client, err := r.client(provider)
+	if err != nil {
+		return nil, err
+	}
+	groupClient, ok := client.(SupplierProviderRemoteAccountCostByGroupClient)
+	if !ok {
+		return nil, ErrSupplierProviderAccountCostUnsupported
+	}
+	return groupClient.FetchAccountCostsByGroup(ctx, provider, password, day, groupKeys)
+}
+
+// SupportsAccountCostByGroup 按供应商底层客户端能力判断是否走分组成本路径。
+func (r *SupplierProviderRemoteRegistry) SupportsAccountCostByGroup(provider *SupplierProvider) bool {
+	client, err := r.client(provider)
+	if err != nil {
+		return false
+	}
+	_, ok := client.(SupplierProviderRemoteAccountCostByGroupClient)
+	return ok
 }
 
 func (r *SupplierProviderRemoteRegistry) FetchRechargeAmount(ctx context.Context, provider *SupplierProvider, password string, day time.Time) (float64, error) {
