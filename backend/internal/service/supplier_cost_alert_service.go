@@ -7,6 +7,7 @@ import (
 
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/shopspring/decimal"
 )
 
@@ -398,7 +399,7 @@ func (s *SupplierCostAlertService) dispatchAccount(ctx context.Context, event Su
 	if s.dispatcher == nil {
 		return
 	}
-	_ = s.dispatcher.Dispatch(ctx, SupplierBalanceAlertEvent{
+	if err := s.dispatcher.Dispatch(ctx, SupplierBalanceAlertEvent{
 		ProviderID:   event.ProviderID,
 		ProviderName: event.ProviderName,
 		EventType:    event.EventType,
@@ -411,14 +412,17 @@ func (s *SupplierCostAlertService) dispatchAccount(ctx context.Context, event Su
 		AccountID:    event.AccountID,
 		AccountName:  event.AccountName,
 		UpstreamKey:  event.UpstreamKey,
-	})
+	}); err != nil {
+		logger.LegacyPrintf("supplier_cost_alert", "dispatch account cost alert failed provider_id=%d account_id=%d event_type=%s err=%v",
+			event.ProviderID, event.AccountID, event.EventType, err)
+	}
 }
 
 func (s *SupplierCostAlertService) dispatch(ctx context.Context, event SupplierCostAlertEvent) {
 	if s.dispatcher == nil {
 		return
 	}
-	_ = s.dispatcher.Dispatch(ctx, SupplierBalanceAlertEvent{
+	if err := s.dispatcher.Dispatch(ctx, SupplierBalanceAlertEvent{
 		ProviderID:   event.ProviderID,
 		ProviderCode: event.ProviderCode,
 		ProviderName: event.ProviderName,
@@ -429,7 +433,10 @@ func (s *SupplierCostAlertService) dispatch(ctx context.Context, event SupplierC
 		ObservedAt:   event.ObservedAt,
 		ResolvedAt:   event.ResolvedAt,
 		LastSeenAt:   event.LastSeenAt,
-	})
+	}); err != nil {
+		logger.LegacyPrintf("supplier_cost_alert", "dispatch supplier cost alert failed provider_id=%d event_type=%s err=%v",
+			event.ProviderID, event.EventType, err)
+	}
 }
 
 func validateSupplierCostAlertAmount(value decimal.Decimal) error {
