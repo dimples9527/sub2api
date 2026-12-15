@@ -173,3 +173,63 @@ export async function upsertAccountCostAlertOverride(
 export async function deleteAccountCostAlertOverride(accountID: number): Promise<void> {
   await apiClient.delete(`/admin/supplier-management/cost-alert/account-overrides/${accountID}`)
 }
+
+/** 上游花费去向分析：某个上游账号在某一天的额外上游花费。 */
+export interface SupplierAccountCostAttributionRow {
+  stat_date: string
+  provider_id: number
+  provider_name: string
+  account_id: number
+  account_name: string
+  upstream_account_key: string
+  local_account_id: number
+  local_account_name: string
+  local_account_schedulable: boolean
+  upstream_cost: number
+  upstream_rate: number
+  usage_cost: number
+  expected_cost: number
+  extra_cost: number
+  standard_cost: number
+  revenue: number
+  requests: number
+  health_test_count: number
+  health_failed_count: number
+  health_models: string
+  last_health_checked_at?: string | null
+  reason_code: string
+}
+
+export interface SupplierAccountCostAttributionSummary {
+  upstream_cost: number
+  expected_cost: number
+  usage_cost: number
+  extra_cost: number
+  total_accounts: number
+  abnormal_account_count: number
+  idle_account_count: number
+  health_test_count: number
+}
+
+export interface SupplierAccountCostAttributionResult {
+  date: string
+  items: SupplierAccountCostAttributionRow[]
+  summary: SupplierAccountCostAttributionSummary
+}
+
+export interface SupplierAccountCostAttributionParams {
+  date?: string
+  provider_id?: number
+  search?: string
+  only_abnormal?: boolean
+}
+
+export async function listAccountCostAttribution(
+  params: SupplierAccountCostAttributionParams = {}
+): Promise<SupplierAccountCostAttributionResult> {
+  const { data } = await apiClient.get<SupplierAccountCostAttributionResult>(
+    '/admin/supplier-management/account-cost-attribution',
+    { params: { ...params, only_abnormal: params.only_abnormal ? 'true' : undefined } }
+  )
+  return data
+}

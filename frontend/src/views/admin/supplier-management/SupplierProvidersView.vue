@@ -89,10 +89,10 @@
         <button
           class="sp-button small ghost"
           type="button"
-          :disabled="balanceSummaryLoading"
+          :disabled="balanceSummaryLoading || costAttributionLoading"
           data-test="supplier-balance-summary-refresh"
-          @click="loadBalanceSummary"
-        >{{ balanceSummaryLoading ? '加载中…' : '刷新' }}</button>
+          @click="refreshSummaryPanel"
+        >{{ balanceSummaryLoading || costAttributionLoading ? '加载中…' : '刷新' }}</button>
       </header>
       <div class="sp-panel-body sp-balance-summary-body">
         <div v-if="balanceSummaryLoading" class="sp-balance-summary-loading">余额汇总加载中…</div>
@@ -126,6 +126,46 @@
           </article>
         </div>
         <div v-else class="sp-balance-summary-loading">暂无每日同步快照数据，待供应商同步任务写入后展示</div>
+        <div
+          v-if="!balanceSummaryLoading && costAttributionSummary"
+          class="sp-cost-attribution-summary"
+          data-test="supplier-cost-attribution-summary"
+        >
+          <header class="sp-cost-attribution-head">
+            <div>
+              <strong>上游花费诊断</strong>
+              <span>{{ costAttributionDate || balanceSummary?.today?.date || '今日' }} · 上游成本 − 本地用量按账号倍率折算 = 额外花费；差额为正说明存在健康守护测试等用量外消耗</span>
+            </div>
+            <router-link class="sp-cost-attribution-link" to="/admin/supplier-management/cost-attribution">查看明细 →</router-link>
+          </header>
+          <div class="sp-attribution-summary-grid" data-test="supplier-attribution-summary-grid">
+            <article class="sp-attribution-summary-card upstream" data-test="supplier-attribution-upstream">
+              <span class="sp-attribution-label">上游成本合计</span>
+              <strong>{{ currency(costAttributionSummary.upstream_cost) }}</strong>
+              <small>{{ costAttributionSummary.total_accounts }} 个有上游扣费账号</small>
+            </article>
+            <article class="sp-attribution-summary-card expected" data-test="supplier-attribution-expected">
+              <span class="sp-attribution-label">用量折算成本</span>
+              <strong>{{ currency(costAttributionSummary.expected_cost) }}</strong>
+              <small>本地用量 × 上游账号倍率</small>
+            </article>
+            <article class="sp-attribution-summary-card extra" data-test="supplier-attribution-extra">
+              <span class="sp-attribution-label">额外花费合计</span>
+              <strong>{{ currency(costAttributionSummary.extra_cost) }}</strong>
+              <small>正差额账号 {{ costAttributionSummary.abnormal_account_count }} 个</small>
+            </article>
+            <article class="sp-attribution-summary-card health" data-test="supplier-attribution-health">
+              <span class="sp-attribution-label">健康守护测试</span>
+              <strong>{{ formatSummaryCount(costAttributionSummary.health_test_count) }} 次</strong>
+              <small>当日账号守护测试调用</small>
+            </article>
+            <article class="sp-attribution-summary-card idle" data-test="supplier-attribution-idle">
+              <span class="sp-attribution-label">无本地用量账号</span>
+              <strong>{{ costAttributionSummary.idle_account_count }} 个</strong>
+              <small>有上游成本但无用户请求</small>
+            </article>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1225,6 +1265,7 @@ import Toggle from '@/components/common/Toggle.vue'
 import supplierProvidersAPI, { type SupplierProvider, type SupplierProviderSummary, type SupplierProviderUpsertPayload, type SupplierProviderCostTrendPoint, type SupplierProviderCostBreakdown, type SupplierProviderCostBackfillResult, type SupplierProviderAuthStatusResult, type SupplierProviderAuthHistoryResult, type SupplierProviderAuthEventType, type SupplierProviderBalanceSummary, type SupplierProviderUpstreamSession } from '@/api/admin/supplierProviders'
 import supplierProviderTypesAPI, { type SupplierProviderType, type SupplierProviderTypeUpsertPayload } from '@/api/admin/supplierProviderTypes'
 import { streamSupplierProviderSync, testProviderEndpoint, type SupplierProviderEndpointTestResult, type SupplierSyncProgressEvent, type SupplierSyncProgressStage, type SupplierSyncScope } from '@/api/admin/supplierProviderData'
+import { listAccountCostAttribution, type SupplierAccountCostAttributionSummary } from '@/api/admin/supplierAccountCost'
 import { useAppStore } from '@/stores/app'
 import type { Column } from '@/components/common/types'
 
@@ -1363,6 +1404,9 @@ const costBreakdownLoading = ref(false)
 const costDialogVisible = ref(false)
 const balanceSummary = ref<SupplierProviderBalanceSummary | null>(null)
 const balanceSummaryLoading = ref(false)
+const costAttributionSummary = ref<SupplierAccountCostAttributionSummary | null>(null)
+const costAttributionDate = ref('')
+const costAttributionLoading = ref(false)
 const costTrendPoints = ref<SupplierProviderCostTrendPoint[]>([])
 const costTrendBreakdown = ref<SupplierProviderCostBreakdown[]>([])
 const deviationThreshold = ref(0.5) // 当前已应用并持久化的阈值
@@ -2135,7 +2179,7 @@ watch(search, () => {
 onMounted(async () => {
   await loadProviderTypes()
   await loadCostDeviationSettings()
-  await Promise.all([loadProviders(), loadCostTrendData(), loadCostBreakdownData(), loadBalanceSummary()])
+  await Promise.all([loadProviders(), loadCostTrendData(), loadCostBreakdownData(), refreshSummaryPanel()])
   // 会话检查需要逐个请求上游，放到列表渲染之后异步执行，避免拖慢首屏。
   void loadUpstreamSessions()
   await openProviderFromQuery()
@@ -2371,6 +2415,23 @@ async function loadBalanceSummary() {
   }
 }
 
+async function loadCostAttributionSummary() {
+  costAttributionLoading.value = true
+  try {
+    const result = await listAccountCostAttribution({ only_abnormal: false })
+    costAttributionSummary.value = result.summary || null
+    costAttributionDate.value = result.date || ''
+  } catch {
+    costAttributionSummary.value = null
+  } finally {
+    costAttributionLoading.value = false
+  }
+}
+
+async function refreshSummaryPanel() {
+  await Promise.all([loadBalanceSummary(), loadCostAttributionSummary()])
+}
+
 function notifyCostBackfillResult(result: SupplierProviderCostBackfillResult) {
   const success = Number(result?.success_count || 0)
   const failed = Number(result?.failed_count || 0)
@@ -2582,7 +2643,7 @@ function authDurationTone(durationMs?: number): string {
 }
 
 async function refreshProvidersView() {
-  await Promise.all([loadProviders(), loadCostTrendData(), loadCostBreakdownData(), loadBalanceSummary()])
+  await Promise.all([loadProviders(), loadCostTrendData(), loadCostBreakdownData(), refreshSummaryPanel()])
 }
 
 function formatCostTrendLabel(date: string) {
@@ -3277,6 +3338,10 @@ function currency(value: number): string {
   return `¥ ${numericValue(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
 }
 
+function formatSummaryCount(value: number): string {
+  return numericValue(value).toLocaleString('zh-CN')
+}
+
 function numericValue(value: unknown): number {
   const number = Number(value)
   return Number.isFinite(number) ? number : 0
@@ -3586,7 +3651,7 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 .sp-balance-summary-body {
-  padding: 0.9rem 1rem 1rem;
+  padding: 0.65rem 0.8rem 0.75rem;
 }
 
 .sp-balance-summary-loading {
@@ -3599,7 +3664,7 @@ function errorMessage(err: unknown, fallback: string): string {
 .sp-balance-summary-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .sp-balance-summary-card {
@@ -3607,11 +3672,11 @@ function errorMessage(err: unknown, fallback: string): string {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.1rem;
   overflow: hidden;
-  padding: 0.8rem 0.9rem 0.8rem 1rem;
+  padding: 0.5rem 0.6rem 0.5rem 0.75rem;
   border: 1px solid var(--sp-line);
-  border-radius: 0.75rem;
+  border-radius: 0.6rem;
   background: var(--sp-panel-2, var(--sp-panel));
 }
 
@@ -3631,20 +3696,99 @@ function errorMessage(err: unknown, fallback: string): string {
 
 .sp-balance-summary-label {
   color: var(--sp-muted);
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 700;
 }
 
 .sp-balance-summary-value {
   color: var(--sp-text);
-  font-size: 1.3rem;
+  font-size: 1.02rem;
   font-weight: 800;
   letter-spacing: -0.01em;
+  line-height: 1.25;
 }
 
 .sp-balance-summary-foot {
   color: var(--sp-muted);
-  font-size: 0.66rem;
+  font-size: 0.6rem;
+  line-height: 1.3;
+}
+
+.sp-cost-attribution-summary {
+  margin-top: 0.65rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--sp-line);
+}
+
+.sp-cost-attribution-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.45rem;
+  font-size: 0.68rem;
+  color: var(--sp-muted);
+}
+
+.sp-cost-attribution-head strong {
+  margin-right: 0.4rem;
+  color: var(--sp-text);
+  font-size: 0.74rem;
+}
+
+.sp-cost-attribution-link {
+  color: var(--sp-blue, #3b82f6);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.sp-attribution-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.sp-attribution-summary-card {
+  --sp-attribution-accent: var(--sp-blue, #3b82f6);
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  padding: 0.42rem 0.55rem;
+  border: 1px solid var(--sp-line);
+  border-left: 3px solid var(--sp-attribution-accent);
+  border-radius: 0.5rem;
+  background: var(--sp-panel-2, var(--sp-panel));
+}
+
+.sp-attribution-summary-card.upstream { --sp-attribution-accent: var(--sp-orange, #ea580c); }
+.sp-attribution-summary-card.expected { --sp-attribution-accent: var(--sp-blue, #3b82f6); }
+.sp-attribution-summary-card.extra { --sp-attribution-accent: var(--sp-red, #dc2626); }
+.sp-attribution-summary-card.health { --sp-attribution-accent: var(--sp-violet, #7c3aed); }
+.sp-attribution-summary-card.idle { --sp-attribution-accent: var(--sp-muted, #6b7280); }
+
+.sp-attribution-label {
+  color: var(--sp-muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.sp-attribution-summary-card strong {
+  color: var(--sp-text);
+  font-size: 0.92rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.sp-attribution-summary-card.extra strong {
+  color: var(--sp-red, #dc2626);
+}
+
+.sp-attribution-summary-card small {
+  color: var(--sp-muted);
+  font-size: 0.58rem;
+  line-height: 1.3;
 }
 
 /* 详情抽屉：上游充值记录 */
@@ -3741,7 +3885,8 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 @media (max-width: 1100px) {
-  .sp-balance-summary-grid {
+  .sp-balance-summary-grid,
+  .sp-attribution-summary-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
@@ -3753,8 +3898,29 @@ function errorMessage(err: unknown, fallback: string): string {
   卡片本身是 overflow: hidden，不给折行的话超宽金额会被直接裁掉、看不到数。
 */
 @media (max-width: 560px) {
-  .sp-balance-summary-grid {
+  .sp-balance-summary-grid,
+  .sp-attribution-summary-grid {
     gap: 0.35rem;
+  }
+
+  .sp-attribution-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sp-attribution-summary-card {
+    padding: 0.36rem 0.4rem;
+  }
+
+  .sp-attribution-summary-card strong {
+    font-size: 0.74rem;
+  }
+
+  .sp-attribution-summary-card small {
+    display: none;
+  }
+
+  .sp-cost-attribution-head span {
+    display: none;
   }
 
   .sp-balance-summary-body { padding: 0.65rem 0.5rem 0.7rem; }

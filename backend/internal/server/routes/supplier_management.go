@@ -11,6 +11,7 @@ func registerSupplierManagementRoutes(admin *gin.RouterGroup, h *handler.Handler
 		// 账号成本明细与事件不挂在 /providers 下：那里已有 /providers/:id，
 		// 再注册同段静态路径会与 Gin 的参数路由冲突。
 		supplier.GET("/account-costs", h.Admin.SupplierProviderSync.ListAccountCosts)
+		supplier.GET("/account-cost-attribution", h.Admin.SupplierProviderSync.ListAccountCostAttribution)
 		supplier.GET("/account-cost-events", h.Admin.SupplierProviderSync.ListAccountCostAlertEvents)
 		providerTypes := supplier.Group("/provider-types")
 		{

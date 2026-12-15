@@ -37,63 +37,63 @@ type SupplierProviderAccountBindingGroup struct {
 // 「疑似就是它」的本地账号，让页面仍能显示本地账号名、并允许快捷改名把它对齐。
 // 只在未匹配、且能唯一确定（该供应商未匹配上游账号与孤儿本地账号都恰好 1 个、名字互为前缀）时有值。
 type SupplierProviderAccount struct {
-	ID                                   int64                                 `json:"id"`
-	ProviderID                           int64                                 `json:"provider_id"`
-	ProviderName                         string                                `json:"provider_name"`
-	UpstreamKey                          string                                `json:"upstream_account_key"`
-	Name                                 string                                `json:"name"`
-	Status                               string                                `json:"status"`
-	GroupKey                             string                                `json:"group_key"`
-	GroupName                            string                                `json:"group_name"`
-	Platform                             string                                `json:"platform,omitempty"`
-	RateMultiplier                       float64                               `json:"rate_multiplier"`
-	RawStatus                            string                                `json:"raw_status"`
-	Active                               bool                                  `json:"active"`
-	LastSeenAt                           time.Time                             `json:"last_seen_at"`
-	InactiveAt                           *time.Time                            `json:"inactive_at,omitempty"`
-	LocalAccountMatchStatus              string                                `json:"local_account_match_status"`
-	LocalAccountMatchCount               int                                   `json:"local_account_match_count"`
-	AutoMatchStatus                      string                                `json:"auto_match_status,omitempty"`
-	MatchedUpstreamName                  string                                `json:"matched_upstream_name,omitempty"`
-	NameChangePending                    bool                                  `json:"name_change_pending"`
-	SuspectedLocalAccountID              *int64                                `json:"suspected_local_account_id,omitempty"`
-	SuspectedLocalAccountName            string                                `json:"suspected_local_account_name,omitempty"`
-	LocalAccountID                       *int64                                `json:"local_account_id,omitempty"`
-	LocalAccountName                     string                                `json:"local_account_name,omitempty"`
-	LocalAccountPlatform                 string                                `json:"local_account_platform,omitempty"`
-	LocalAccountType                     string                                `json:"local_account_type,omitempty"`
-	PlatformOverride                     string                                `json:"platform_override,omitempty"`
-	EffectivePlatform                    string                                `json:"effective_platform,omitempty"`
-	LocalAccountPriority                 *int                                  `json:"local_account_priority,omitempty"`
-	LocalAccountStatus                   string                                `json:"local_account_status,omitempty"`
-	LocalAccountSchedulable              *bool                                 `json:"local_account_schedulable,omitempty"`
-	LocalAccountLastTestStatus           string                                `json:"local_account_last_test_status,omitempty"`
-	LocalAccountLastTestedAt             string                                `json:"local_account_last_tested_at,omitempty"`
-	LocalAccountLastTestError            string                                `json:"local_account_last_test_error,omitempty"`
-	LocalAccountLastTestLatencyMs        int64                                 `json:"local_account_last_test_latency_ms,omitempty"`
-	LocalAccountHealthGuardLastCheckedAt string                                `json:"local_account_health_guard_last_checked_at,omitempty"`
-	LocalAccountHealthGuardFailureCount  int                                   `json:"local_account_health_guard_failure_count,omitempty"`
-	LocalAccountHealthGuardHealthyCount  int                                   `json:"local_account_health_guard_healthy_count,omitempty"`
-	LocalAccountRecentHealthSampleCount  int                                   `json:"local_account_recent_health_sample_count,omitempty"`
-	LocalAccountRecentHealthSuccessCount int                                   `json:"local_account_recent_health_success_count,omitempty"`
-	LocalAccountRecentHealthAvgLatencyMs int64                                 `json:"local_account_recent_health_avg_latency_ms,omitempty"`
-	LocalAccountMaxSessions              int                                   `json:"local_account_max_sessions,omitempty"`
-	LocalAccountActiveSessions           *int                                  `json:"local_account_active_sessions,omitempty"`
+	ID                                   int64      `json:"id"`
+	ProviderID                           int64      `json:"provider_id"`
+	ProviderName                         string     `json:"provider_name"`
+	UpstreamKey                          string     `json:"upstream_account_key"`
+	Name                                 string     `json:"name"`
+	Status                               string     `json:"status"`
+	GroupKey                             string     `json:"group_key"`
+	GroupName                            string     `json:"group_name"`
+	Platform                             string     `json:"platform,omitempty"`
+	RateMultiplier                       float64    `json:"rate_multiplier"`
+	RawStatus                            string     `json:"raw_status"`
+	Active                               bool       `json:"active"`
+	LastSeenAt                           time.Time  `json:"last_seen_at"`
+	InactiveAt                           *time.Time `json:"inactive_at,omitempty"`
+	LocalAccountMatchStatus              string     `json:"local_account_match_status"`
+	LocalAccountMatchCount               int        `json:"local_account_match_count"`
+	AutoMatchStatus                      string     `json:"auto_match_status,omitempty"`
+	MatchedUpstreamName                  string     `json:"matched_upstream_name,omitempty"`
+	NameChangePending                    bool       `json:"name_change_pending"`
+	SuspectedLocalAccountID              *int64     `json:"suspected_local_account_id,omitempty"`
+	SuspectedLocalAccountName            string     `json:"suspected_local_account_name,omitempty"`
+	LocalAccountID                       *int64     `json:"local_account_id,omitempty"`
+	LocalAccountName                     string     `json:"local_account_name,omitempty"`
+	LocalAccountPlatform                 string     `json:"local_account_platform,omitempty"`
+	LocalAccountType                     string     `json:"local_account_type,omitempty"`
+	PlatformOverride                     string     `json:"platform_override,omitempty"`
+	EffectivePlatform                    string     `json:"effective_platform,omitempty"`
+	LocalAccountPriority                 *int       `json:"local_account_priority,omitempty"`
+	LocalAccountStatus                   string     `json:"local_account_status,omitempty"`
+	LocalAccountSchedulable              *bool      `json:"local_account_schedulable,omitempty"`
+	LocalAccountLastTestStatus           string     `json:"local_account_last_test_status,omitempty"`
+	LocalAccountLastTestedAt             string     `json:"local_account_last_tested_at,omitempty"`
+	LocalAccountLastTestError            string     `json:"local_account_last_test_error,omitempty"`
+	LocalAccountLastTestLatencyMs        int64      `json:"local_account_last_test_latency_ms,omitempty"`
+	LocalAccountHealthGuardLastCheckedAt string     `json:"local_account_health_guard_last_checked_at,omitempty"`
+	LocalAccountHealthGuardFailureCount  int        `json:"local_account_health_guard_failure_count,omitempty"`
+	LocalAccountHealthGuardHealthyCount  int        `json:"local_account_health_guard_healthy_count,omitempty"`
+	LocalAccountRecentHealthSampleCount  int        `json:"local_account_recent_health_sample_count,omitempty"`
+	LocalAccountRecentHealthSuccessCount int        `json:"local_account_recent_health_success_count,omitempty"`
+	LocalAccountRecentHealthAvgLatencyMs int64      `json:"local_account_recent_health_avg_latency_ms,omitempty"`
+	LocalAccountMaxSessions              int        `json:"local_account_max_sessions,omitempty"`
+	LocalAccountActiveSessions           *int       `json:"local_account_active_sessions,omitempty"`
 	// UpstreamCost / LocalCost 是「统计日」口径的成本：
 	// 上游取 key 级用量接口的 today_actual_cost，本地取 usage_logs.actual_cost 累加。
 	// 为 nil 表示取不到（上游 key 标识不是数字 ID、接口未开放等），不要用 0 冒充 ——
 	// 0 会被读成「上游确实没花钱」，把对不上的问题掩盖掉。
-	UpstreamCost *float64 `json:"upstream_cost,omitempty"`
-	LocalCost    *float64 `json:"local_cost,omitempty"`
-	GroupStatus                          string                                `json:"group_status,omitempty"`
-	BindingGroups                        []SupplierProviderAccountBindingGroup `json:"binding_groups"`
-	SupplierCurrentBalance               float64                               `json:"supplier_current_balance"`
-	SupplierTodayCost                    float64                               `json:"supplier_today_cost"`
-	SupplierEstimatedDays                *float64                              `json:"supplier_estimated_days,omitempty"`
-	GroupRecordID                        *int64                                `json:"group_record_id,omitempty"`
-	GroupRecordDeleteEligible            bool                                  `json:"group_record_delete_eligible"`
-	AccountRecordDeleteEligible          bool                                  `json:"account_record_delete_eligible"`
-	Remark                               string                                `json:"remark,omitempty"`
+	UpstreamCost                *float64                              `json:"upstream_cost,omitempty"`
+	LocalCost                   *float64                              `json:"local_cost,omitempty"`
+	GroupStatus                 string                                `json:"group_status,omitempty"`
+	BindingGroups               []SupplierProviderAccountBindingGroup `json:"binding_groups"`
+	SupplierCurrentBalance      float64                               `json:"supplier_current_balance"`
+	SupplierTodayCost           float64                               `json:"supplier_today_cost"`
+	SupplierEstimatedDays       *float64                              `json:"supplier_estimated_days,omitempty"`
+	GroupRecordID               *int64                                `json:"group_record_id,omitempty"`
+	GroupRecordDeleteEligible   bool                                  `json:"group_record_delete_eligible"`
+	AccountRecordDeleteEligible bool                                  `json:"account_record_delete_eligible"`
+	Remark                      string                                `json:"remark,omitempty"`
 }
 
 // SupplierAccountAutoMatchResult 是一次「上游账号 → 本地账号」绑定扫描的结果。
@@ -302,6 +302,8 @@ type SupplierProviderDataRepository interface {
 	UpsertAccountCosts(ctx context.Context, providerID int64, statDay time.Time, rows []SupplierProviderAccountCostRow, syncedAt time.Time) error
 	// ListAccountCosts 按天查询 key 级成本快照，供账号成本明细页使用。
 	ListAccountCosts(ctx context.Context, params SupplierAccountCostListParams) (SupplierAccountCostListResult, error)
+	// ListAccountCostAttribution 查询单日上游花费去向，供「上游花费诊断」页面展示。
+	ListAccountCostAttribution(ctx context.Context, params SupplierAccountCostAttributionParams) (SupplierAccountCostAttributionResult, error)
 	// ListAccountCostAlertEvents 查询账号级超额事件历史。
 	ListAccountCostAlertEvents(ctx context.Context, params SupplierAccountCostAlertListParams) (SupplierAccountCostAlertListResult, error)
 	// GetBalanceDeltaForDay 获取指定供应商指定统计日的余额消耗量（当天开始余额 - 当天结束余额），
@@ -484,8 +486,8 @@ const (
 	SupplierSyncScopeGroupCost = "group_cost"
 	// SupplierSyncScopeAccountCost 拉取「按上游账号」的当日成本，驱动账号成本列与账号级超额预警。
 	SupplierSyncScopeAccountCost = "account_cost"
-	SupplierSyncScopeMonitor   = "monitor"
-	SupplierSyncScopeAll       = "all"
+	SupplierSyncScopeMonitor     = "monitor"
+	SupplierSyncScopeAll         = "all"
 )
 
 type SupplierProviderSyncService struct {
@@ -1215,7 +1217,6 @@ func (s *SupplierProviderSyncService) ListGroupCosts(ctx context.Context, params
 	}
 	return s.dataRepo.ListGroupCosts(ctx, params)
 }
-
 
 // SyncAllEnabledGroupCosts 依次拉取所有启用供应商的分组花费明细。
 //

@@ -75,6 +75,24 @@ func (s *supplierRateGuardChangeLogDataRepoStub) ListAccountCosts(context.Contex
 	return SupplierAccountCostListResult{}, nil
 }
 
+// 上游花费诊断查询：桩不参与断言，返回空结果即可。
+
+func (s *supplierProviderDataRepoStub) ListAccountCostAttribution(context.Context, SupplierAccountCostAttributionParams) (SupplierAccountCostAttributionResult, error) {
+	return SupplierAccountCostAttributionResult{}, nil
+}
+
+func (s *supplierProviderMonitorAutoMatchDataStub) ListAccountCostAttribution(context.Context, SupplierAccountCostAttributionParams) (SupplierAccountCostAttributionResult, error) {
+	return SupplierAccountCostAttributionResult{}, nil
+}
+
+func (s *supplierProviderRateDataRepoStub) ListAccountCostAttribution(context.Context, SupplierAccountCostAttributionParams) (SupplierAccountCostAttributionResult, error) {
+	return SupplierAccountCostAttributionResult{}, nil
+}
+
+func (s *supplierRateGuardChangeLogDataRepoStub) ListAccountCostAttribution(context.Context, SupplierAccountCostAttributionParams) (SupplierAccountCostAttributionResult, error) {
+	return SupplierAccountCostAttributionResult{}, nil
+}
+
 // 账号级阈值配置的读写：测试桩返回零值。
 func (s *supplierCostAlertRepoStub) GetAccountCostAlertSettings(context.Context) (*SupplierAccountCostAlertSettings, error) {
 	return nil, nil

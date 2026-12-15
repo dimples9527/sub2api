@@ -11,6 +11,7 @@ const providerViewMocks = vi.hoisted(() => ({
   listCostTrends: vi.fn(),
   backfillCostTrends: vi.fn(),
   getBalanceSummary: vi.fn(),
+  listAccountCostAttribution: vi.fn(),
   listProviderTypes: vi.fn(),
   updateProvider: vi.fn(),
   refreshToken: vi.fn(),
@@ -60,6 +61,10 @@ vi.mock('@/api/admin/supplierProviders', () => ({
   },
 }))
 
+
+vi.mock('@/api/admin/supplierAccountCost', () => ({
+  listAccountCostAttribution: providerViewMocks.listAccountCostAttribution,
+}))
 
 vi.mock('@/api/admin/supplierProviderTypes', () => ({
   default: {
@@ -316,6 +321,20 @@ describe('SupplierProvidersView payload normalization', () => {
       today: { date: '2026-08-14', balance: 170, local_cost: 52.2, upstream_cost: 72.5 },
       previous: { date: '2026-08-13', balance: 140, local_cost: 48, upstream_cost: 58 },
       history: { first_date: '2026-08-01', days: 14, total_balance: 2400, total_cost: 620 },
+    })
+    providerViewMocks.listAccountCostAttribution.mockResolvedValue({
+      date: '2026-08-14',
+      items: [],
+      summary: {
+        upstream_cost: 72.5,
+        expected_cost: 40,
+        usage_cost: 40,
+        extra_cost: 12.3,
+        total_accounts: 13,
+        abnormal_account_count: 4,
+        idle_account_count: 6,
+        health_test_count: 1580,
+      },
     })
     providerViewMocks.listProviders.mockResolvedValue({
       items: providerRows,
@@ -1209,6 +1228,10 @@ describe('SupplierProvidersView payload normalization', () => {
     // 历史卡是今日卡的同口径对比：上一统计日的本地成本，脚注保留区间累计成本。
     expect(wrapper.get('[data-test="supplier-cost-history"]').text()).toContain('48')
     expect(wrapper.get('[data-test="supplier-cost-history"]').text()).toContain('620')
+    expect(wrapper.get('[data-test="supplier-attribution-summary-grid"]').text()).toContain('上游成本合计')
+    expect(wrapper.get('[data-test="supplier-attribution-extra"]').text()).toContain('12.3')
+    expect(wrapper.get('[data-test="supplier-attribution-health"]').text()).toContain('1,580')
+    expect(supplierProvidersSource).toContain('to="/admin/supplier-management/cost-attribution"')
     expect(supplierProvidersSource).toContain('getBalanceSummary')
     expect(supplierProvidersSource).toContain('loadBalanceSummary')
   })

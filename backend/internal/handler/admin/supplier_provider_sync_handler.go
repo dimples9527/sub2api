@@ -31,6 +31,8 @@ type SupplierProviderSyncServicePort interface {
 	// ListAccountCosts / ListAccountCostAlertEvents 供账号成本明细页查询历史与超额事件。
 	ListAccountCosts(ctx context.Context, params service.SupplierAccountCostListParams) (service.SupplierAccountCostListResult, error)
 	ListAccountCostAlertEvents(ctx context.Context, params service.SupplierAccountCostAlertListParams) (service.SupplierAccountCostAlertListResult, error)
+	// ListAccountCostAttribution 供「上游花费诊断」页面查询单日花费去向。
+	ListAccountCostAttribution(ctx context.Context, params service.SupplierAccountCostAttributionParams) (service.SupplierAccountCostAttributionResult, error)
 	BackfillCosts(ctx context.Context, startDate, endDate string, providerID int64, trigger string) (service.SupplierProviderCostBackfillResult, error)
 	SyncAll(ctx context.Context, providerID int64, trigger string) (service.SupplierProviderSyncResult, error)
 	TestEndpoint(ctx context.Context, providerID int64, scope string) (service.SupplierProviderEndpointTestResult, error)
@@ -1270,6 +1272,33 @@ func (h *SupplierProviderSyncHandler) ListAccountCostAlertEvents(c *gin.Context)
 		SortOrder:  strings.TrimSpace(c.Query("sort_order")),
 		Page:       page,
 		PageSize:   pageSize,
+	})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// ListAccountCostAttribution 查询单日上游花费去向（上游花费诊断页）。
+// GET /supplier-management/account-cost-attribution
+func (h *SupplierProviderSyncHandler) ListAccountCostAttribution(c *gin.Context) {
+	var day time.Time
+	if raw := strings.TrimSpace(c.Query("date")); raw != "" {
+		parsed, ok := optionalSupplierSyncDay(raw)
+		if !ok {
+			response.ErrorFrom(c, badRequest("日期无效，需为 YYYY-MM-DD"))
+			return
+		}
+		day = parsed
+	} else {
+		day = time.Now()
+	}
+	result, err := h.syncService.ListAccountCostAttribution(c.Request.Context(), service.SupplierAccountCostAttributionParams{
+		Date:         day,
+		ProviderID:   parseOptionalInt64(c.Query("provider_id")),
+		Search:       strings.TrimSpace(c.Query("search")),
+		OnlyAbnormal: strings.EqualFold(strings.TrimSpace(c.Query("only_abnormal")), "true"),
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)

@@ -107,6 +107,10 @@ func (s *supplierProviderSyncHandlerSyncStub) ListAccountCostAlertEvents(context
 	return service.SupplierAccountCostAlertListResult{}, nil
 }
 
+func (s *supplierProviderSyncHandlerSyncStub) ListAccountCostAttribution(context.Context, service.SupplierAccountCostAttributionParams) (service.SupplierAccountCostAttributionResult, error) {
+	return service.SupplierAccountCostAttributionResult{}, nil
+}
+
 func (s *supplierProviderSyncHandlerSyncStub) BackfillCosts(_ context.Context, startDate, endDate string, providerID int64, _ string) (service.SupplierProviderCostBackfillResult, error) {
 	s.calledScope = service.SupplierSyncScopeCost
 	return service.SupplierProviderCostBackfillResult{

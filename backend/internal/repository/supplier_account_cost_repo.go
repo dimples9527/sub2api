@@ -2,10 +2,12 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/shopspring/decimal"
 )
@@ -283,4 +285,185 @@ func (r *supplierProviderDataRepository) ListAccountCostAlertEvents(ctx context.
 		return service.SupplierAccountCostAlertListResult{}, fmt.Errorf("iterate supplier account cost alert events: %w", err)
 	}
 	return service.SupplierAccountCostAlertListResult{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
+}
+
+// ListAccountCostAttribution 汇总单日上游花费去向：按上游账号对比「上游实际成本」与
+// 「本地用户用量按上游账号倍率折算的成本」，并附带当天健康守护测试次数与最近检查时间。
+//
+// 只返回当天上游成本 > 0 的账号：没有上游扣费的账号不会产生「花费去向」问题。
+// 查询按应用时区划分自然日，与账号成本日表、usage_logs 的日期口径保持一致。
+func (r *supplierProviderDataRepository) ListAccountCostAttribution(ctx context.Context, params service.SupplierAccountCostAttributionParams) (service.SupplierAccountCostAttributionResult, error) {
+	day := params.Date
+	if day.IsZero() {
+		day = time.Now()
+	}
+	statDate := supplierStatDate(day)
+	result := service.SupplierAccountCostAttributionResult{
+		Date:  statDate.Format("2006-01-02"),
+		Items: make([]service.SupplierAccountCostAttributionRow, 0),
+	}
+	if !r.supplierAccountCostTableReady(ctx) {
+		return result, nil
+	}
+	dayStart := timezone.StartOfDay(day)
+	dayEnd := dayStart.AddDate(0, 0, 1)
+
+	where := []string{"p.deleted_at IS NULL", "c.stat_date = $1", "c.upstream_cost > 0"}
+	args := []any{statDate}
+	if params.ProviderID > 0 {
+		args = append(args, params.ProviderID)
+		where = append(where, fmt.Sprintf("c.provider_id = $%d", len(args)))
+	}
+	if search := strings.TrimSpace(params.Search); search != "" {
+		args = append(args, "%"+search+"%")
+		n := len(args)
+		where = append(where, fmt.Sprintf("(spa.name ILIKE $%d OR spa.upstream_account_key ILIKE $%d OR COALESCE(la.name, '') ILIKE $%d OR p.name ILIKE $%d)", n, n, n, n))
+	}
+	args = append(args, dayStart, dayEnd)
+	startArg := len(args) - 1
+	endArg := len(args)
+
+	rows, err := r.db.QueryContext(ctx, `
+WITH usage_agg AS (
+  SELECT ul.account_id,
+         COUNT(*) AS requests,
+         COALESCE(SUM(ul.actual_cost), 0) AS revenue,
+         COALESCE(SUM(COALESCE(ul.account_stats_cost, ul.total_cost * ul.account_rate_multiplier)), 0) AS usage_cost,
+         COALESCE(SUM(ul.total_cost), 0) AS standard_cost
+  FROM usage_logs ul
+  WHERE ul.created_at >= $`+fmt.Sprintf("%d", startArg)+` AND ul.created_at < $`+fmt.Sprintf("%d", endArg)+`
+  GROUP BY ul.account_id
+), health_agg AS (
+  SELECT h.local_account_id,
+         COUNT(*) AS test_count,
+         COUNT(*) FILTER (WHERE h.status = 'failed') AS failed_count,
+         COALESCE(string_agg(DISTINCT NULLIF(h.model_id, ''), ','), '') AS test_models,
+         MAX(h.checked_at) AS last_checked_at
+  FROM supplier_account_health_history h
+  WHERE h.checked_at >= $`+fmt.Sprintf("%d", startArg)+` AND h.checked_at < $`+fmt.Sprintf("%d", endArg)+`
+  GROUP BY h.local_account_id
+)
+SELECT c.stat_date,
+       p.id, p.name,
+       spa.id, spa.name, spa.upstream_account_key,
+       COALESCE(spa.local_account_id, 0),
+       COALESCE(la.name, ''),
+       COALESCE(la.schedulable, FALSE),
+       c.upstream_cost,
+       COALESCE(spa.rate_multiplier, 0),
+       COALESCE(u.requests, 0),
+       COALESCE(u.revenue, 0),
+       COALESCE(u.usage_cost, 0),
+       COALESCE(u.standard_cost, 0),
+       COALESCE(h.test_count, 0),
+       COALESCE(h.failed_count, 0),
+       COALESCE(h.test_models, ''),
+       h.last_checked_at
+FROM supplier_provider_account_cost_daily c
+JOIN supplier_provider_accounts spa ON spa.id = c.account_id
+JOIN supplier_providers p ON p.id = spa.provider_id AND p.deleted_at IS NULL
+LEFT JOIN accounts la ON la.id = spa.local_account_id AND la.deleted_at IS NULL
+LEFT JOIN usage_agg u ON u.account_id = spa.local_account_id
+LEFT JOIN health_agg h ON h.local_account_id = spa.local_account_id
+WHERE `+strings.Join(where, " AND ")+`
+ORDER BY (c.upstream_cost - COALESCE(u.usage_cost, 0) * COALESCE(spa.rate_multiplier, 0)) DESC,
+         c.upstream_cost DESC, spa.id ASC`, args...)
+	if err != nil {
+		return service.SupplierAccountCostAttributionResult{}, fmt.Errorf("query supplier account cost attribution: %w", err)
+	}
+	defer rows.Close()
+
+	allRows := make([]service.SupplierAccountCostAttributionRow, 0)
+	for rows.Next() {
+		var item service.SupplierAccountCostAttributionRow
+		var statDay time.Time
+		var upstreamCost, upstreamRate, revenue, usageCost, standardCost float64
+		var lastChecked sql.NullTime
+		if scanErr := rows.Scan(
+			&statDay,
+			&item.ProviderID, &item.ProviderName,
+			&item.AccountID, &item.AccountName, &item.UpstreamKey,
+			&item.LocalAccountID,
+			&item.LocalAccount,
+			&item.LocalAccountSchedulable,
+			&upstreamCost,
+			&upstreamRate,
+			&item.Requests,
+			&revenue,
+			&usageCost,
+			&standardCost,
+			&item.HealthTestCount,
+			&item.HealthFailedCount,
+			&item.HealthModels,
+			&lastChecked,
+		); scanErr != nil {
+			return service.SupplierAccountCostAttributionResult{}, fmt.Errorf("scan supplier account cost attribution: %w", scanErr)
+		}
+		item.StatDate = statDay.Format("2006-01-02")
+		item.UpstreamCost = upstreamCost
+		item.UpstreamRate = upstreamRate
+		item.UsageCost = usageCost
+		item.ExpectedCost = usageCost * upstreamRate
+		item.ExtraCost = upstreamCost - item.ExpectedCost
+		item.StandardCost = standardCost
+		item.Revenue = revenue
+		if lastChecked.Valid {
+			value := lastChecked.Time
+			item.LastHealthCheckedAt = &value
+		}
+		item.ReasonCode = supplierAccountCostAttributionReason(item)
+		allRows = append(allRows, item)
+	}
+	if err := rows.Err(); err != nil {
+		return service.SupplierAccountCostAttributionResult{}, fmt.Errorf("iterate supplier account cost attribution: %w", err)
+	}
+
+	summary := service.SupplierAccountCostAttributionSummary{}
+	for _, item := range allRows {
+		summary.UpstreamCost += item.UpstreamCost
+		summary.ExpectedCost += item.ExpectedCost
+		summary.UsageCost += item.UsageCost
+		summary.HealthTestCount += item.HealthTestCount
+		if item.Requests == 0 {
+			summary.IdleAccountCount++
+		}
+		if item.ExtraCost > 0 {
+			summary.AbnormalAccountCount++
+			summary.ExtraCost += item.ExtraCost
+		}
+	}
+	summary.TotalAccounts = int64(len(allRows))
+
+	items := allRows
+	if params.OnlyAbnormal {
+		items = make([]service.SupplierAccountCostAttributionRow, 0, len(allRows))
+		for _, item := range allRows {
+			if item.ExtraCost > 1e-9 {
+				items = append(items, item)
+			}
+		}
+	}
+	result.Items = items
+	result.Summary = summary
+	return result, nil
+}
+
+func supplierAccountCostAttributionReason(item service.SupplierAccountCostAttributionRow) string {
+	hasExtra := item.ExtraCost > 1e-9
+	switch {
+	case item.LocalAccountID <= 0:
+		return service.SupplierCostAttributionReasonUnbound
+	case item.Requests == 0 && item.HealthTestCount > 0:
+		return service.SupplierCostAttributionReasonIdleHealth
+	case item.Requests == 0:
+		return service.SupplierCostAttributionReasonIdleNoHealth
+	case hasExtra && item.HealthTestCount > 0:
+		return service.SupplierCostAttributionReasonExtraHealth
+	case hasExtra:
+		return service.SupplierCostAttributionReasonExtra
+	case item.HealthTestCount > 0:
+		return service.SupplierCostAttributionReasonNormalHealth
+	default:
+		return service.SupplierCostAttributionReasonNormal
+	}
 }

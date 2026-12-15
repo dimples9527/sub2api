@@ -146,9 +146,23 @@
               <em>今日总成本</em>
               <b>{{ formatCNY(costTotals.local) }}</b>
             </span>
-            <span class="sp-account-cost-summary-item is-upstream">
+            <button
+              class="sp-account-cost-summary-item is-upstream sp-cost-summary-trigger"
+              type="button"
+              data-test="supplier-account-upstream-cost-trigger"
+              title="点击查看今日上游花费去向明细"
+              @click="openUpstreamCostDetail"
+            >
               <em>今日上游总成本</em>
               <b>{{ formatCNY(costTotals.upstream) }}</b>
+            </button>
+            <span
+              class="sp-account-cost-summary-item"
+              :class="costTotals.profit === null ? '' : costTotals.profit > 0 ? 'is-profit' : 'is-loss'"
+              title="各账号收益（本地 − 上游）之和，仅统计同时有上游与本地成本的账号；与顶部两个总成本之差可能因部分账号缺一侧数据而不相等"
+            >
+              <em>今日总收益</em>
+              <b>{{ costTotals.profit === null ? '—' : formatSignedCNY(costTotals.profit) }}</b>
             </span>
           </div>
           <!-- 刷新排在首位：这一排里只有它是「就地重取数据、不打开任何弹窗」的动作，
@@ -2143,6 +2157,73 @@
       @confirm="saveAutomationConfigDialog"
       @close="closeAutomationConfigDialog"
     />
+
+    <BaseDialog
+      :show="upstreamDetailVisible"
+      title="今日上游花费明细"
+      width="full"
+      @close="upstreamDetailVisible = false"
+    >
+      <div class="upstream-cost-detail" data-test="supplier-account-upstream-cost-dialog">
+        <div class="upstream-cost-detail-summary">
+          <div class="upstream-cost-detail-stat is-upstream">
+            <span>上游成本合计</span>
+            <strong>{{ formatCNY(upstreamDetailSummary.upstream_cost) }}</strong>
+          </div>
+          <div class="upstream-cost-detail-stat">
+            <span>用量折算成本</span>
+            <strong>{{ formatCNY(upstreamDetailSummary.expected_cost) }}</strong>
+          </div>
+          <div class="upstream-cost-detail-stat is-extra">
+            <span>额外花费合计</span>
+            <strong>{{ formatCNY(upstreamDetailSummary.extra_cost) }}</strong>
+          </div>
+          <div class="upstream-cost-detail-stat">
+            <span>健康守护测试</span>
+            <strong>{{ upstreamDetailSummary.health_test_count }} 次</strong>
+          </div>
+          <div class="upstream-cost-detail-stat">
+            <span>无本地用量账号</span>
+            <strong>{{ upstreamDetailSummary.idle_account_count }} 个</strong>
+          </div>
+        </div>
+        <p class="upstream-cost-detail-note">
+          统计范围：当前账号筛选结果{{ upstreamDetailDate ? ` · ${upstreamDetailDate}` : '' }}。口径：上游成本 − 本地用户用量 × 上游账号倍率 = 额外花费；额外花费常见来源为健康守护测试、未绑定本地账号或上游计费偏差。
+        </p>
+        <DataTable
+          :columns="upstreamAttributionColumns"
+          :data="upstreamDetailRows"
+          :loading="upstreamDetailLoading"
+          row-key="account_id"
+          :virtualize-threshold="500"
+        >
+          <template #cell-provider_name="{ row }">{{ row.provider_name }}</template>
+          <template #cell-account_name="{ row }">
+            <div class="sp-entity">{{ row.account_name || '—' }}</div>
+            <div class="sp-sub">本地账号 {{ row.local_account_name || '未绑定' }}<template v-if="row.local_account_id">（{{ row.local_account_schedulable ? '可调度' : '不可调度' }}）</template></div>
+          </template>
+          <template #cell-upstream_cost="{ row }">{{ formatCNY(row.upstream_cost) }}</template>
+          <template #cell-expected_cost="{ row }">{{ formatCNY(row.expected_cost) }}</template>
+          <template #cell-extra_cost="{ row }">
+            <span :class="row.extra_cost > 0 ? 'upstream-extra-cost is-extra' : 'upstream-extra-cost'">{{ formatSignedCNY(row.extra_cost) }}</span>
+          </template>
+          <template #cell-health="{ row }">
+            <template v-if="row.health_test_count > 0">
+              <div>{{ row.health_test_count }} 次</div>
+              <div class="sp-sub">{{ row.health_models || '—' }}</div>
+            </template>
+            <span v-else class="sp-sub">—</span>
+          </template>
+          <template #cell-reason="{ row }">
+            <span class="sp-status" :class="upstreamReasonTone(row.reason_code)">{{ upstreamReasonLabel(row.reason_code) }}</span>
+            <div class="sp-sub upstream-reason-detail">{{ upstreamReasonDetail(row) }}</div>
+          </template>
+          <template #empty>
+            <div class="sp-panel-body sp-empty-state">当前筛选下没有上游成本记录</div>
+          </template>
+        </DataTable>
+      </div>
+    </BaseDialog>
   </SupplierModuleLayout>
 </template>
 <script setup lang="ts">
@@ -2189,6 +2270,9 @@ import Icon from '@/components/icons/Icon.vue'
 import {
   getAccountCostAlertSettings,
   listAccountCostAlertOverrides,
+  listAccountCostAttribution,
+  type SupplierAccountCostAttributionRow,
+  type SupplierAccountCostAttributionSummary,
 } from '@/api/admin/supplierAccountCost'
 import { listAccountRateGuardUnbindLogs, listRuns, listTasks as listAutomationTasks } from '@/api/admin/supplierAutomation'
 // 「设为分组默认账号」要整份回写任务配置（更新接口是覆盖式的），所以还要拿到 updateTask。
@@ -2230,6 +2314,11 @@ import {
 } from '@/utils/platformColors'
 import { buildPlatformOptions } from '@/utils/platformOptions'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import {
+  costAttributionReasonDetail,
+  costAttributionReasonLabel,
+  costAttributionReasonTone,
+} from './costAttributionPresentation'
 import { cronToIntervalSeconds, formatDurationMinutes } from './supplierAutomationCron'
 import {
   batchBindResultSummary,
@@ -3606,16 +3695,20 @@ function accountMatchesProviderStatusFilter(
   return providerMatchesStatusFilter(provider, filter)
 }
 
+// 当前筛选下真正展示的账号集合：与表格分页共用同一份过滤结果，
+// 汇总、快捷筛选计数和分页才不会出现「总数包含被筛掉的行」的口径错位。
+const filteredAccounts = computed(() => accountSourceItems.value.filter(account => (
+  accountMatchesProviderStatusFilter(account, providerStatusFilter.value)
+  && accountMatchesQuickFilter(account, accountQuickFilter.value)
+)))
+
 function applyAccountQuickFilterPage() {
-  const filteredAccounts = accountSourceItems.value.filter(account => (
-    accountMatchesProviderStatusFilter(account, providerStatusFilter.value)
-    && accountMatchesQuickFilter(account, accountQuickFilter.value)
-  ))
-  total.value = filteredAccounts.length
+  const filtered = filteredAccounts.value
+  total.value = filtered.length
   const lastPage = Math.max(1, Math.ceil(total.value / pageSize.value))
   if (page.value > lastPage) page.value = lastPage
   const start = (page.value - 1) * pageSize.value
-  items.value = filteredAccounts.slice(start, start + pageSize.value)
+  items.value = filtered.slice(start, start + pageSize.value)
 }
 
 function selectAccountQuickFilter(filter: AccountQuickFilterKey) {
@@ -5125,18 +5218,103 @@ const schedulingAlertSummary = computed(() => {
   }
 })
 
+// 点击顶部「今日上游总成本」打开的明细弹窗：展示当前筛选账号的上游花费去向。
+const upstreamDetailVisible = ref(false)
+const upstreamDetailLoading = ref(false)
+const upstreamDetailRows = ref<SupplierAccountCostAttributionRow[]>([])
+const upstreamDetailDate = ref('')
+const upstreamDetailSummary = ref<SupplierAccountCostAttributionSummary>({
+  upstream_cost: 0,
+  expected_cost: 0,
+  usage_cost: 0,
+  extra_cost: 0,
+  total_accounts: 0,
+  abnormal_account_count: 0,
+  idle_account_count: 0,
+  health_test_count: 0,
+})
+
+const upstreamAttributionColumns: Column[] = [
+  { key: 'provider_name', label: '供应商', class: 'min-w-28' },
+  { key: 'account_name', label: '上游账号 / 本地账号', class: 'min-w-52' },
+  { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col cost-col' },
+  { key: 'expected_cost', label: '用量折算', class: 'text-right tabular-col cost-col' },
+  { key: 'extra_cost', label: '额外花费', class: 'text-right tabular-col cost-col' },
+  { key: 'health', label: '健康守护', class: 'min-w-28' },
+  { key: 'reason', label: '原因', class: 'min-w-56' },
+]
+
+function upstreamReasonTone(code: string): string {
+  return costAttributionReasonTone(code)
+}
+
+function upstreamReasonLabel(code: string): string {
+  return costAttributionReasonLabel(code)
+}
+
+function upstreamReasonDetail(row: SupplierAccountCostAttributionRow): string {
+  return costAttributionReasonDetail(row, value => formatCNY(value))
+}
+
+function summarizeUpstreamDetailRows(rows: SupplierAccountCostAttributionRow[]): SupplierAccountCostAttributionSummary {
+  const summary: SupplierAccountCostAttributionSummary = {
+    upstream_cost: 0,
+    expected_cost: 0,
+    usage_cost: 0,
+    extra_cost: 0,
+    total_accounts: rows.length,
+    abnormal_account_count: 0,
+    idle_account_count: 0,
+    health_test_count: 0,
+  }
+  for (const row of rows) {
+    summary.upstream_cost += row.upstream_cost
+    summary.expected_cost += row.expected_cost
+    summary.usage_cost += row.usage_cost
+    summary.health_test_count += row.health_test_count
+    if (row.requests === 0) summary.idle_account_count++
+    if (row.extra_cost > 0) {
+      summary.abnormal_account_count++
+      summary.extra_cost += row.extra_cost
+    }
+  }
+  return summary
+}
+
+async function openUpstreamCostDetail() {
+  upstreamDetailVisible.value = true
+  upstreamDetailLoading.value = true
+  try {
+    const visibleAccountIDs = new Set(filteredAccounts.value.map(account => account.id))
+    const result = await listAccountCostAttribution({ only_abnormal: false })
+    const scopedRows = (result.items || []).filter(row => visibleAccountIDs.has(row.account_id))
+    upstreamDetailRows.value = scopedRows
+    upstreamDetailDate.value = result.date || ''
+    upstreamDetailSummary.value = summarizeUpstreamDetailRows(scopedRows)
+  } catch (error) {
+    upstreamDetailRows.value = []
+    upstreamDetailSummary.value = summarizeUpstreamDetailRows([])
+    appStore.showError(extractApiErrorMessage(error, '加载上游花费明细失败'))
+  } finally {
+    upstreamDetailLoading.value = false
+  }
+}
+
 // 当前筛选下的今日成本合计，口径与表格「成本对比（上游 / 本地 / 收益）」列完全一致：
 //   今日总成本 = 各账号本地实际扣费（local_cost）之和
 //   今日上游总成本 = 各账号上游当日成本（upstream_cost）之和
-// 两个字段取不到时是 undefined（不是 0），跳过该账号；一个账号都没有有效值时返回 null，
+//   今日总收益 = 各账号收益（本地 − 上游）之和，只统计同时有两侧数值的账号（与收益列口径一致）
+// 单个字段取不到时是 undefined（不是 0），跳过该账号；一个账号都没有有效值时返回 null，
 // 让页面显示「—」而不是「¥0.00」——没数据不能被读成「今天真的一分没花」。
-// 基于全量筛选数据而非当前页，和调度告警汇总保持同一范围。
+// 基于当前筛选后的全量账号而非当前页，且与表格一样受供应商状态、快捷筛选影响。
 const costTotals = computed(() => {
   let local = 0
   let upstream = 0
+  let profit = 0
   let localCount = 0
   let upstreamCount = 0
-  for (const account of accountSourceItems.value) {
+  let profitCount = 0
+  for (const account of filteredAccounts.value) {
     if (typeof account.local_cost === 'number' && Number.isFinite(account.local_cost)) {
       local += account.local_cost
       localCount++
@@ -5145,10 +5323,16 @@ const costTotals = computed(() => {
       upstream += account.upstream_cost
       upstreamCount++
     }
+    const accountProfitValue = accountProfit(account)
+    if (accountProfitValue !== null && Number.isFinite(accountProfitValue)) {
+      profit += accountProfitValue
+      profitCount++
+    }
   }
   return {
     local: localCount > 0 ? local : null,
     upstream: upstreamCount > 0 ? upstream : null,
+    profit: profitCount > 0 ? profit : null,
   }
 })
 
@@ -5694,6 +5878,86 @@ function formatTime(value?: string): string {
 
 .sp-account-cost-summary-item.is-upstream b {
   color: var(--sp-amber);
+}
+
+.sp-cost-summary-trigger {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sp-cost-summary-trigger:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.upstream-cost-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.upstream-cost-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.upstream-cost-detail-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--sp-line);
+  border-radius: 8px;
+  background: var(--sp-panel-2, var(--sp-panel));
+}
+
+.upstream-cost-detail-stat span {
+  font-size: 12px;
+  color: var(--sp-muted);
+}
+
+.upstream-cost-detail-stat strong {
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.upstream-cost-detail-stat.is-upstream strong {
+  color: var(--sp-amber);
+}
+
+.upstream-cost-detail-stat.is-extra strong {
+  color: var(--sp-danger, #dc2626);
+}
+
+.upstream-cost-detail-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sp-muted);
+}
+
+.upstream-extra-cost.is-extra {
+  color: var(--sp-danger, #dc2626);
+  font-weight: 600;
+}
+
+.upstream-reason-detail {
+  margin-top: 4px;
+  white-space: normal;
+  line-height: 1.45;
+}
+
+.sp-account-cost-summary-item.is-profit b {
+  color: var(--sp-success, #16a34a);
+}
+
+.sp-account-cost-summary-item.is-loss b {
+  color: var(--sp-danger, #dc2626);
 }
 
 .sp-account-filter-actions {

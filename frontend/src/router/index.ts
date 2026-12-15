@@ -787,6 +787,16 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/supplier-management/cost-attribution',
+    name: 'AdminSupplierCostAttribution',
+    component: () => import('@/views/admin/supplier-management/SupplierCostAttributionView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: '上游花费诊断'
+    }
+  },
+  {
     path: '/admin/supplier-management/notifications',
     name: 'AdminSupplierNotifications',
     component: () => import('@/views/admin/supplier-management/SupplierNotificationView.vue'),

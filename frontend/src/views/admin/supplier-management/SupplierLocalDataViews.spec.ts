@@ -24,6 +24,7 @@ const supplierAccountMocks = vi.hoisted(() => ({
   windowOpen: vi.fn(),
   getCostAlertSettings: vi.fn(),
   listCostAlertOverrides: vi.fn(),
+  listAccountCostAttribution: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
 }))
@@ -68,6 +69,7 @@ vi.mock('@/api/admin/supplierProviders', () => ({
 vi.mock('@/api/admin/supplierAccountCost', () => ({
   getAccountCostAlertSettings: supplierAccountMocks.getCostAlertSettings,
   listAccountCostAlertOverrides: supplierAccountMocks.listCostAlertOverrides,
+  listAccountCostAttribution: supplierAccountMocks.listAccountCostAttribution,
 }))
 
 vi.mock('@/api/admin/customPlatforms', () => ({
@@ -504,6 +506,44 @@ describe('supplier local data views component usage', () => {
     // 预警阈值默认关闭：避免既有断言因亏损色变化而受影响，需测标红的用例单独覆盖。
     supplierAccountMocks.getCostAlertSettings.mockResolvedValue({ amount: 0 })
     supplierAccountMocks.listCostAlertOverrides.mockResolvedValue([])
+    supplierAccountMocks.listAccountCostAttribution.mockResolvedValue({
+      date: '2026-12-15',
+      items: [
+        {
+          stat_date: '2026-12-15',
+          provider_id: 11,
+          provider_name: '供应商 A',
+          account_id: 1,
+          account_name: '上游账号 A',
+          upstream_account_key: 'key-a',
+          local_account_id: 101,
+          local_account_name: '本地账号 A',
+          local_account_schedulable: false,
+          upstream_cost: 3.865305,
+          upstream_rate: 0.3,
+          usage_cost: 0,
+          expected_cost: 0,
+          extra_cost: 3.865305,
+          standard_cost: 0,
+          revenue: 0,
+          requests: 0,
+          health_test_count: 12,
+          health_failed_count: 0,
+          health_models: 'gemini-4-neon',
+          reason_code: 'idle_health_tests',
+        },
+      ],
+      summary: {
+        upstream_cost: 3.865305,
+        expected_cost: 0,
+        usage_cost: 0,
+        extra_cost: 3.865305,
+        total_accounts: 1,
+        abnormal_account_count: 1,
+        idle_account_count: 1,
+        health_test_count: 12,
+      },
+    })
     supplierAccountMocks.listProviders.mockResolvedValue({ items: [] })
     supplierAccountMocks.listCustomPlatforms.mockResolvedValue([])
     supplierAccountMocks.listAccountRateGuardUnbindLogs.mockResolvedValue({
@@ -903,6 +943,9 @@ describe('supplier local data views component usage', () => {
     expect(summary.text()).toContain('¥0.00')
     expect(summary.text()).toContain('今日上游总成本')
     expect(summary.text()).toContain('¥3.87')
+    // 收益 = 本地 − 上游：0 − 3.865305 ⇒ -¥3.87，与收益列口径一致。
+    expect(summary.text()).toContain('今日总收益')
+    expect(summary.text()).toContain('-¥3.87')
 
     // 汇总在按钮上方单独一行：汇总块嵌在 filter-actions 内、排在按钮之前，
     // 用 flex: 0 0 100% 占满一行 + 底部分隔线与下方按钮分成上下两块。
@@ -913,6 +956,36 @@ describe('supplier local data views component usage', () => {
     expect(accountsSource).toContain('flex: 0 0 100%;')
     expect(accountsSource).toContain('grid-column: 1 / -1;')
     expect(summary.element.classList.contains('sp-account-cost-summary')).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('recalculates cost summary from accounts visible under quick filter', async () => {
+    const wrapper = await mountSupplierAccounts()
+
+    // 只有账号 0（已匹配、已绑定分组）有成本；切到「未匹配本地账号」后它被隐藏，
+    // 顶部合计必须跟着变为「—」，不能继续统计表格里看不见的行。
+    await wrapper.get('[data-test="supplier-account-quick-filter-unmatched"]').trigger('click')
+    await flushPromises()
+
+    const summary = wrapper.get('[data-test="supplier-account-cost-summary"]')
+    expect(summary.findAll('b').map(node => node.text())).toEqual(['—', '—', '—'])
+    expect(summary.text()).not.toContain('¥3.87')
+
+    wrapper.unmount()
+  })
+
+  it('opens upstream cost detail dialog from the upstream total summary', async () => {
+    const wrapper = await mountSupplierAccounts()
+
+    await wrapper.get('[data-test="supplier-account-upstream-cost-trigger"]').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.get('[data-test="supplier-account-upstream-cost-dialog"]')
+    expect(dialog.text()).toContain('额外花费合计')
+    expect(dialog.text()).toContain('¥3.87')
+    expect(dialog.text()).toContain('12 次')
+    expect(supplierAccountMocks.listAccountCostAttribution).toHaveBeenCalledWith({ only_abnormal: false })
 
     wrapper.unmount()
   })
@@ -928,7 +1001,7 @@ describe('supplier local data views component usage', () => {
 
     const summary = wrapper.get('[data-test="supplier-account-cost-summary"]')
     const dashes = summary.findAll('b').filter(node => node.text() === '—')
-    expect(dashes.length).toBe(2)
+    expect(dashes.length).toBe(3)
     expect(summary.text()).not.toContain('¥0.00')
 
     wrapper.unmount()
