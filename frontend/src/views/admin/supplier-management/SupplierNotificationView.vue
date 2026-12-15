@@ -46,7 +46,7 @@
 
     <section class="sp-panel sp-notification-panel" data-test="notification-subscriptions-section">
       <header class="sp-panel-head sp-notification-filter-head">
-        <div class="sp-panel-title"><span class="sp-section-index">02</span><div><h2>事件订阅</h2><span>一个渠道可以订阅全部供应商，也可以只订阅指定供应商</span></div></div>
+        <div class="sp-panel-title"><span class="sp-section-index">02</span><div><h2>事件订阅</h2><span>按事件类型与分组 / 供应商范围分发，未订阅的事件不会投递</span></div></div>
         <button class="sp-button small primary" type="button" :disabled="channels.length === 0" @click="openCreateSubscriptionDialog">新增订阅</button>
       </header>
       <DataTable :columns="subscriptionColumns" :data="subscriptions" :loading="loading" row-key="id" :virtualize-threshold="1000">
@@ -56,7 +56,7 @@
         <template #cell-enabled="{ row: subscription }"><div class="sp-inline"><Toggle :model-value="subscription.enabled" :aria-label="`${channelName(subscription.channel_id)}订阅${subscription.enabled ? '已启用' : '已停用'}`" @click.stop @update:model-value="toggleSubscription(subscription, $event)" /><span class="sp-status" :class="subscription.enabled ? 'good' : 'info'">{{ subscription.enabled ? '已启用' : '已停用' }}</span></div></template>
         <template #cell-updated_at="{ row: subscription }">{{ formatDateTime(subscription.updated_at) }}</template>
         <template #cell-actions="{ row: subscription }"><div class="sp-table-actions"><button class="sp-button small ghost" type="button" @click="openEditSubscriptionDialog(subscription)">编辑</button><button class="sp-button small danger" type="button" @click="removeSubscription(subscription)">删除</button></div></template>
-        <template #empty><div class="sp-panel-body sp-empty-state">暂无事件订阅。新增订阅后，余额或成本预警事件才会进入渠道。</div></template>
+        <template #empty><div class="sp-panel-body sp-empty-state">暂无事件订阅。新增订阅后，对应类型的事件才会投递到渠道。</div></template>
       </DataTable>
     </section>
 
@@ -100,7 +100,7 @@
 
     <BaseDialog :show="subscriptionDialogVisible" :title="subscriptionDialogTitle" width="normal" @close="closeSubscriptionDialog">
       <form v-if="subscriptionForm" class="sp-dialog-form sp-notification-subscription-dialog" @submit.prevent="saveSubscription">
-        <div class="sp-form-grid"><div class="sp-form-control"><label class="sp-form-label" for="supplier-notification-subscription-channel">通知渠道</label><Select id="supplier-notification-subscription-channel" v-model="subscriptionForm.channel_id" :options="channelOptions" :searchable="false" aria-label="通知渠道" /></div><div class="sp-form-control"><label class="sp-form-label" for="supplier-notification-subscription-event">事件类型</label><Select id="supplier-notification-subscription-event" v-model="subscriptionForm.event_type" :options="eventTypeOptions" :searchable="false" aria-label="事件类型" /></div><div v-if="isGroupScopedEvent(subscriptionForm.event_type)" class="sp-form-control sp-form-control-wide"><label class="sp-form-label" for="supplier-notification-subscription-group">分组范围</label><Select id="supplier-notification-subscription-group" v-model="subscriptionForm.group_id" :options="groupOptions" searchable clearable aria-label="分组范围" /><p class="sp-form-hint">分组账号异常事件没有供应商，订阅只能按分组圈定；选择“全部分组”时任何分组的异常都会投递到该渠道。</p></div><div v-else class="sp-form-control sp-form-control-wide"><label class="sp-form-label" for="supplier-notification-subscription-provider">供应商范围</label><Select id="supplier-notification-subscription-provider" v-model="subscriptionForm.provider_id" :options="providerOptions" searchable clearable aria-label="供应商范围" /><p class="sp-form-hint">选择“全部供应商”时，任何供应商的对应事件都会投递到该渠道。</p></div></div>
+        <div class="sp-form-grid"><div class="sp-form-control"><label class="sp-form-label" for="supplier-notification-subscription-channel">通知渠道</label><Select id="supplier-notification-subscription-channel" v-model="subscriptionForm.channel_id" :options="channelOptions" :searchable="false" aria-label="通知渠道" /></div><div class="sp-form-control"><label class="sp-form-label" for="supplier-notification-subscription-event">事件类型</label><Select id="supplier-notification-subscription-event" v-model="subscriptionForm.event_type" :options="eventTypeOptions" :searchable="false" aria-label="事件类型" /></div><div v-if="isGroupScopedEvent(subscriptionForm.event_type)" class="sp-form-control sp-form-control-wide"><label class="sp-form-label" for="supplier-notification-subscription-group">分组范围</label><Select id="supplier-notification-subscription-group" v-model="subscriptionForm.group_id" :options="groupOptions" searchable clearable aria-label="分组范围" /><p class="sp-form-hint">分组维度事件没有供应商，订阅只能按分组圈定；选择“全部分组”时任何分组的对应事件都会投递到该渠道。</p></div><div v-else class="sp-form-control sp-form-control-wide"><label class="sp-form-label" for="supplier-notification-subscription-provider">供应商范围</label><Select id="supplier-notification-subscription-provider" v-model="subscriptionForm.provider_id" :options="providerOptions" searchable clearable aria-label="供应商范围" /><p class="sp-form-hint">选择“全部供应商”时，任何供应商的对应事件都会投递到该渠道。</p></div></div>
         <label class="sp-switch-field"><span>启用事件订阅</span><span class="sp-inline"><Toggle v-model="subscriptionForm.enabled" /><em>{{ subscriptionForm.enabled ? '已启用' : '已停用' }}</em></span></label>
       </form>
       <template #footer><button class="sp-button" type="button" @click="closeSubscriptionDialog">取消</button><button class="sp-button primary" type="button" :disabled="savingSubscription" @click="saveSubscription">{{ savingSubscription ? '保存中…' : '保存订阅' }}</button></template>
@@ -279,6 +279,7 @@ const eventTypeOptions: SelectOption[] = [
   { value: 'account_cost_recovered', label: '账号成本恢复' },
   { value: 'group_changed', label: '分组变化' },
   { value: 'group_account_abnormal', label: '分组账号异常' },
+  { value: 'model_degradation_alert', label: '定时鹈鹕测试告警' },
 ]
 
 const deliveryStatusOptions: SelectOption[] = [
@@ -726,7 +727,7 @@ function asPositiveNumber(value: string | number | boolean | null): number | und
 }
 
 function asEventType(value: string | number | boolean | null): SupplierNotificationEventType | undefined {
-  return value === 'balance_low' || value === 'balance_recovered' || value === 'cost_overrun' || value === 'cost_recovered' || value === 'group_account_abnormal' ? value : undefined
+  return value === 'balance_low' || value === 'balance_recovered' || value === 'cost_overrun' || value === 'cost_recovered' || value === 'account_cost_overrun' || value === 'account_cost_recovered' || value === 'group_changed' || value === 'group_account_abnormal' || value === 'model_degradation_alert' ? value : undefined
 }
 
 function asDeliveryStatus(value: string | number | boolean | null): SupplierNotificationDeliveryStatus | undefined {
@@ -747,9 +748,9 @@ function groupName(id?: number | null): string {
   return groups.value.find((group) => group.id === id)?.name ?? `分组 #${id}`
 }
 
-// 分组维度的事件（目前只有分组账号异常）没有供应商，订阅范围与投递记录都只能落到分组上。
+// 分组维度的事件（分组账号异常、定时鹈鹕测试告警）没有供应商，订阅范围与投递记录都只能落到分组上。
 function isGroupScopedEvent(eventType: string): boolean {
-  return eventType === 'group_account_abnormal'
+  return eventType === 'group_account_abnormal' || eventType === 'model_degradation_alert'
 }
 
 // 订阅列表的「范围」列：按事件维度选择供应商名或分组名，不然后者会显示成「全部供应商」。
@@ -787,6 +788,7 @@ function eventTypeLabel(eventType: string): string {
   if (eventType === 'account_cost_recovered') return '账号成本恢复'
   if (eventType === 'group_changed') return '分组变化'
   if (eventType === 'group_account_abnormal') return '分组账号异常'
+  if (eventType === 'model_degradation_alert') return '定时鹈鹕测试告警'
   return '余额不足'
 }
 

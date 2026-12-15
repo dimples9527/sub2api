@@ -7,6 +7,13 @@
  */
 
 import { apiClient } from '../client'
+import type {
+  ModelDegradationProtocol,
+  ModelDegradationReasoningEffort,
+  ModelDegradationReviewStatus,
+  ModelDegradationRun,
+  ModelDegradationTriggerSource,
+} from '../modelDegradation'
 
 /** 按主机归桶的第三方上游记录数（供管理端挑选要隐藏的上游）。 */
 export interface ModelDegradationHistoryHostStat {
@@ -58,10 +65,243 @@ export async function setModelDegradationHistoryHostHidden(
   return data
 }
 
+/** 定时批次状态：执行中 / 全部成功 / 部分失败 / 全部失败（含配置未就绪）。 */
+export type ModelDegradationRoundStatus = 'running' | 'success' | 'partial_failed' | 'failed'
+/** 定时批次触发方式：定时 / 立即执行 / 失败重跑。 */
+export type ModelDegradationRoundTriggerType = 'cron' | 'manual' | 'retry'
+
+/** 定时鹈鹕测试的一轮批次。 */
+export interface ModelDegradationRound {
+  id: number
+  schedule_id: number
+  group_id: number
+  group_name: string
+  trigger_type: ModelDegradationRoundTriggerType | string
+  status: ModelDegradationRoundStatus | string
+  total_models: number
+  success_models: number
+  failed_models: number
+  error_category: string
+  error_message: string
+  repeat_count: number
+  notified_at?: string
+  last_attempt_at: string
+  created_at: string
+  completed_at?: string
+  runs?: ModelDegradationRun[]
+}
+
+/** 定时鹈鹕测试配置（每个分组最多一条）。 */
+export interface ModelDegradationSchedule {
+  id: number
+  group_id: number
+  group_name: string
+  enabled: boolean
+  cron_expr: string
+  model_ids: string[]
+  protocol: ModelDegradationProtocol
+  reasoning_effort: ModelDegradationReasoningEffort
+  render_timeout_seconds: number
+  max_output_tokens: number
+  scene: string
+  last_status: string
+  last_message: string
+  last_run_at?: string
+  next_run_at?: string
+  /** 配置创建人名下是否仍存在同名可用密钥（运行时计算）。 */
+  key_ready: boolean
+  created_by: number
+  created_at: string
+  updated_at: string
+  /** 最近一次定时批次汇总；尚无批次时不返回。 */
+  latest_round?: ModelDegradationRound
+}
+
+/** 可作为定时测试目标的分组及密钥就绪状态。 */
+export interface ModelDegradationScheduleGroup {
+  group_id: number
+  group_name: string
+  platform: string
+  status: string
+  key_ready: boolean
+}
+
+export interface ModelDegradationSchedulePayload {
+  group_id: number
+  enabled: boolean
+  cron_expr: string
+  model_ids: string[]
+  protocol: ModelDegradationProtocol
+  reasoning_effort?: ModelDegradationReasoningEffort
+  render_timeout_seconds?: number
+  max_output_tokens?: number
+  scene?: string
+}
+
+export interface ModelDegradationScheduledResultCounts {
+  pending: number
+  approved: number
+  rejected: number
+  total: number
+}
+
+export interface ModelDegradationScheduledResultsResponse {
+  items: ModelDegradationRun[]
+  counts: ModelDegradationScheduledResultCounts
+}
+
+export interface ModelDegradationScheduledResultQuery {
+  review_status?: ModelDegradationReviewStatus | ''
+  group_id?: number
+  model_id?: string
+  status?: string
+  limit?: number
+}
+
+export interface ModelDegradationRoundQuery {
+  review_status?: ModelDegradationReviewStatus | ''
+  group_id?: number
+  model_id?: string
+  status?: string
+  limit?: number
+}
+
+export interface ModelDegradationRoundsResponse {
+  items: ModelDegradationRound[]
+  counts: ModelDegradationScheduledResultCounts
+}
+
+export interface ModelDegradationReviewPayload {
+  run_ids: number[]
+  action: 'approve' | 'reject'
+  note?: string
+}
+
+export interface ModelDegradationScheduledRunItem extends ModelDegradationRun {
+  trigger_source?: ModelDegradationTriggerSource
+  review_status?: ModelDegradationReviewStatus
+}
+
+/** 列出全部定时鹈鹕测试配置。 */
+export async function listModelDegradationSchedules(): Promise<ModelDegradationSchedule[]> {
+  const { data } = await apiClient.get<{ items: ModelDegradationSchedule[] }>(
+    '/admin/model-degradation/schedules',
+  )
+  return data.items ?? []
+}
+
+/** 列出可作为定时目标的分组（含当前用户名下同名密钥是否就绪）。 */
+export async function listModelDegradationScheduleGroups(): Promise<ModelDegradationScheduleGroup[]> {
+  const { data } = await apiClient.get<{ items: ModelDegradationScheduleGroup[] }>(
+    '/admin/model-degradation/schedules/groups',
+  )
+  return data.items ?? []
+}
+
+/** 为分组创建同名平台 API Key（已存在同名可用密钥时复用）。 */
+export async function createModelDegradationScheduleGroupKey(
+  groupId: number,
+): Promise<{ group_id: number; key_id: number; key_name: string; key_ready: boolean; created: boolean }> {
+  const { data } = await apiClient.post('/admin/model-degradation/schedules/groups/' + groupId + '/key')
+  return data
+}
+
+export async function createModelDegradationSchedule(
+  payload: ModelDegradationSchedulePayload,
+): Promise<ModelDegradationSchedule> {
+  const { data } = await apiClient.post<ModelDegradationSchedule>(
+    '/admin/model-degradation/schedules',
+    payload,
+  )
+  return data
+}
+
+export async function updateModelDegradationSchedule(
+  id: number,
+  payload: ModelDegradationSchedulePayload,
+): Promise<ModelDegradationSchedule> {
+  const { data } = await apiClient.put<ModelDegradationSchedule>(
+    `/admin/model-degradation/schedules/${id}`,
+    payload,
+  )
+  return data
+}
+
+export async function deleteModelDegradationSchedule(id: number): Promise<void> {
+  await apiClient.delete(`/admin/model-degradation/schedules/${id}`)
+}
+
+export async function runModelDegradationScheduleNow(id: number): Promise<ModelDegradationSchedule> {
+  const { data } = await apiClient.post<ModelDegradationSchedule>(
+    `/admin/model-degradation/schedules/${id}/run`,
+  )
+  return data
+}
+
+/** 读取定时结果页列表（所有审核状态）与计数。 */
+export async function listModelDegradationScheduledResults(
+  params?: ModelDegradationScheduledResultQuery,
+): Promise<ModelDegradationScheduledResultsResponse> {
+  const { data } = await apiClient.get<ModelDegradationScheduledResultsResponse>(
+    '/admin/model-degradation/scheduled-results',
+    { params },
+  )
+  return {
+    items: data.items ?? [],
+    counts: data.counts ?? { pending: 0, approved: 0, rejected: 0, total: 0 },
+  }
+}
+
+/** 读取定时结果页的批次视图（按轮次看每次任务），含配置失败批次与计数。 */
+export async function listModelDegradationScheduledRounds(
+  params?: ModelDegradationRoundQuery,
+): Promise<ModelDegradationRoundsResponse> {
+  const { data } = await apiClient.get<ModelDegradationRoundsResponse>(
+    '/admin/model-degradation/scheduled-results/rounds',
+    { params },
+  )
+  return {
+    items: data.items ?? [],
+    counts: data.counts ?? { pending: 0, approved: 0, rejected: 0, total: 0 },
+  }
+}
+
+/** 重跑某批次中的失败模型；配置未就绪批次则按当前配置重跑整轮模型。 */
+export async function retryModelDegradationScheduledRound(
+  roundId: number,
+): Promise<ModelDegradationSchedule> {
+  const { data } = await apiClient.post<ModelDegradationSchedule>(
+    `/admin/model-degradation/scheduled-results/rounds/${roundId}/retry`,
+  )
+  return data
+}
+
+/** 批量审核定时结果：通过后才在现有检测历史墙展示。 */
+export async function reviewModelDegradationScheduledResults(
+  payload: ModelDegradationReviewPayload,
+): Promise<{ updated: number }> {
+  const { data } = await apiClient.post<{ updated: number }>(
+    '/admin/model-degradation/scheduled-results/review',
+    payload,
+  )
+  return data
+}
+
 export const modelDegradationAPI = {
   getModelDegradationHistoryVisibility,
   setModelDegradationHistoryGroupHidden,
   setModelDegradationHistoryHostHidden,
+  listModelDegradationSchedules,
+  listModelDegradationScheduleGroups,
+  createModelDegradationScheduleGroupKey,
+  createModelDegradationSchedule,
+  updateModelDegradationSchedule,
+  deleteModelDegradationSchedule,
+  runModelDegradationScheduleNow,
+  listModelDegradationScheduledResults,
+  listModelDegradationScheduledRounds,
+  retryModelDegradationScheduledRound,
+  reviewModelDegradationScheduledResults,
 }
 
 export default modelDegradationAPI

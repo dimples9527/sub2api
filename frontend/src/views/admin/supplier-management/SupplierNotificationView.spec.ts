@@ -69,4 +69,11 @@ describe('SupplierNotificationView', () => {
     expect(source).toContain("{ value: 'group_changed', label: '分组变化' }")
     expect(source).toContain("eventType === 'group_changed'")
   })
+
+  it('supports model degradation alert subscriptions with group scope', () => {
+    expect(source).toContain("'model_degradation_alert'")
+    expect(source).toContain("{ value: 'model_degradation_alert', label: '定时鹈鹕测试告警' }")
+    expect(source).toContain("eventType === 'model_degradation_alert'")
+    expect(source).toContain("if (eventType === 'model_degradation_alert') return '定时鹈鹕测试告警'")
+  })
 })

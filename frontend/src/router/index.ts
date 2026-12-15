@@ -857,6 +857,26 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/model-degradation/schedules',
+    name: 'AdminModelDegradationSchedules',
+    component: () => import('@/views/admin/model-degradation/ScheduleConfigView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: '定时鹈鹕测试'
+    }
+  },
+  {
+    path: '/admin/model-degradation/scheduled-results',
+    name: 'AdminModelDegradationScheduledResults',
+    component: () => import('@/views/admin/model-degradation/ScheduledResultReviewView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: '定时测试结果'
+    }
+  },
+  {
     path: '/admin/model-square/config',
     name: 'AdminModelSquareConfig',
     component: () => import('@/views/admin/model-square/ModelSquareConfigView.vue'),

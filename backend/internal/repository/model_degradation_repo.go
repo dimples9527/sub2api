@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"go.uber.org/zap"
 )
 
 // modelDegradationRepository 上游模型降智检测的持久化实现。
@@ -23,7 +25,9 @@ func NewModelDegradationRepository(db *sql.DB) service.ModelDegradationRepositor
 const modelDegradationRunColumns = `r.id, r.user_id, r.base_url, r.model_id, r.protocol, r.reasoning_effort,
        r.render_timeout_seconds, r.max_output_tokens,
        r.status, r.verdict, r.logic_passed, r.logic_total, r.render_verdict, r.error_message,
-       r.duration_ms, r.created_at, r.completed_at, r.group_id, r.group_name`
+       r.duration_ms, r.created_at, r.completed_at, r.group_id, r.group_name,
+       r.trigger_source, r.schedule_id, r.review_status, r.review_note, r.reviewed_by, r.reviewed_at,
+       r.round_id, r.failure_category`
 
 // 共享历史：不按 user_id 过滤，谁都能读到全部记录（敏感字段由 handler 脱敏后再出网）。
 // LEFT JOIN 而不是 INNER JOIN —— 用户被软删后历史记录仍在，
@@ -44,9 +48,21 @@ func (r *modelDegradationRepository) CreateRun(ctx context.Context, run *service
 INSERT INTO model_audit_runs
     (user_id, base_url, model_id, protocol, reasoning_effort, render_timeout_seconds, max_output_tokens,
      status, verdict, logic_passed, logic_total,
-     render_verdict, error_message, duration_ms, group_id, group_name)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+     render_verdict, error_message, duration_ms, group_id, group_name,
+     trigger_source, schedule_id, review_status, review_note, round_id, failure_category)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 RETURNING id, created_at`
+
+	triggerSource := run.TriggerSource
+	if triggerSource == "" {
+		triggerSource = service.ModelDegradationTriggerManual
+	}
+	reviewStatus := run.ReviewStatus
+	if reviewStatus == "" {
+		reviewStatus = service.ModelDegradationReviewApproved
+	}
+	run.TriggerSource = triggerSource
+	run.ReviewStatus = reviewStatus
 
 	return r.db.QueryRowContext(ctx, query,
 		run.UserID,
@@ -65,6 +81,12 @@ RETURNING id, created_at`
 		run.DurationMs,
 		run.GroupID,
 		run.GroupName,
+		triggerSource,
+		run.ScheduleID,
+		reviewStatus,
+		run.ReviewNote,
+		run.RoundID,
+		run.FailureCategory,
 	).Scan(&run.ID, &run.CreatedAt)
 }
 
@@ -131,8 +153,9 @@ SET status = $1,
     render_verdict = $5,
     error_message = $6,
     duration_ms = $7,
+    failure_category = $8,
     completed_at = NOW()
-WHERE id = $8`,
+WHERE id = $9`,
 		run.Status,
 		run.Verdict,
 		run.LogicPassed,
@@ -140,10 +163,18 @@ WHERE id = $8`,
 		run.RenderVerdict,
 		run.ErrorMessage,
 		run.DurationMs,
+		run.FailureCategory,
 		run.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("finish model audit run %d: %w", run.ID, err)
+	}
+	// 定时轮次完成后同步刷新所属批次汇总；失败只记日志，不回滚已完成的结果。
+	if run.TriggerSource == service.ModelDegradationTriggerScheduled && run.RoundID != nil {
+		if recomputeErr := r.recomputeModelDegradationRound(ctx, *run.RoundID); recomputeErr != nil {
+			logger.FromContext(ctx).Warn("model_degradation.round_recompute_failed",
+				zap.Error(recomputeErr), zap.Int64("round_id", *run.RoundID))
+		}
 	}
 	return nil
 }
@@ -154,42 +185,15 @@ func (r *modelDegradationRepository) GetRun(ctx context.Context, runID int64) (*
 		return nil, fmt.Errorf("model audit repository database is not initialized")
 	}
 
-	run := &service.ModelDegradationRun{}
-	var completedAt sql.NullTime
-	err := r.db.QueryRowContext(ctx,
+	run, err := scanModelDegradationRun(r.db.QueryRowContext(ctx,
 		modelDegradationRunSelect+` WHERE r.id = $1`,
 		runID,
-	).Scan(
-		&run.ID,
-		&run.UserID,
-		&run.BaseURL,
-		&run.ModelID,
-		&run.Protocol,
-		&run.ReasoningEffort,
-		&run.RenderTimeoutSeconds,
-		&run.MaxOutputTokens,
-		&run.Status,
-		&run.Verdict,
-		&run.LogicPassed,
-		&run.LogicTotal,
-		&run.RenderVerdict,
-		&run.ErrorMessage,
-		&run.DurationMs,
-		&run.CreatedAt,
-		&completedAt,
-		&run.GroupID,
-		&run.GroupName,
-		// 邮箱在 SELECT 里是最后一列（COALESCE(u.email,'')），Scan 顺序要跟 SELECT 一致。
-		&run.OwnerEmail,
-	)
+	))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get model audit run %d: %w", runID, err)
-	}
-	if completedAt.Valid {
-		run.CompletedAt = &completedAt.Time
 	}
 
 	items, err := r.listItems(ctx, runID)
@@ -217,7 +221,9 @@ func (r *modelDegradationRepository) ListRuns(ctx context.Context, limit int, in
 		limit = 20
 	}
 
-	visibilityFilter := ""
+	// 检测历史墙只展示审核通过的记录：手动轮次默认 approved，
+	// 定时轮次在管理端审核通过前（pending / rejected）对所有人都不出现。
+	visibilityFilter := ` WHERE r.review_status = 'approved'`
 	if !includeHidden {
 		visibilityFilter = modelAuditHistoryVisibilityFilter
 	}
@@ -248,42 +254,65 @@ ORDER BY r.created_at DESC, r.id DESC`,
 
 	runs := make([]service.ModelDegradationRun, 0, limit)
 	for rows.Next() {
-		var run service.ModelDegradationRun
-		var completedAt sql.NullTime
-		if err := rows.Scan(
-			&run.ID,
-			&run.UserID,
-			&run.BaseURL,
-			&run.ModelID,
-			&run.Protocol,
-			&run.ReasoningEffort,
-			&run.RenderTimeoutSeconds,
-			&run.MaxOutputTokens,
-			&run.Status,
-			&run.Verdict,
-			&run.LogicPassed,
-			&run.LogicTotal,
-			&run.RenderVerdict,
-			&run.ErrorMessage,
-			&run.DurationMs,
-			&run.CreatedAt,
-			&completedAt,
-			&run.GroupID,
-			&run.GroupName,
-			// 与 GetRun 同理：邮箱是 SELECT 的最后一列。
-			&run.OwnerEmail,
-		); err != nil {
+		run, err := scanModelDegradationRun(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan model audit run: %w", err)
 		}
-		if completedAt.Valid {
-			run.CompletedAt = &completedAt.Time
-		}
-		runs = append(runs, run)
+		runs = append(runs, *run)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate model audit runs: %w", err)
 	}
 	return runs, nil
+}
+
+// scanModelDegradationRun 按 modelDegradationRunColumns + owner email 的固定列序扫描一行。
+// GetRun 与列表查询共用，避免新增列时两处 Scan 顺序漏改。
+func scanModelDegradationRun(scanner interface {
+	Scan(dest ...any) error
+}) (*service.ModelDegradationRun, error) {
+	run := &service.ModelDegradationRun{}
+	var completedAt sql.NullTime
+	var reviewedAt sql.NullTime
+	if err := scanner.Scan(
+		&run.ID,
+		&run.UserID,
+		&run.BaseURL,
+		&run.ModelID,
+		&run.Protocol,
+		&run.ReasoningEffort,
+		&run.RenderTimeoutSeconds,
+		&run.MaxOutputTokens,
+		&run.Status,
+		&run.Verdict,
+		&run.LogicPassed,
+		&run.LogicTotal,
+		&run.RenderVerdict,
+		&run.ErrorMessage,
+		&run.DurationMs,
+		&run.CreatedAt,
+		&completedAt,
+		&run.GroupID,
+		&run.GroupName,
+		&run.TriggerSource,
+		&run.ScheduleID,
+		&run.ReviewStatus,
+		&run.ReviewNote,
+		&run.ReviewedBy,
+		&reviewedAt,
+		&run.RoundID,
+		&run.FailureCategory,
+		&run.OwnerEmail,
+	); err != nil {
+		return nil, err
+	}
+	if completedAt.Valid {
+		run.CompletedAt = &completedAt.Time
+	}
+	if reviewedAt.Valid {
+		run.ReviewedAt = &reviewedAt.Time
+	}
+	return run, nil
 }
 
 // LookupAPIKeyGroup 用检测请求里填的明文 Key 反查平台 API Key 绑定的分组，
@@ -444,6 +473,7 @@ func (r *modelDegradationRepository) MarkStaleRunsFailed(ctx context.Context, ba
 UPDATE model_audit_runs
 SET status = $1,
     error_message = $2,
+    failure_category = $5,
     completed_at = NOW()
 WHERE status = $3
   AND created_at < NOW() - make_interval(secs => render_timeout_seconds + $4)`,
@@ -451,9 +481,14 @@ WHERE status = $3
 		"检测超时或服务重启导致中断",
 		service.ModelDegradationStatusRunning,
 		baseSeconds,
+		service.ModelDegradationFailureInterrupted,
 	)
 	if err != nil {
 		return fmt.Errorf("mark stale model audit runs failed: %w", err)
+	}
+	// 失效的定时记录可能让批次卡在 running，同步重算所有运行中批次。
+	if err := r.recomputeRunningModelDegradationRounds(ctx); err != nil {
+		return fmt.Errorf("recompute running model audit rounds: %w", err)
 	}
 	return nil
 }
@@ -473,11 +508,13 @@ func (r *modelDegradationRepository) HasActiveRun(ctx context.Context, userID in
 SELECT EXISTS (
     SELECT 1 FROM model_audit_runs
     WHERE user_id = $1 AND status = $2
+      AND trigger_source = $4
       AND created_at > NOW() - make_interval(secs => render_timeout_seconds + $3)
 )`,
 		userID,
 		service.ModelDegradationStatusRunning,
 		baseSeconds,
+		service.ModelDegradationTriggerManual,
 	).Scan(&exists); err != nil {
 		return false, fmt.Errorf("check active model audit run: %w", err)
 	}

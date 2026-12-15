@@ -744,6 +744,13 @@
               class="ma-group-select"
               :aria-label="t('modelDegradation.history.groupFilterLabel')"
             />
+            <span class="ma-label">{{ t('modelDegradation.history.sourceFilterLabel') }}</span>
+            <Select
+              v-model="historySourceFilter"
+              :options="historySourceOptions"
+              :aria-label="t('modelDegradation.history.sourceFilterLabel')"
+              :searchable="false"
+            />
           </div>
         </div>
         <!-- 「一条记录都没有」和「筛掉了所有记录」是两件事，文案要分开：
@@ -897,6 +904,11 @@
                     <!-- 勋章压的是「预览」的角：源站那张详情卡里，标题行在上面、
                          缎带从作品框的右上角斜插下来，被作品框的圆角裁断。
                          放在 thumb 里两种形态（静止 / 展开）才对得上。 -->
+                    <span
+                      v-if="run.trigger_source === 'scheduled'"
+                      class="ma-scheduled-tag"
+                      :title="t('modelDegradation.history.scheduledHint')"
+                    >{{ t('modelDegradation.history.scheduledBadge') }}</span>
                     <span class="ma-ribbon" :class="ribbonClass(run)">{{ ribbonLabel(run) }}</span>
                   </span>
                 </div>
@@ -1662,6 +1674,22 @@ const isHiddenHistoryBucket = (runs: ModelDegradationRun[]) => {
 
 const historyGroupFilter = ref('all')
 
+// 来源筛选：手动检测与定时鹈鹕测试（定时轮次审核通过后才出现在历史墙）。
+const HISTORY_SOURCES = ['all', 'manual', 'scheduled'] as const
+type HistorySourceFilter = (typeof HISTORY_SOURCES)[number]
+const historySourceFilter = ref<HistorySourceFilter>('all')
+const historySourceOptions = computed<SelectOption[]>(() =>
+  HISTORY_SOURCES.map((value) => ({
+    value,
+    label: t(`modelDegradation.history.sourceFilter.${value}`)
+  }))
+)
+const matchHistorySource = (run: ModelDegradationRun, filter: HistorySourceFilter) => {
+  if (filter === 'all') return true
+  const source = run.trigger_source ?? 'manual'
+  return source === filter
+}
+
 // 选项从已加载的历史现算：按记录条数倒序，最常测的分组排最上面。
 const historyGroupOptions = computed<SelectOption[]>(() => {
   const buckets = new Map<string, { label: string; count: number }>()
@@ -1732,7 +1760,8 @@ const filteredHistory = computed(() =>
     (run) =>
       matchHistoryType(run, historyTypeFilter.value) &&
       matchHistoryFilter(run, historyFilter.value) &&
-      matchHistoryGroup(run, historyGroupFilter.value)
+      matchHistoryGroup(run, historyGroupFilter.value) &&
+      matchHistorySource(run, historySourceFilter.value)
   )
 )
 
@@ -2136,7 +2165,7 @@ const prefetchTileDetails = async () => {
 // 换筛选后要为重新露面的卡片补明细：封面（作品源码、判定概览的补充说明）
 // 都要 items 才画得出来，而列表接口不带 items。
 // 首屏那一次由 loadHistory 直接调，这里的 watch 只管后续筛选。
-watch([historyTypeFilter, historyFilter, historyGroupFilter], () => {
+watch([historyTypeFilter, historyFilter, historyGroupFilter, historySourceFilter], () => {
   void prefetchTileDetails()
 })
 
@@ -4980,6 +5009,22 @@ onUnmounted(() => {
    rotate 45° 后探出作品框的部分由 .ma-card-thumb / .ma-hover-stage 的 overflow 裁掉，
    切口刚好落在圆角内侧。
    内容显示的是分组名（不再是判定），颜色仍按判定取，见 ribbonClass。 */
+.ma-scheduled-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 118, 110, 0.92);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
 .ma-ribbon {
   position: absolute;
   /* 往内收：rotate(45deg) 后缎带的「左上端」和「右下端」都会探出作品框、被 overflow 裁掉，

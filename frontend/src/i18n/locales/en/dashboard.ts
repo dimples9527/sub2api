@@ -913,6 +913,16 @@ export default {
         all: 'All groups',
         none: 'Ungrouped'
       },
+      // Source filter: manual checks vs scheduled pelican tests (scheduled results
+      // only appear on the history wall after approval).
+      sourceFilterLabel: 'Source',
+      sourceFilter: {
+        all: 'All sources',
+        manual: 'Manual check',
+        scheduled: 'Scheduled pelican test'
+      },
+      scheduledBadge: 'Scheduled',
+      scheduledHint: 'This record was triggered by a scheduled pelican test and has been approved.',
       // Row scroll buttons (shown at a group head when that one row overflows).
       scrollPrev: 'Scroll left',
       scrollNext: 'Scroll right',

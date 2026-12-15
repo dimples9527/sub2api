@@ -37,6 +37,12 @@ const (
 // 订阅与冷却都走 group_id 维度，见迁移 246。
 const SupplierGroupAccountAbnormalEventType = "group_account_abnormal"
 
+// SupplierModelDegradationAlertEventType 是「定时鹈鹕测试告警」通知事件。
+//
+// 由模型降智模块的定时任务在配置未就绪、整轮失败或连续失败时派发；
+// 与分组账号异常一样属于分组维度、没有供应商，按 group_id 匹配渠道订阅。
+const SupplierModelDegradationAlertEventType = "model_degradation_alert"
+
 type SupplierNotificationFeishuConfig struct {
 	WebhookURL string `json:"webhook_url"`
 	Secret     string `json:"secret"`
@@ -160,6 +166,17 @@ type SupplierNotificationEventPayload struct {
 	GroupID          int64                                 `json:"group_id,omitempty"`
 	GroupName        string                                `json:"group_name,omitempty"`
 	AbnormalAccounts []SupplierGroupAccountAbnormalAccount `json:"abnormal_accounts,omitempty"`
+	// 以下字段只服务于「定时鹈鹕测试告警」事件：消息与投递详情要能还原批次与失败模型。
+	ScheduleID      int64    `json:"schedule_id,omitempty"`
+	RoundID         int64    `json:"round_id,omitempty"`
+	TriggerType     string   `json:"trigger_type,omitempty"`
+	RoundStatus     string   `json:"round_status,omitempty"`
+	TotalModels     int      `json:"total_models,omitempty"`
+	SuccessModels   int      `json:"success_models,omitempty"`
+	FailedModels    int      `json:"failed_models,omitempty"`
+	FailedModelIDs  []string `json:"failed_model_ids,omitempty"`
+	FailureCategory string   `json:"failure_category,omitempty"`
+	FailureMessage  string   `json:"failure_message,omitempty"`
 	// 账号级成本事件才有这三项：消息里要能直接点名是哪个上游账号。
 	AccountID   int64  `json:"account_id,omitempty"`
 	AccountName string `json:"account_name,omitempty"`
@@ -188,6 +205,23 @@ type SupplierGroupAccountAbnormalEvent struct {
 }
 
 // SupplierGroupChangeEvent 表示一次供应商分组同步产生的汇总变化事件。
+// SupplierModelDegradationAlertEvent 是一次「定时鹈鹕测试告警」事件。
+type SupplierModelDegradationAlertEvent struct {
+	ScheduleID      int64
+	RoundID         int64
+	GroupID         int64
+	GroupName       string
+	TriggerType     string
+	RoundStatus     string
+	TotalModels     int
+	SuccessModels   int
+	FailedModels    int
+	FailedModelIDs  []string
+	FailureCategory string
+	FailureMessage  string
+	ObservedAt      time.Time
+}
+
 type SupplierGroupChangeEvent struct {
 	ID           int64
 	ProviderID   int64
@@ -300,4 +334,15 @@ type SupplierGroupChangeNotifier interface {
 // 由分组择优任务在每轮检测后调用，走与其它供应商通知相同的渠道、投递与重试链路。
 type SupplierGroupAccountAbnormalNotifier interface {
 	DispatchGroupAccountAbnormal(ctx context.Context, event SupplierGroupAccountAbnormalEvent) error
+}
+
+// SupplierModelDegradationAlertNotifier 负责把定时鹈鹕测试告警派发到已订阅渠道。
+type SupplierModelDegradationAlertNotifier interface {
+	DispatchModelDegradationAlert(ctx context.Context, event SupplierModelDegradationAlertEvent) error
+}
+
+// IsSupplierGroupScopedEventType 判断事件是否按分组维度订阅（没有供应商）。
+func IsSupplierGroupScopedEventType(eventType string) bool {
+	return eventType == SupplierGroupAccountAbnormalEventType ||
+		eventType == SupplierModelDegradationAlertEventType
 }

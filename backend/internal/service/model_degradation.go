@@ -8,6 +8,58 @@ import (
 	"time"
 )
 
+// 检测轮次的来源：手动发起或定时任务触发。
+const (
+	ModelDegradationTriggerManual    = "manual"
+	ModelDegradationTriggerScheduled = "scheduled"
+)
+
+// 检测结果的审核状态。手动检测默认 approved（直接进历史墙）；
+// 定时检测先落 pending，管理端审核通过后才进历史墙，驳回则只留在定时结果页。
+const (
+	ModelDegradationReviewApproved = "approved"
+	ModelDegradationReviewPending  = "pending"
+	ModelDegradationReviewRejected = "rejected"
+)
+
+// 定时配置最近一次触发结果的状态。
+const (
+	ModelDegradationScheduleStatusRunning   = "running"
+	ModelDegradationScheduleStatusTriggered = "triggered"
+	ModelDegradationScheduleStatusSkipped   = "skipped"
+	ModelDegradationScheduleStatusFailed    = "failed"
+)
+
+// 定时批次的状态：执行中、全部成功、部分失败、全部失败（含配置未就绪）。
+const (
+	ModelDegradationRoundStatusRunning       = "running"
+	ModelDegradationRoundStatusSuccess       = "success"
+	ModelDegradationRoundStatusPartialFailed = "partial_failed"
+	ModelDegradationRoundStatusFailed        = "failed"
+)
+
+// 定时批次的触发方式：定时触发、配置页立即执行、失败重跑。
+const (
+	ModelDegradationRoundTriggerCron   = "cron"
+	ModelDegradationRoundTriggerManual = "manual"
+	ModelDegradationRoundTriggerRetry  = "retry"
+)
+
+// 结构化的失败分类：前端据此展示分类标签与可操作入口（创建密钥、去系统设置、重跑等）。
+const (
+	ModelDegradationFailureConfigKey     = "config_key"
+	ModelDegradationFailureConfigGateway = "config_gateway"
+	ModelDegradationFailureConfigOther   = "config_other"
+	ModelDegradationFailureAuth          = "auth"
+	ModelDegradationFailureModel         = "model"
+	ModelDegradationFailureTimeout       = "timeout"
+	ModelDegradationFailureUpstream      = "upstream"
+	ModelDegradationFailureOutputLimit   = "output_limit"
+	ModelDegradationFailureInvalidArt    = "invalid_artwork"
+	ModelDegradationFailureInterrupted   = "interrupted"
+	ModelDegradationFailureOther         = "other"
+)
+
 // 检测任务的运行状态。
 const (
 	ModelDegradationStatusRunning   = "running"
@@ -143,23 +195,158 @@ type ModelDegradationRun struct {
 	// 只活在内存里：读取详情时由服务层补齐，不落库；重试结束即恢复 false。
 	Retrying bool
 	Items    []ModelDegradationItem
+	// TriggerSource 本轮来源：manual（默认）或 scheduled。
+	TriggerSource string
+	// ScheduleID 定时轮次所属的定时配置 ID；手动轮次为 nil。
+	ScheduleID *int64
+	// ReviewStatus 审核状态：approved / pending / rejected。
+	ReviewStatus string
+	// ReviewNote 审核备注（驳回原因等）。
+	ReviewNote string
+	// ReviewedBy / ReviewedAt 审核人与审核时间；未审核为空。
+	ReviewedBy *int64
+	ReviewedAt *time.Time
+	// RoundID 所属定时批次；手动轮次为空。
+	RoundID *int64
+	// FailureCategory 结构化失败分类；成功为空。取值见 ModelDegradationFailure*。
+	FailureCategory string
 }
+
+// ModelDegradationSchedule 一条「分组定时鹈鹕测试」配置。
+//
+// 每个分组最多一条（group_id 唯一）。配置不保存密钥：运行时按创建人名下、
+// 绑定该分组、名称等于分组名的 active 密钥动态解析。
+type ModelDegradationSchedule struct {
+	ID                   int64
+	GroupID              int64
+	GroupName            string
+	Enabled              bool
+	CronExpr             string
+	ModelIDs             []string
+	Protocol             string
+	ReasoningEffort      string
+	RenderTimeoutSeconds int
+	MaxOutputTokens      int
+	Scene                string
+	LastStatus           string
+	LastMessage          string
+	LastRunAt            *time.Time
+	NextRunAt            *time.Time
+	CreatedBy            int64
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	// KeyReady 运行时计算：创建人名下是否存在同名可用的 active 密钥（不落库）。
+	KeyReady bool
+	// LatestRound 运行时计算：最近一次定时批次（不落库）。
+	LatestRound *ModelDegradationRound
+}
+
+// ModelDegradationRound 定时鹈鹕测试的一轮批次（一次触发对应一轮）。
+//
+// 配置类失败（密钥缺失、网关未配置等）不逐模型写检测记录，只在本批次上记一条
+// error_category / error_message，并复用最近一条同配置失败批次做降噪。
+type ModelDegradationRound struct {
+	ID            int64
+	ScheduleID    int64
+	GroupID       int64
+	GroupName     string
+	TriggerType   string
+	Status        string
+	TotalModels   int
+	SuccessModels int
+	FailedModels  int
+	ErrorCategory string
+	ErrorMessage  string
+	RepeatCount   int
+	NotifiedAt    *time.Time
+	AlertedAt     *time.Time
+	LastAttemptAt time.Time
+	CreatedAt     time.Time
+	CompletedAt   *time.Time
+	// Runs 批次内的检测结果（仅列表 / 详情读取时填充，不单独落库）。
+	Runs []ModelDegradationRun
+}
+
+// ModelDegradationRoundFilter 批次列表筛选条件。
+type ModelDegradationRoundFilter struct {
+	ReviewStatus string
+	GroupID      *int64
+	ModelID      string
+	Status       string
+	Limit        int
+}
+
+// ModelDegradationScheduleGroup 可作为定时测试目标的分组（附带密钥就绪状态）。
+type ModelDegradationScheduleGroup struct {
+	GroupID   int64
+	GroupName string
+	Platform  string
+	Status    string
+	KeyReady  bool
+}
+
+// ModelDegradationScheduleKey 定时测试用到的同名平台 API Key。
+type ModelDegradationScheduleKey struct {
+	ID      int64
+	Name    string
+	GroupID int64
+	Key     string
+}
+
+// ModelDegradationScheduleInput 新建 / 编辑定时配置的入参。
+type ModelDegradationScheduleInput struct {
+	GroupID              int64    `json:"group_id"`
+	Enabled              bool     `json:"enabled"`
+	CronExpr             string   `json:"cron_expr"`
+	ModelIDs             []string `json:"model_ids"`
+	Protocol             string   `json:"protocol"`
+	ReasoningEffort      string   `json:"reasoning_effort"`
+	RenderTimeoutSeconds int      `json:"render_timeout_seconds"`
+	MaxOutputTokens      int      `json:"max_output_tokens"`
+	Scene                string   `json:"scene"`
+}
+
+// ModelDegradationScheduledResultFilter 定时结果列表的筛选条件。
+type ModelDegradationScheduledResultFilter struct {
+	ReviewStatus string
+	GroupID      *int64
+	ModelID      string
+	Status       string
+	Limit        int
+}
+
+// 定时配置与审核相关的哨兵错误，供 handler 映射成对应的 HTTP 状态码。
+var (
+	ErrModelDegradationScheduleNotFound         = errors.New("定时配置不存在")
+	ErrModelDegradationScheduleGroupNotFound    = errors.New("分组不存在")
+	ErrModelDegradationScheduleGroupExists      = errors.New("该分组已存在定时配置")
+	ErrModelDegradationScheduleKeyMissing       = errors.New("该分组尚未创建同名可用密钥，请先创建")
+	ErrModelDegradationScheduleKeyAlreadyExists = errors.New("同名密钥已存在，无需重复创建")
+	ErrModelDegradationScheduledRunInProgress   = errors.New("该分组上一轮定时检测仍在执行，请稍后再试")
+	ErrModelDegradationReviewInvalidAction      = errors.New("审核操作无效")
+	ErrModelDegradationReviewNoRunnable         = errors.New("没有可审核的定时结果（记录可能已审核或状态不可通过）")
+	ErrModelDegradationRoundNotFound            = errors.New("定时批次不存在")
+	ErrModelDegradationRoundNoFailedModels      = errors.New("本轮没有可重跑的失败模型")
+	ErrModelDegradationRoundScheduleMissing     = errors.New("定时配置已删除，无法重跑本轮")
+)
 
 // ModelDegradationItem 单道题的检测明细。
 type ModelDegradationItem struct {
-	ID         int64
-	RunID      int64
-	TaskType   string
-	TaskKey    string
-	Prompt     string
-	Expected   string
-	Response   string
-	Passed     bool
-	Verdict    string
-	Detail     string
-	SourceHash string
-	DurationMs int
-	CreatedAt  time.Time
+	ID       int64
+	RunID    int64
+	TaskType string
+	TaskKey  string
+	Prompt   string
+	Expected string
+	Response string
+	Passed   bool
+	Verdict  string
+	Detail   string
+	// FailureCategory 运行期失败分类（仅内存传递，不落库）。
+	FailureCategory string
+	SourceHash      string
+	DurationMs      int
+	CreatedAt       time.Time
 }
 
 // ModelDegradationQuestion 一道实际要跑的题。
@@ -219,6 +406,29 @@ type ModelDegradationInput struct {
 	Questions []ModelDegradationQuestion
 }
 
+// ModelDegradationScheduledInput 定时任务发起单轮鹈鹕检测的入参。
+//
+// BaseURL 是系统设置中的平台网关地址（服务端可信配置，允许内网/本机地址），
+// APIKey 由调度器在运行时按分组同名密钥规则动态解析，不落库到定时配置。
+type ModelDegradationScheduledInput struct {
+	UserID     int64
+	ScheduleID int64
+	// RoundID 所属定时批次；手动/定时启动均应带上，用于批次汇总。
+	RoundID *int64
+	// FailureCategory 启动失败时的结构化分类。
+	FailureCategory      string
+	GroupID              int64
+	GroupName            string
+	BaseURL              string
+	APIKey               string
+	ModelID              string
+	Protocol             string
+	ReasoningEffort      string
+	RenderTimeoutSeconds int
+	MaxOutputTokens      int
+	Scene                string
+}
+
 // renderTimeout 本次检测生成题的单题超时。未指定时落到默认值。
 func (in ModelDegradationInput) renderTimeout() time.Duration {
 	return modelDegradationRenderTimeout(in.RenderTimeoutSeconds)
@@ -274,6 +484,77 @@ type ModelDegradationRepository interface {
 	// ListHistoryHostStats 按主机统计没命中分组的记录数（历史墙的「上游主机」桶
 	// 清单），供管理端挑选要隐藏的第三方上游。
 	ListHistoryHostStats(ctx context.Context, limit int) ([]ModelDegradationHistoryHostStat, error)
+
+	// ---------- 定时鹈鹕测试配置 ----------
+	ListModelDegradationSchedules(ctx context.Context) ([]ModelDegradationSchedule, error)
+	GetModelDegradationSchedule(ctx context.Context, id int64) (*ModelDegradationSchedule, error)
+	GetModelDegradationScheduleByGroup(ctx context.Context, groupID int64) (*ModelDegradationSchedule, error)
+	CreateModelDegradationSchedule(ctx context.Context, schedule *ModelDegradationSchedule) error
+	UpdateModelDegradationSchedule(ctx context.Context, schedule *ModelDegradationSchedule) error
+	DeleteModelDegradationSchedule(ctx context.Context, id int64) error
+	// ListDueModelDegradationSchedules 读取启用且 next_run_at <= now 的配置。
+	ListDueModelDegradationSchedules(ctx context.Context, now time.Time) ([]ModelDegradationSchedule, error)
+	// ClaimModelDegradationScheduleRun 原子抢占本轮执行权并推进 next_run_at。
+	// 条件更新 enabled 且 next_run_at <= now：多实例同时到点时只有一个返回 true。
+	ClaimModelDegradationScheduleRun(ctx context.Context, id int64, now, nextRunAt time.Time) (bool, error)
+	// UpdateModelDegradationScheduleRuntime 记录最近一次触发状态与时间。
+	// lastRunAt 为 nil 时只更新状态与文案（不覆盖 last_run_at）。
+	UpdateModelDegradationScheduleRuntime(ctx context.Context, id int64, status, message string, lastRunAt *time.Time) error
+	// ResyncModelDegradationScheduleNextRun 修复启用配置缺失的 next_run_at。
+	ResyncModelDegradationScheduleNextRun(ctx context.Context, id int64, nextRunAt time.Time) error
+
+	// ListModelDegradationScheduleGroups 列出可选分组及当前用户名下同名密钥是否就绪。
+	ListModelDegradationScheduleGroups(ctx context.Context, userID int64) ([]ModelDegradationScheduleGroup, error)
+	// GetModelDegradationScheduleGroup 读取单个分组基础信息。
+	GetModelDegradationScheduleGroup(ctx context.Context, groupID int64) (*ModelDegradationScheduleGroup, error)
+	// FindModelDegradationScheduleKey 按「用户名下 + 绑定分组 + 名称等于分组名 + active」查找密钥，
+	// 多条时取最新一条；未找到返回 (nil, nil)。
+	FindModelDegradationScheduleKey(ctx context.Context, userID, groupID int64, keyName string) (*ModelDegradationScheduleKey, error)
+	// CreateModelDegradationScheduleKey 直接创建一条同名绑定分组的平台 API Key。
+	CreateModelDegradationScheduleKey(ctx context.Context, userID, groupID int64, name, key string) (*ModelDegradationScheduleKey, error)
+
+	// HasActiveScheduledRun 判断该定时配置是否有仍在有效期内的执行中轮次。
+	HasActiveScheduledRun(ctx context.Context, scheduleID int64, baseSeconds int) (bool, error)
+	// ListScheduledModelDegradationRuns 定时结果页列表（含各种审核状态）。
+	ListScheduledModelDegradationRuns(ctx context.Context, filter ModelDegradationScheduledResultFilter) ([]ModelDegradationRun, error)
+	// CountScheduledModelDegradationRuns 按审核状态统计定时结果数量。
+	CountScheduledModelDegradationRuns(ctx context.Context) (map[string]int, error)
+	// ReviewScheduledModelDegradationRun 审核单条定时结果：
+	// 仅定时轮次且仍为 pending 才能流转；approved 还要求 status = completed。
+	ReviewScheduledModelDegradationRun(ctx context.Context, runID int64, reviewStatus string, reviewerID int64, note string) (bool, error)
+
+	// ---------- 定时批次与失败分类 ----------
+	// CreateModelDegradationRound 新建 running 批次并回填 ID 与时间戳。
+	CreateModelDegradationRound(ctx context.Context, round *ModelDegradationRound) error
+	// RecordModelDegradationConfigFailureRound 记录一次配置未就绪的失败批次；
+	// 若该配置最近一轮仍是配置失败批次则复用并累加 repeat_count，避免逐次堆积。
+	RecordModelDegradationConfigFailureRound(ctx context.Context, round *ModelDegradationRound) error
+	// GetModelDegradationRound 读取单个批次；不存在返回 (nil, nil)。
+	GetModelDegradationRound(ctx context.Context, id int64) (*ModelDegradationRound, error)
+	// GetLatestModelDegradationRound 读取某定时配置的最近一轮批次；没有返回 (nil, nil)。
+	GetLatestModelDegradationRound(ctx context.Context, scheduleID int64) (*ModelDegradationRound, error)
+	// RecomputeModelDegradationRound 按批次内检测记录汇总成功 / 失败数与批次状态。
+	RecomputeModelDegradationRound(ctx context.Context, roundID int64) error
+	// ListScheduledModelDegradationRounds 定时批次列表（含筛选、limit），填充 Runs。
+	ListScheduledModelDegradationRounds(ctx context.Context, filter ModelDegradationRoundFilter) ([]ModelDegradationRound, error)
+	// ListModelDegradationRoundRuns 读取批次内检测记录（可按审核状态 / 模型过滤）。
+	ListModelDegradationRoundRuns(ctx context.Context, roundID int64, reviewStatus, modelID string) ([]ModelDegradationRun, error)
+	// ListUnnotifiedModelDegradationRounds 读取尚未处理通知的失败 / 部分失败批次。
+	ListUnnotifiedModelDegradationRounds(ctx context.Context, limit int) ([]ModelDegradationRound, error)
+	// MarkModelDegradationRoundNotified 标记批次已处理通知；alertSent=true 时同时记录实际告警时间。
+	MarkModelDegradationRoundNotified(ctx context.Context, roundID int64, notifiedAt time.Time, alertSent bool) error
+	// HasRecentModelDegradationRoundAlert 判断该配置在 since 之后是否已发过失败告警（冷却，按实际告警时间）。
+	HasRecentModelDegradationRoundAlert(ctx context.Context, scheduleID int64, since time.Time) (bool, error)
+	// PreviousRoundHadFailures 判断该批次之前最近一轮已完成批次是否存在失败模型。
+	PreviousRoundHadFailures(ctx context.Context, round *ModelDegradationRound) (bool, error)
+	// DeleteRoundsOlderThan 物理删除早于 cutoff 的已完结批次（清理任务同步清理批次表）。
+	DeleteRoundsOlderThan(ctx context.Context, cutoff time.Time) error
+}
+
+// ModelDegradationScheduleKeyService 定时测试服务需要的平台 API Key 能力。
+type ModelDegradationScheduleKeyService interface {
+	GenerateKey() (string, error)
+	InvalidateAuthCacheByKey(ctx context.Context, key string)
 }
 
 // ModelDegradationHistoryHostStat 是检测历史里按主机归桶的第三方上游记录数。

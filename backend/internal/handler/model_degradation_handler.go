@@ -20,12 +20,16 @@ import (
 // 凭据由用户在每次请求里提交，本层只负责转发给服务层：
 // 不回显、不记录、不落库。
 type ModelDegradationHandler struct {
-	auditService *service.ModelDegradationService
+	auditService    *service.ModelDegradationService
+	scheduleService *service.ModelDegradationScheduleService
 }
 
 // NewModelDegradationHandler 创建降智检测 handler。
-func NewModelDegradationHandler(auditService *service.ModelDegradationService) *ModelDegradationHandler {
-	return &ModelDegradationHandler{auditService: auditService}
+func NewModelDegradationHandler(
+	auditService *service.ModelDegradationService,
+	scheduleService *service.ModelDegradationScheduleService,
+) *ModelDegradationHandler {
+	return &ModelDegradationHandler{auditService: auditService, scheduleService: scheduleService}
 }
 
 type modelDegradationStartRequest struct {
@@ -128,6 +132,19 @@ type modelDegradationRunResponse struct {
 	// IsOwner 表示这条是不是当前登录者自己发起的。前端据此决定是否给「中止」入口，
 	// 后端 MarkRunCancelled 另有 user_id 过滤兜底，不依赖这个字段做鉴权。
 	IsOwner bool `json:"is_owner"`
+	// TriggerSource 本轮来源：manual / scheduled。历史墙据此展示「定时」标记。
+	TriggerSource string `json:"trigger_source"`
+	// ScheduleID 定时轮次所属配置 ID；手动轮次不下发。
+	ScheduleID *int64 `json:"schedule_id,omitempty"`
+	// ReviewStatus 审核状态：approved / pending / rejected。
+	ReviewStatus string `json:"review_status"`
+	// ReviewNote 审核备注；ReviewedAt 审核时间（仅定时结果可能有）。
+	ReviewNote string     `json:"review_note,omitempty"`
+	ReviewedAt *time.Time `json:"reviewed_at,omitempty"`
+	// RoundID 所属定时批次；手动轮次不下发。
+	RoundID *int64 `json:"round_id,omitempty"`
+	// FailureCategory 结构化失败分类；成功为空。
+	FailureCategory string `json:"failure_category,omitempty"`
 }
 
 // Start 发起一次降智检测。
@@ -233,6 +250,14 @@ func (h *ModelDegradationHandler) Get(c *gin.Context) {
 		return
 	}
 	if run == nil {
+		response.NotFound(c, "检测记录不存在")
+		return
+	}
+	// 定时轮次在管理端审核通过前只供管理员在定时结果页查看；
+	// 普通用户即使猜到记录 ID 也不能读到待审核/已驳回的结果。
+	if run.TriggerSource == service.ModelDegradationTriggerScheduled &&
+		run.ReviewStatus != service.ModelDegradationReviewApproved &&
+		!modelDegradationViewerIsAdmin(c) {
 		response.NotFound(c, "检测记录不存在")
 		return
 	}
@@ -464,6 +489,19 @@ func modelDegradationRunToResponse(run *service.ModelDegradationRun, viewerID in
 		GroupID:              run.GroupID,
 		GroupName:            run.GroupName,
 		IsOwner:              isOwner,
+		TriggerSource:        run.TriggerSource,
+		ScheduleID:           run.ScheduleID,
+		ReviewStatus:         run.ReviewStatus,
+		ReviewNote:           run.ReviewNote,
+		ReviewedAt:           run.ReviewedAt,
+		RoundID:              run.RoundID,
+		FailureCategory:      run.FailureCategory,
+	}
+	if resp.TriggerSource == "" {
+		resp.TriggerSource = service.ModelDegradationTriggerManual
+	}
+	if resp.ReviewStatus == "" {
+		resp.ReviewStatus = service.ModelDegradationReviewApproved
 	}
 	if !withItems || len(run.Items) == 0 {
 		return resp

@@ -108,6 +108,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // upstreamBalanceSamplerScheduler
 		nil, // upstreamAccountHealthGuardScheduler
 		nil, // supplierAutomationScheduler
+		nil, // modelDegradationScheduler
 		nil, // supplierBalanceAlert
 		nil, // supplierNotificationDispatcher
 		nil, // promptAudit

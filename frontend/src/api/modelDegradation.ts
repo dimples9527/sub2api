@@ -11,6 +11,8 @@ export type ModelDegradationTaskType = 'logic' | 'render'
 export type ModelDegradationRunStatus = 'running' | 'completed' | 'failed' | 'cancelled'
 export type ModelDegradationVerdict = 'normal' | 'degraded' | 'unknown'
 export type ModelDegradationItemVerdict = 'ok' | 'degraded' | 'unknown' | 'generated'
+export type ModelDegradationTriggerSource = 'manual' | 'scheduled'
+export type ModelDegradationReviewStatus = 'approved' | 'pending' | 'rejected'
 
 /**
  * 检测可选的上游协议。
@@ -117,6 +119,20 @@ export interface ModelDegradationRun {
   group_id?: number
   /** 这条是不是当前登录者自己发起的；非本人不给「中止」入口。 */
   is_owner: boolean
+  /** 本轮来源：manual（手动）/ scheduled（定时鹈鹕测试）。 */
+  trigger_source?: ModelDegradationTriggerSource
+  /** 定时轮次所属配置 ID；手动轮次不返回。 */
+  schedule_id?: number
+  /** 审核状态：手动轮次默认 approved；定时轮次先 pending，审核后流转。 */
+  review_status?: ModelDegradationReviewStatus
+  /** 审核备注（驳回原因等）。 */
+  review_note?: string
+  /** 审核时间，仅已审核的定时结果有。 */
+  reviewed_at?: string
+  /** 所属定时批次 ID；手动轮次不返回。 */
+  round_id?: number
+  /** 结构化失败分类（config_key / config_gateway / auth / timeout 等）；成功为空。 */
+  failure_category?: string
 }
 
 export interface StartModelDegradationPayload {

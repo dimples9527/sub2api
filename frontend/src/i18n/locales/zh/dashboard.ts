@@ -913,6 +913,15 @@ export default {
         all: '全部分组',
         none: '未命中分组'
       },
+      // 来源筛选：手动发起 / 定时鹈鹕测试（定时结果审核通过后才出现在历史墙）。
+      sourceFilterLabel: '来源',
+      sourceFilter: {
+        all: '全部来源',
+        manual: '手动检测',
+        scheduled: '定时鹈鹕测试'
+      },
+      scheduledBadge: '定时',
+      scheduledHint: '这条记录由定时鹈鹕测试触发，并已通过审核。',
       // 分组行的左右滚动按钮（整组一行铺不下时出现在节头右端）。
       scrollPrev: '向左滚动',
       scrollNext: '向右滚动',

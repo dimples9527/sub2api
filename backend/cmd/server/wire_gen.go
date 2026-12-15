@@ -424,7 +424,8 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	batchImageHandler := handler.ProvideBatchImageHandler(batchImagePublicService, batchImageDownloadService, batchImageCleanupService, openAIGatewayHandler)
 	modelDegradationRepository := repository.NewModelDegradationRepository(db)
 	modelDegradationService := service.NewModelDegradationService(modelDegradationRepository)
-	modelDegradationHandler := handler.NewModelDegradationHandler(modelDegradationService)
+	modelDegradationScheduleService := service.ProvideModelDegradationScheduleService(modelDegradationRepository, modelDegradationService, apiKeyService, settingRepository, supplierNotificationDispatcher)
+	modelDegradationHandler := handler.NewModelDegradationHandler(modelDegradationService, modelDegradationScheduleService)
 	idempotencyCleanupService := service.ProvideIdempotencyCleanupService(idempotencyRepository, configConfig)
 	openAIQuotaAutoResetService := service.ProvideOpenAIQuotaAutoResetService(accountRepository, openAIQuotaService, rateLimitService, idempotencyCoordinator, auditLogService, settingService, leaderLockCache)
 	handlers := handler.ProvideHandlers(authHandler, userHandler, mcpoAuthHandler, apiKeyHandler, usageHandler, redeemHandler, subscriptionHandler, announcementHandler, channelMonitorUserHandler, channelMonitorV2Handler, adminHandlers, gatewayHandler, openAIGatewayHandler, handlerSettingHandler, totpHandler, passkeyHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, modelPlazaHandler, modelSquareHandler, asyncImageHandler, batchImageHandler, modelDegradationHandler, idempotencyCoordinator, idempotencyCleanupService, openAIQuotaAutoResetService)
@@ -460,7 +461,8 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	upstreamGroupRateFixScheduler := service.ProvideUpstreamGroupRateFixScheduler(upstreamManagementService)
 	upstreamAccountSyncPreviewScheduler := service.ProvideUpstreamAccountSyncPreviewScheduler(upstreamAccountSyncService)
 	supplierAutomationScheduler := service.ProvideSupplierAutomationScheduler(supplierAutomationRepository, supplierAutomationService)
-	v := provideCleanup(client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, opsService, opsIngressRejectAggregator, apiKeyService, authCacheInvalidationWorker, schedulerSnapshotService, tokenRefreshService, accountExpiryService, cnProviderBalanceCheckService, openAICodexVersionSyncService, claudeCodeVersionSyncService, proxyExpiryService, subscriptionExpiryService, usageCleanupService, idempotencyCleanupService, geminiCachedContentService, batchImageCleanupService, batchImageWorkerRuntime, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, usageBillingLaneCombiner, balanceNotifyService, digestSessionStore, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, grokOAuthService, openAIGatewayService, scheduledTestRunnerService, backupService, paymentOrderExpiryService, channelMonitorRunner, channelMonitorV2Aggregator, userPlatformQuotaUsageFlusher, upstreamBillingProbeService, ollamaCloudUsageService, openCodeGoUsageService, auditLogService, openAIQuotaAutoResetService, upstreamGroupRateFixScheduler, upstreamAccountSyncPreviewScheduler, upstreamAccountRateGuardScheduler, upstreamBalanceSamplerScheduler, upstreamAccountHealthGuardScheduler, supplierAutomationScheduler, supplierBalanceAlertService, supplierNotificationDispatcher, promptService, pluginManager)
+	modelDegradationScheduler := service.ProvideModelDegradationScheduler(modelDegradationScheduleService)
+	v := provideCleanup(client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, opsService, opsIngressRejectAggregator, apiKeyService, authCacheInvalidationWorker, schedulerSnapshotService, tokenRefreshService, accountExpiryService, cnProviderBalanceCheckService, openAICodexVersionSyncService, claudeCodeVersionSyncService, proxyExpiryService, subscriptionExpiryService, usageCleanupService, idempotencyCleanupService, geminiCachedContentService, batchImageCleanupService, batchImageWorkerRuntime, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, usageBillingLaneCombiner, balanceNotifyService, digestSessionStore, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, grokOAuthService, openAIGatewayService, scheduledTestRunnerService, backupService, paymentOrderExpiryService, channelMonitorRunner, channelMonitorV2Aggregator, userPlatformQuotaUsageFlusher, upstreamBillingProbeService, ollamaCloudUsageService, openCodeGoUsageService, auditLogService, openAIQuotaAutoResetService, upstreamGroupRateFixScheduler, upstreamAccountSyncPreviewScheduler, upstreamAccountRateGuardScheduler, upstreamBalanceSamplerScheduler, upstreamAccountHealthGuardScheduler, supplierAutomationScheduler, modelDegradationScheduler, supplierBalanceAlertService, supplierNotificationDispatcher, promptService, pluginManager)
 	application := &Application{
 		Server:        httpServer,
 		PromptAudit:   promptService,
@@ -554,6 +556,7 @@ func provideCleanup(
 	upstreamBalanceSamplerScheduler *service.UpstreamBalanceSamplerScheduler,
 	upstreamAccountHealthGuardScheduler *service.UpstreamAccountHealthGuardScheduler,
 	supplierAutomationScheduler *service.SupplierAutomationScheduler,
+	modelDegradationScheduler *service.ModelDegradationScheduler,
 	supplierBalanceAlert *service.SupplierBalanceAlertService,
 	supplierNotificationDispatcher *service.SupplierNotificationDispatcher,
 	promptAudit *securityaudit.PromptService,
@@ -874,6 +877,12 @@ func provideCleanup(
 			{"SupplierAutomationScheduler", func() error {
 				if supplierAutomationScheduler != nil {
 					supplierAutomationScheduler.Stop()
+				}
+				return nil
+			}},
+			{"ModelDegradationScheduler", func() error {
+				if modelDegradationScheduler != nil {
+					modelDegradationScheduler.Stop()
 				}
 				return nil
 			}},

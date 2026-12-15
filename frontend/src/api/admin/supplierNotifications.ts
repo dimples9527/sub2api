@@ -11,6 +11,7 @@ export type SupplierNotificationEventType =
   | 'account_cost_recovered'
   | 'group_changed'
   | 'group_account_abnormal'
+  | 'model_degradation_alert'
 export type SupplierNotificationDeliveryStatus = 'pending' | 'sending' | 'delivered' | 'failed'
 
 export interface SupplierNotificationFeishuConfigInput {
@@ -67,7 +68,7 @@ export interface SupplierNotificationSubscription {
   id: number
   channel_id: number
   provider_id?: number | null
-  // group_id 只对分组维度的事件（group_account_abnormal）有意义，此时 provider_id 为空。
+  // group_id 只对分组维度的事件（group_account_abnormal、model_degradation_alert）有意义，此时 provider_id 为空。
   group_id?: number | null
   event_type: SupplierNotificationEventType | string
   enabled: boolean

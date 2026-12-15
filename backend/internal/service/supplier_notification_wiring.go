@@ -29,4 +29,5 @@ var SupplierNotificationWiringSet = wire.NewSet(
 	wire.Bind(new(SupplierBalanceAlertDispatcher), new(*SupplierNotificationDispatcher)),
 	wire.Bind(new(SupplierGroupChangeNotifier), new(*SupplierNotificationDispatcher)),
 	wire.Bind(new(SupplierGroupAccountAbnormalNotifier), new(*SupplierNotificationDispatcher)),
+	wire.Bind(new(SupplierModelDegradationAlertNotifier), new(*SupplierNotificationDispatcher)),
 )

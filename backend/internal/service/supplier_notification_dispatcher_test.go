@@ -442,3 +442,89 @@ func TestSupplierNotificationDispatcherRejectsInvalidGroupAccountAbnormalEvent(t
 	}), ErrSupplierNotificationInvalid)
 	require.Empty(t, repo.deliveries)
 }
+
+func TestSupplierNotificationDispatcherDispatchesModelDegradationAlertByGroupSubscription(t *testing.T) {
+	repo := newSupplierNotificationRepoStub()
+	repo.channels[1] = SupplierNotificationChannel{ID: 1, Name: "飞书", ChannelType: SupplierNotificationChannelFeishu, Enabled: true}
+	groupID := int64(12)
+	repo.subscriptions = []SupplierNotificationSubscription{{
+		ChannelID: 1, GroupID: &groupID, EventType: SupplierModelDegradationAlertEventType, Enabled: true,
+	}}
+	dispatcher := NewSupplierNotificationDispatcher(repo, &supplierNotificationSenderStub{})
+
+	event := SupplierModelDegradationAlertEvent{
+		ScheduleID: 11, RoundID: 501, GroupID: groupID, GroupName: "主力组",
+		TriggerType: ModelDegradationRoundTriggerCron, RoundStatus: ModelDegradationRoundStatusPartialFailed,
+		TotalModels: 2, SuccessModels: 1, FailedModels: 1, FailedModelIDs: []string{"gpt-5.2"},
+		FailureCategory: ModelDegradationFailureTimeout, FailureMessage: "上游超时",
+		ObservedAt: time.Now(),
+	}
+
+	require.NoError(t, dispatcher.DispatchModelDegradationAlert(context.Background(), event))
+	// 同一分组在去重窗口内不重复投递（多实例并发扫描时只保留一条）。
+	require.NoError(t, dispatcher.DispatchModelDegradationAlert(context.Background(), event))
+	require.Len(t, repo.deliveries, 1)
+	require.Equal(t, 1, repo.claimCount)
+
+	for _, delivery := range repo.deliveries {
+		require.Zero(t, delivery.ProviderID)
+		require.NotNil(t, delivery.GroupID)
+		require.Equal(t, groupID, *delivery.GroupID)
+		require.Equal(t, SupplierModelDegradationAlertEventType, delivery.EventType)
+		var payload SupplierNotificationEventPayload
+		require.NoError(t, json.Unmarshal(delivery.PayloadJSON, &payload))
+		require.Equal(t, groupID, payload.GroupID)
+		require.Equal(t, "主力组", payload.GroupName)
+		require.Equal(t, int64(11), payload.ScheduleID)
+		require.Equal(t, int64(501), payload.RoundID)
+		require.Equal(t, []string{"gpt-5.2"}, payload.FailedModelIDs)
+		require.Equal(t, ModelDegradationFailureTimeout, payload.FailureCategory)
+		require.Equal(t, "上游超时", payload.FailureMessage)
+	}
+}
+
+func TestSupplierNotificationDispatcherSkipsModelDegradationAlertWithoutSubscription(t *testing.T) {
+	repo := newSupplierNotificationRepoStub()
+	repo.channels[1] = SupplierNotificationChannel{ID: 1, Name: "飞书", ChannelType: SupplierNotificationChannelFeishu, Enabled: true}
+	otherGroupID := int64(99)
+	repo.subscriptions = []SupplierNotificationSubscription{{
+		ChannelID: 1, GroupID: &otherGroupID, EventType: SupplierModelDegradationAlertEventType, Enabled: true,
+	}}
+	dispatcher := NewSupplierNotificationDispatcher(repo, &supplierNotificationSenderStub{})
+
+	require.NoError(t, dispatcher.DispatchModelDegradationAlert(context.Background(), SupplierModelDegradationAlertEvent{
+		ScheduleID: 11, RoundID: 501, GroupID: 12, GroupName: "主力组", ObservedAt: time.Now(),
+	}))
+	require.Empty(t, repo.deliveries)
+	require.Zero(t, repo.claimCount)
+}
+
+func TestSupplierNotificationDispatcherRejectsInvalidModelDegradationAlert(t *testing.T) {
+	dispatcher := NewSupplierNotificationDispatcher(newSupplierNotificationRepoStub(), &supplierNotificationSenderStub{})
+	require.ErrorIs(t, dispatcher.DispatchModelDegradationAlert(context.Background(), SupplierModelDegradationAlertEvent{
+		RoundID: 1, GroupID: 12,
+	}), ErrSupplierNotificationInvalid)
+	require.ErrorIs(t, dispatcher.DispatchModelDegradationAlert(context.Background(), SupplierModelDegradationAlertEvent{
+		ScheduleID: 1, GroupID: 12,
+	}), ErrSupplierNotificationInvalid)
+}
+
+func TestSupplierNotificationSubscriptionAllowsModelDegradationAlertGroupScope(t *testing.T) {
+	repo := newSupplierNotificationRepoStub()
+	repo.channels[1] = SupplierNotificationChannel{ID: 1, Name: "飞书", ChannelType: SupplierNotificationChannelFeishu, Enabled: true}
+	svc := NewSupplierNotificationService(repo, nil, nil)
+	groupID := int64(12)
+	saved, err := svc.SaveSubscription(context.Background(), 0, SupplierNotificationSubscriptionInput{
+		ChannelID: 1, GroupID: &groupID, EventType: SupplierModelDegradationAlertEventType, Enabled: true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, SupplierModelDegradationAlertEventType, saved.EventType)
+	require.NotNil(t, saved.GroupID)
+	require.Nil(t, saved.ProviderID)
+
+	providerID := int64(5)
+	_, err = svc.SaveSubscription(context.Background(), 0, SupplierNotificationSubscriptionInput{
+		ChannelID: 1, ProviderID: &providerID, EventType: SupplierModelDegradationAlertEventType, Enabled: true,
+	})
+	require.ErrorIs(t, err, ErrSupplierNotificationInvalid)
+}

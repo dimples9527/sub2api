@@ -332,6 +332,8 @@ func supplierNotificationEventTypeText(eventType string) string {
 		return "分组变化"
 	case SupplierGroupAccountAbnormalEventType:
 		return "分组账号异常"
+	case SupplierModelDegradationAlertEventType:
+		return "定时鹈鹕测试告警"
 	default:
 		return "余额不足"
 	}
@@ -343,6 +345,9 @@ func supplierNotificationMessage(payload SupplierNotificationEventPayload) strin
 	}
 	if payload.EventType == SupplierGroupAccountAbnormalEventType {
 		return supplierGroupAccountAbnormalNotificationMessage(payload)
+	}
+	if payload.EventType == SupplierModelDegradationAlertEventType {
+		return supplierModelDegradationAlertNotificationMessage(payload)
 	}
 
 	lines := []string{
@@ -396,6 +401,61 @@ func supplierGroupAccountAbnormalNotificationMessage(payload SupplierNotificatio
 		}
 	}
 	lines = append(lines, "", "时间: "+payload.ObservedAt.Format(time.RFC3339))
+	return strings.Join(lines, "\n")
+}
+
+// supplierModelDegradationAlertNotificationMessage 渲染定时鹈鹕测试告警消息。
+func supplierModelDegradationAlertNotificationMessage(payload SupplierNotificationEventPayload) string {
+	groupName := strings.TrimSpace(payload.GroupName)
+	if groupName == "" {
+		groupName = "分组 #" + strconv.FormatInt(payload.GroupID, 10)
+	}
+	trigger := payload.TriggerType
+	switch trigger {
+	case "cron":
+		trigger = "定时触发"
+	case "manual":
+		trigger = "立即执行"
+	case "retry":
+		trigger = "失败重跑"
+	}
+	if trigger == "" {
+		trigger = "定时触发"
+	}
+	statusLabel := payload.RoundStatus
+	switch payload.RoundStatus {
+	case "failed":
+		statusLabel = "失败"
+	case "partial_failed":
+		statusLabel = "部分失败"
+	case "success":
+		statusLabel = "成功"
+	case "running":
+		statusLabel = "执行中"
+	}
+	reason := strings.TrimSpace(payload.FailureMessage)
+	if reason == "" {
+		reason = "-"
+	}
+	category := strings.TrimSpace(payload.FailureCategory)
+	if category == "" {
+		category = "-"
+	}
+	failedModels := "-"
+	if len(payload.FailedModelIDs) > 0 {
+		failedModels = strings.Join(payload.FailedModelIDs, "、")
+	}
+	lines := []string{
+		"分组「" + groupName + "」定时鹈鹕测试异常",
+		"类型: 定时鹈鹕测试告警",
+		"批次: #" + strconv.FormatInt(payload.RoundID, 10) + " · " + trigger + " · " + statusLabel,
+		"模型: 成功 " + strconv.Itoa(payload.SuccessModels) + " / 失败 " + strconv.Itoa(payload.FailedModels) + " / 共 " + strconv.Itoa(payload.TotalModels),
+		"失败模型: " + failedModels,
+		"失败分类: " + category,
+		"失败原因: " + reason,
+		"时间: " + payload.ObservedAt.Format(time.RFC3339),
+		"处理入口: /admin/model-degradation/scheduled-results",
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -453,6 +513,9 @@ func formatSupplierNotificationEmail(config SupplierNotificationEmailConfig, pay
 	prefix := "[供应商] "
 	if payload.EventType == SupplierGroupAccountAbnormalEventType {
 		prefix = "[分组] "
+	}
+	if payload.EventType == SupplierModelDegradationAlertEventType {
+		prefix = "[定时测试] "
 	}
 	subject := prefix + supplierNotificationEventTypeText(payload.EventType)
 	to := make([]string, 0, len(config.To))

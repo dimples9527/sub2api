@@ -271,6 +271,18 @@ type ModelDegradationService struct {
 	// 只活在内存里、由执行协程写入；读取详情时据此补 Retrying 字段，
 	// 让前端轮询时能显示「重试中」。进程重启后自然清空，与残留 running 行的处理一致。
 	retrying sync.Map
+	// startAsync 异步启动一轮检测。默认起 goroutine 执行；仅单测覆盖为同步钩子，
+	// 避免用例真的向上游发请求。
+	startAsync func(run *ModelDegradationRun, input ModelDegradationInput)
+}
+
+// launchRun 异步执行一轮检测；测试可替换 startAsync 捕获入参而不访问网络。
+func (s *ModelDegradationService) launchRun(run *ModelDegradationRun, input ModelDegradationInput) {
+	if s.startAsync != nil {
+		s.startAsync(run, input)
+		return
+	}
+	go s.execute(context.Background(), run, input)
 }
 
 // NewModelDegradationService 创建降智检测服务。
@@ -316,6 +328,8 @@ func (s *ModelDegradationService) Start(ctx context.Context, userID int64, input
 		MaxOutputTokens:      normalized.MaxOutputTokens,
 		Status:               ModelDegradationStatusRunning,
 		Verdict:              ModelDegradationVerdictUnknown,
+		TriggerSource:        ModelDegradationTriggerManual,
+		ReviewStatus:         ModelDegradationReviewApproved,
 	}
 	// 识别这次检测是不是在测平台自身链路：填的 Key 若命中发起者本人名下的平台 Key，
 	// 就记下它绑定的分组 —— 分组决定了平台会把它转发到哪些渠道，是事后归因的关键维度。
@@ -333,9 +347,173 @@ func (s *ModelDegradationService) Start(ctx context.Context, userID int64, input
 
 	// 刻意使用 Background：检测要在请求返回后继续跑完，
 	// 不能随用户那次 HTTP 请求的 ctx 一起被取消。
-	go s.execute(context.Background(), run, normalized)
+	s.launchRun(run, normalized)
 
 	return run, nil
+}
+
+// StartScheduled 为定时鹈鹕测试创建一轮检测并异步执行。
+//
+// 与手动 Start 的差异：
+//   - BaseURL 来自系统设置里的平台网关地址，允许私网/本机与 http（服务端可信配置）；
+//   - API Key 由调度器按同名密钥规则解析后传入，仍不落库；
+//   - 题目固定为预制生成题 pelican-bicycle（可按配置带场景）；
+//   - 结果先写 review_status=pending，审核通过后才进入现有历史墙；
+//   - 不受「同一用户只能有一轮手动检测」限制，由调度器按 schedule_id 控制轮次互斥。
+func (s *ModelDegradationService) StartScheduled(ctx context.Context, in ModelDegradationScheduledInput) (*ModelDegradationRun, error) {
+	normalized, err := validateModelDegradationScheduledInput(in)
+	if err != nil {
+		return nil, err
+	}
+
+	groupID := in.GroupID
+	scheduleID := in.ScheduleID
+	run := &ModelDegradationRun{
+		UserID:               in.UserID,
+		BaseURL:              normalized.BaseURL,
+		ModelID:              normalized.ModelID,
+		Protocol:             normalized.Protocol,
+		ReasoningEffort:      normalized.ReasoningEffort,
+		RenderTimeoutSeconds: normalized.RenderTimeoutSeconds,
+		MaxOutputTokens:      normalized.MaxOutputTokens,
+		Status:               ModelDegradationStatusRunning,
+		Verdict:              ModelDegradationVerdictUnknown,
+		GroupID:              &groupID,
+		GroupName:            in.GroupName,
+		TriggerSource:        ModelDegradationTriggerScheduled,
+		ScheduleID:           &scheduleID,
+		ReviewStatus:         ModelDegradationReviewPending,
+		RoundID:              in.RoundID,
+	}
+	if err := s.repo.CreateRun(ctx, run); err != nil {
+		return nil, err
+	}
+
+	// 与手动检测一致：后台执行不能跟随请求 ctx 取消。
+	s.launchRun(run, normalized)
+	return run, nil
+}
+
+// RecordScheduledFailure 记录一条启动失败的定时检测（密钥缺失、网关地址未配置等）。
+// 失败结果同样进入定时结果页待审核，但审核接口只允许 completed 记录通过。
+func (s *ModelDegradationService) RecordScheduledFailure(ctx context.Context, in ModelDegradationScheduledInput, message string) (*ModelDegradationRun, error) {
+	protocol, err := normalizeModelDegradationProtocol(in.Protocol)
+	if err != nil {
+		protocol = ModelDegradationProtocolChatCompletions
+	}
+	effort, err := normalizeModelDegradationReasoningEffort(in.ReasoningEffort)
+	if err != nil {
+		effort = ""
+	}
+	renderTimeout, err := normalizeModelDegradationRenderTimeout(in.RenderTimeoutSeconds)
+	if err != nil {
+		renderTimeout = int(modelDegradationRenderTaskTimeout / time.Second)
+	}
+	maxTokens, err := normalizeModelDegradationMaxOutputTokens(in.MaxOutputTokens)
+	if err != nil {
+		maxTokens = 0
+	}
+	maxTokens = modelDegradationEffectiveMaxOutputTokens(protocol, strings.TrimSpace(in.ModelID), maxTokens)
+
+	groupID := in.GroupID
+	scheduleID := in.ScheduleID
+	category := strings.TrimSpace(in.FailureCategory)
+	if category == "" {
+		category = classifyModelDegradationScheduledFailureMessage(message)
+	}
+	run := &ModelDegradationRun{
+		UserID:               in.UserID,
+		BaseURL:              strings.TrimSpace(in.BaseURL),
+		ModelID:              strings.TrimSpace(in.ModelID),
+		Protocol:             protocol,
+		ReasoningEffort:      effort,
+		RenderTimeoutSeconds: renderTimeout,
+		MaxOutputTokens:      maxTokens,
+		Status:               ModelDegradationStatusFailed,
+		Verdict:              ModelDegradationVerdictUnknown,
+		ErrorMessage:         strings.TrimSpace(message),
+		GroupID:              &groupID,
+		GroupName:            in.GroupName,
+		TriggerSource:        ModelDegradationTriggerScheduled,
+		ScheduleID:           &scheduleID,
+		ReviewStatus:         ModelDegradationReviewPending,
+		RoundID:              in.RoundID,
+		FailureCategory:      category,
+	}
+	if err := s.repo.CreateRun(ctx, run); err != nil {
+		return nil, err
+	}
+	if err := s.repo.FinishRun(ctx, run); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// validateModelDegradationScheduledBaseURL 校验定时任务使用的平台网关地址。
+// 这是系统设置中的服务端可信配置，允许 http 与私网/本机地址，只做 URL 格式与 scheme 校验。
+func validateModelDegradationScheduledBaseURL(rawBaseURL string) (string, error) {
+	baseURL := strings.TrimSpace(rawBaseURL)
+	if baseURL == "" {
+		return "", fmt.Errorf("系统设置未配置 API Base URL，请先在系统设置中填写")
+	}
+	validated, err := urlvalidator.ValidateHTTPURL(baseURL, true, urlvalidator.ValidationOptions{AllowPrivate: true})
+	if err != nil {
+		return "", fmt.Errorf("平台网关地址无效：%w", err)
+	}
+	return validated, nil
+}
+
+// validateModelDegradationScheduledInput 校验并归一化定时检测入参，题目固定为鹈鹕生成题。
+func validateModelDegradationScheduledInput(in ModelDegradationScheduledInput) (ModelDegradationInput, error) {
+	modelID := strings.TrimSpace(in.ModelID)
+	if modelID == "" {
+		return ModelDegradationInput{}, fmt.Errorf("请填写模型名称")
+	}
+	apiKey := strings.TrimSpace(in.APIKey)
+	if apiKey == "" {
+		return ModelDegradationInput{}, fmt.Errorf("同名密钥缺少可用值")
+	}
+	baseURL, err := validateModelDegradationScheduledBaseURL(in.BaseURL)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	protocol, err := normalizeModelDegradationProtocol(in.Protocol)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	effort, err := normalizeModelDegradationReasoningEffort(in.ReasoningEffort)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	renderTimeout, err := normalizeModelDegradationRenderTimeout(in.RenderTimeoutSeconds)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	maxOutputTokens, err := normalizeModelDegradationMaxOutputTokens(in.MaxOutputTokens)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	maxOutputTokens = modelDegradationEffectiveMaxOutputTokens(protocol, modelID, maxOutputTokens)
+	scene, err := normalizeModelDegradationRenderScene(in.Scene)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	questions := []ModelDegradationQuestion{{
+		TaskType: ModelDegradationTaskRender,
+		Key:      modelDegradationRenderKey,
+		Prompt:   buildModelDegradationRenderPrompt(scene),
+		Scene:    scene,
+	}}
+	return ModelDegradationInput{
+		BaseURL:              baseURL,
+		APIKey:               apiKey,
+		ModelID:              modelID,
+		Protocol:             protocol,
+		ReasoningEffort:      effort,
+		RenderTimeoutSeconds: renderTimeout,
+		MaxOutputTokens:      maxOutputTokens,
+		Questions:            questions,
+	}, nil
 }
 
 // Get 读取单次检测详情。历史是共享的，不做归属过滤；返回 nil 表示记录不存在。
@@ -358,6 +536,7 @@ func (s *ModelDegradationService) Get(ctx context.Context, runID int64) (*ModelD
 		}
 		run.Status = ModelDegradationStatusFailed
 		run.ErrorMessage = "检测超时或服务重启导致中断"
+		run.FailureCategory = ModelDegradationFailureInterrupted
 	}
 	return run, nil
 }
@@ -468,6 +647,9 @@ func normalizeHistoryHost(raw string) (string, bool) {
 // 由 OpsCleanupService 的每日 cron 调用（共享 schedule 与 leader lock，
 // 不另起调度）。分批删到返回 0 行为止；任一道闸出错就直接返回错误，
 // 由调用方记日志 —— 清理失败不影响检测本身，也不影响其它维护任务。
+//
+// 定时鹈鹕测试的待审核（pending）结果不做豁免：与手动记录共用同一套天数 / 条数双闸，
+// 避免审核页长期堆积占满磁盘。
 func (s *ModelDegradationService) PruneHistory(ctx context.Context) error {
 	if s == nil || s.repo == nil {
 		return nil
@@ -492,6 +674,10 @@ func (s *ModelDegradationService) PruneHistory(ctx context.Context) error {
 			break
 		}
 		logger.FromContext(ctx).Info("model_degradation.prune_by_count", zap.Int64("deleted", deleted))
+	}
+	// 同步清理超过保留期的已完结批次；批次被复用降噪时 created_at 会刷新，不会误删仍在告警的配置失败。
+	if err := s.repo.DeleteRoundsOlderThan(ctx, cutoff); err != nil {
+		return err
 	}
 	return nil
 }
@@ -642,6 +828,17 @@ func (s *ModelDegradationService) execute(ctx context.Context, run *ModelDegrada
 
 	run.DurationMs = int(time.Since(started).Milliseconds())
 	run.LogicPassed, run.LogicTotal, run.RenderVerdict = summarizeModelDegradationItems(items)
+	for i := range items {
+		if items[i].TaskType != ModelDegradationTaskRender || items[i].Verdict != ModelDegradationItemUnknown {
+			continue
+		}
+		if run.FailureCategory == "" {
+			run.FailureCategory = items[i].FailureCategory
+		}
+		if run.ErrorMessage == "" && strings.TrimSpace(items[i].Detail) != "" {
+			run.ErrorMessage = strings.TrimSpace(items[i].Detail)
+		}
+	}
 	if cancelled {
 		// 中止是「用户主动结束」，verdict 不该跟着算成 normal / degraded
 		// 和历史记录里的自动判定混在一起；已跑题的结果仍在明细里看得到。
@@ -735,21 +932,35 @@ func (s *ModelDegradationService) runRenderTask(ctx context.Context, runID int64
 
 	if err != nil {
 		item.Verdict = ModelDegradationItemUnknown
+		item.FailureCategory = classifyModelDegradationRunError(err)
 		item.Detail = modelDegradationFailureDetail(err)
 		// 撞上本地上限时保留已生成的那半截：整题仍判未响应（作品确实不完整），
 		// 但横评时能看出模型画到哪一步，也便于判断是上限太小还是模型跑偏。
 		// 明细里补上本次实际上限，用户才知道该往哪里调。
 		if partial := modelDegradationPartialOutput(err); partial != "" {
 			item.Response = partial
+			item.FailureCategory = ModelDegradationFailureOutputLimit
 			item.Detail = fmt.Sprintf("%s（本次上限 %d tokens）", item.Detail, input.maxOutputTokens())
 		}
 		return item
 	}
 
+	// 作品有效性校验：返回内容里必须包含完整的 <svg>...</svg>，否则不能算产出作品。
+	// 缺少本轮校验码属于软警告：作品照常展示并可通过，但明细里提示审核人核对是否回放。
 	item.Response = response
-	// 生成题不再做降智判定：只生成、展示作品，是否「降智」交由用户自己看作品判断。
 	item.Verdict = ModelDegradationItemGenerated
 	item.Passed = false
+	artworkNonce := modelDegradationRenderPromptNonce(question.Prompt)
+	valid, nonceFound := validateModelDegradationRenderArtwork(response, artworkNonce)
+	if !valid {
+		item.Verdict = ModelDegradationItemUnknown
+		item.FailureCategory = ModelDegradationFailureInvalidArt
+		item.Detail = "模型返回内容不是完整 SVG，未产出作品"
+		return item
+	}
+	if artworkNonce != "" && !nonceFound {
+		item.Detail = "作品已生成，但未找到本轮校验码：" + artworkNonce
+	}
 	return item
 }
 
@@ -1300,3 +1511,77 @@ func summarizeModelDegradationVerdict(logicPassed, logicTotal int, renderVerdict
 	}
 	return ModelDegradationVerdictNormal
 }
+
+// classifyModelDegradationRunError 把运行期上游错误归到结构化失败分类。
+func classifyModelDegradationRunError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if modelDegradationPartialOutput(err) != "" {
+		return ModelDegradationFailureOutputLimit
+	}
+	var upstreamErr *modelDegradationUpstreamError
+	if errors.As(err, &upstreamErr) {
+		switch {
+		case upstreamErr.Status == 401 || upstreamErr.Status == 402 || upstreamErr.Status == 403:
+			return ModelDegradationFailureAuth
+		case upstreamErr.Status == 404 || upstreamErr.Status == 422:
+			return ModelDegradationFailureModel
+		case upstreamErr.Status == 408 || upstreamErr.Status == 504 || upstreamErr.Status == 524:
+			return ModelDegradationFailureTimeout
+		}
+		if strings.Contains(upstreamErr.Message, "超时") {
+			return ModelDegradationFailureTimeout
+		}
+		return ModelDegradationFailureUpstream
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ModelDegradationFailureTimeout
+	}
+	return ModelDegradationFailureUpstream
+}
+
+// classifyModelDegradationScheduledFailureMessage 在未显式传分类时按启动失败文案兜底归类。
+func classifyModelDegradationScheduledFailureMessage(message string) string {
+	lower := strings.ToLower(strings.TrimSpace(message))
+	switch {
+	case strings.Contains(message, "密钥") || strings.Contains(lower, "api key"):
+		return ModelDegradationFailureConfigKey
+	case strings.Contains(message, "API Base URL") || strings.Contains(message, "网关地址"):
+		return ModelDegradationFailureConfigGateway
+	case strings.Contains(message, "协议") || strings.Contains(message, "模型") || strings.Contains(message, "思考等级") || strings.Contains(message, "超时"):
+		return ModelDegradationFailureConfigOther
+	default:
+		return ModelDegradationFailureOther
+	}
+}
+
+var modelDegradationRenderNoncePattern = regexp.MustCompile(`校验码[：:]\s*([0-9A-Fa-f]{8})`)
+
+// modelDegradationRenderPromptNonce 从生成题题面里取回本轮校验码；取不到返回空串。
+func modelDegradationRenderPromptNonce(prompt string) string {
+	match := modelDegradationRenderNoncePattern.FindStringSubmatch(prompt)
+	if len(match) < 2 {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(match[1]))
+}
+
+// validateModelDegradationRenderArtwork 校验模型回复里是否包含完整的 SVG。
+// 第二个返回值表示是否存在本轮校验码（未提供校验码时视为存在）。
+func validateModelDegradationRenderArtwork(response, nonce string) (bool, bool) {
+	trimmed := strings.TrimSpace(response)
+	if trimmed == "" {
+		return false, false
+	}
+	artwork := modelDegradationRenderArtworkPattern.FindString(trimmed)
+	if artwork == "" {
+		return false, false
+	}
+	if nonce == "" {
+		return true, true
+	}
+	return true, strings.Contains(strings.ToUpper(artwork), strings.ToUpper(nonce))
+}
+
+var modelDegradationRenderArtworkPattern = regexp.MustCompile(`(?is)<svg(?:\s[^>]*)?>.*?</svg\s*>`)

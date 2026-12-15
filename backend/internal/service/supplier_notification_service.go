@@ -148,9 +148,9 @@ func (s *SupplierNotificationService) SaveSubscription(ctx context.Context, id i
 	if input.GroupID != nil && *input.GroupID <= 0 {
 		return nil, ErrSupplierNotificationInvalid
 	}
-	// 两类事件的维度互斥：分组账号异常没有供应商（一个分组的成员可能来自多个供应商），
-	// 供应商维度的事件也不该挂分组。允许对方维度为 nil 表示「全部」。
-	if input.EventType == SupplierGroupAccountAbnormalEventType {
+	// 两类事件的维度互斥：分组维度事件（分组账号异常、定时鹈鹕测试告警）没有供应商，
+	// 供应商维度的事件也不该挂分组。允许对应维度为 nil 表示「全部」。
+	if IsSupplierGroupScopedEventType(input.EventType) {
 		if input.ProviderID != nil {
 			return nil, ErrSupplierNotificationInvalid
 		}

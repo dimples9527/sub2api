@@ -24,7 +24,8 @@ const modelAuditHistoryHostOfR = `lower(split_part(split_part(split_part(r.base_
 //     所以主机隐藏只作用于这类记录 —— 命中分组的记录仍归在它的分组下，
 //     不会被主机配置误伤（同一个主机可能是平台自身地址，同时也是第三方上游地址）。
 const modelAuditHistoryVisibilityFilter = `
-WHERE NOT EXISTS (
+WHERE r.review_status = 'approved'
+AND NOT EXISTS (
     SELECT 1 FROM model_audit_history_hidden_groups hg
     WHERE hg.group_id = r.group_id
 )
@@ -143,7 +144,7 @@ func (r *modelDegradationRepository) ListHistoryHostStats(ctx context.Context, l
 	rows, err := r.db.QueryContext(ctx, `
 SELECT `+modelAuditHistoryHostOfR+` AS host, COUNT(*) AS run_count
 FROM model_audit_runs r
-WHERE r.group_id IS NULL AND r.base_url <> ''
+WHERE r.review_status = 'approved' AND r.group_id IS NULL AND r.base_url <> ''
 GROUP BY 1
 HAVING `+modelAuditHistoryHostOfR+` <> ''
 ORDER BY run_count DESC, host ASC

@@ -138,6 +138,7 @@ func provideCleanup(
 	upstreamBalanceSamplerScheduler *service.UpstreamBalanceSamplerScheduler,
 	upstreamAccountHealthGuardScheduler *service.UpstreamAccountHealthGuardScheduler,
 	supplierAutomationScheduler *service.SupplierAutomationScheduler,
+	modelDegradationScheduler *service.ModelDegradationScheduler,
 	supplierBalanceAlert *service.SupplierBalanceAlertService,
 	supplierNotificationDispatcher *service.SupplierNotificationDispatcher,
 	promptAudit *securityaudit.PromptService,
@@ -459,6 +460,12 @@ func provideCleanup(
 			{"SupplierAutomationScheduler", func() error {
 				if supplierAutomationScheduler != nil {
 					supplierAutomationScheduler.Stop()
+				}
+				return nil
+			}},
+			{"ModelDegradationScheduler", func() error {
+				if modelDegradationScheduler != nil {
+					modelDegradationScheduler.Stop()
 				}
 				return nil
 			}},

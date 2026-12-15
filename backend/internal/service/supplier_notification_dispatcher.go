@@ -273,6 +273,95 @@ func (d *SupplierNotificationDispatcher) DispatchGroupAccountAbnormal(ctx contex
 	return dispatchErr
 }
 
+// SupplierModelDegradationAlertDispatchCooldown 是定时鹈鹕告警在渠道维度的去重窗口。
+//
+// 告警本身已有批次级的通知去重与连续失败 12 小时冷却；这里只需要挡住多实例并发扫描
+// 同时派发同一轮告警造成的重复投递，因此窗口取得很短。
+const SupplierModelDegradationAlertDispatchCooldown = time.Minute
+
+// DispatchModelDegradationAlert 派发一次「定时鹈鹕测试告警」。
+//
+// 该事件属于分组维度：按 group 订阅匹配，无供应商；冷却落在
+// supplier_group_notification_cooldowns（与分组账号异常同表、不同 event_type 隔离）。
+func (d *SupplierNotificationDispatcher) DispatchModelDegradationAlert(ctx context.Context, event SupplierModelDegradationAlertEvent) error {
+	if d == nil || d.repo == nil {
+		return ErrSupplierNotificationInvalid
+	}
+	if event.GroupID <= 0 || event.ScheduleID <= 0 || event.RoundID <= 0 {
+		return ErrSupplierNotificationInvalid
+	}
+	if event.ObservedAt.IsZero() {
+		event.ObservedAt = time.Now()
+	}
+	eventType := SupplierModelDegradationAlertEventType
+	failedModels := event.FailedModelIDs
+	if failedModels == nil {
+		failedModels = []string{}
+	}
+	payloadJSON, err := json.Marshal(SupplierNotificationEventPayload{
+		GroupID:         event.GroupID,
+		GroupName:       event.GroupName,
+		EventType:       eventType,
+		ObservedAt:      event.ObservedAt,
+		ScheduleID:      event.ScheduleID,
+		RoundID:         event.RoundID,
+		TriggerType:     event.TriggerType,
+		RoundStatus:     event.RoundStatus,
+		TotalModels:     event.TotalModels,
+		SuccessModels:   event.SuccessModels,
+		FailedModels:    event.FailedModels,
+		FailedModelIDs:  failedModels,
+		FailureCategory: event.FailureCategory,
+		FailureMessage:  event.FailureMessage,
+	})
+	if err != nil {
+		return fmt.Errorf("编码定时鹈鹕测试告警通知载荷失败: %w", err)
+	}
+
+	channels, err := d.repo.ListChannels(ctx)
+	if err != nil {
+		return fmt.Errorf("查询启用供应商通知渠道失败: %w", err)
+	}
+	now := time.Now()
+	groupID := event.GroupID
+	var dispatchErr error
+	for _, channel := range channels {
+		if !channel.Enabled || channel.ID <= 0 {
+			continue
+		}
+		subscriptions, listErr := d.repo.ListMatchingGroupSubscriptions(ctx, channel.ID, event.GroupID, eventType)
+		if listErr != nil {
+			dispatchErr = errors.Join(dispatchErr, fmt.Errorf("查询渠道 %d 的分组通知订阅失败: %w", channel.ID, listErr))
+			continue
+		}
+		if len(subscriptions) == 0 {
+			continue
+		}
+		claimed, claimErr := d.repo.ClaimGroupCooldown(ctx, channel.ID, event.GroupID, eventType, now, now.Add(SupplierModelDegradationAlertDispatchCooldown))
+		if claimErr != nil {
+			dispatchErr = errors.Join(dispatchErr, fmt.Errorf("占用渠道 %d 的告警通知冷却失败: %w", channel.ID, claimErr))
+			continue
+		}
+		if !claimed {
+			continue
+		}
+		// ProviderID 留 0：仓储层写成 NULL，分组维度告警没有供应商。
+		delivery := &SupplierNotificationDeliveryRecord{
+			ChannelID:     channel.ID,
+			ChannelName:   channel.Name,
+			GroupID:       &groupID,
+			EventType:     eventType,
+			Status:        SupplierNotificationDeliveryPending,
+			PayloadJSON:   payloadJSON,
+			NextAttemptAt: now,
+		}
+		if createErr := d.repo.CreateDelivery(ctx, delivery); createErr != nil {
+			dispatchErr = errors.Join(dispatchErr, fmt.Errorf("创建渠道 %d 的告警通知投递失败: %w", channel.ID, createErr))
+		}
+	}
+	return dispatchErr
+}
+
 // supportedSupplierNotificationEventTypes 是当前供应商通知模块支持的事件类型单一来源。
 // 新增类型时必须同步更新迁移中订阅、投递、冷却三张表的 event_type 约束。
 var supportedSupplierNotificationEventTypes = []string{
@@ -280,6 +369,7 @@ var supportedSupplierNotificationEventTypes = []string{
 	SupplierCostAlertEventOverrun, SupplierCostAlertEventRecovered,
 	SupplierAccountCostAlertEventOverrun, SupplierAccountCostAlertEventRecovered,
 	SupplierGroupChangeEventType, SupplierGroupAccountAbnormalEventType,
+	SupplierModelDegradationAlertEventType,
 }
 
 // isValidSupplierNotificationEventType 判断当前供应商通知模块支持的事件类型。

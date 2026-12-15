@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 )
 
 type supplierNotificationEncryptorStub struct{}
@@ -164,4 +165,45 @@ func TestSupplierNotificationMessageOmitsEmptyGroupChangeSections(t *testing.T) 
 	if strings.Contains(message, "删除分组：") || strings.Contains(message, "倍率变化：") || strings.Contains(message, "名称变化：") {
 		t.Fatalf("message contains empty group change section: %s", message)
 	}
+}
+
+func TestSupplierNotificationMessageIncludesModelDegradationAlertFields(t *testing.T) {
+	message := supplierNotificationMessage(SupplierNotificationEventPayload{
+		EventType:       SupplierModelDegradationAlertEventType,
+		GroupID:         12,
+		GroupName:       "主力组",
+		ScheduleID:      11,
+		RoundID:         501,
+		TriggerType:     ModelDegradationRoundTriggerCron,
+		RoundStatus:     ModelDegradationRoundStatusPartialFailed,
+		TotalModels:     2,
+		SuccessModels:   1,
+		FailedModels:    1,
+		FailedModelIDs:  []string{"gpt-5.2", "gpt-5-mini"},
+		FailureCategory: ModelDegradationFailureTimeout,
+		FailureMessage:  "上游响应超时",
+		ObservedAt:      time.Date(2026, 12, 15, 7, 0, 0, 0, time.UTC),
+	})
+	for _, expected := range []string{
+		"分组「主力组」定时鹈鹕测试异常",
+		"类型: 定时鹈鹕测试告警",
+		"批次: #501 · 定时触发 · 部分失败",
+		"模型: 成功 1 / 失败 1 / 共 2",
+		"失败模型: gpt-5.2、gpt-5-mini",
+		"失败分类: timeout",
+		"失败原因: 上游响应超时",
+		"/admin/model-degradation/scheduled-results",
+	} {
+		require.Contains(t, message, expected)
+	}
+
+	email := formatSupplierNotificationEmail(SupplierNotificationEmailConfig{
+		From: "alerts@example.com",
+		To:   []string{"ops@example.com"},
+	}, SupplierNotificationEventPayload{
+		EventType:  SupplierModelDegradationAlertEventType,
+		GroupName:  "主力组",
+		ObservedAt: time.Now(),
+	})
+	require.Contains(t, email, "Subject: [定时测试] 定时鹈鹕测试告警")
 }
