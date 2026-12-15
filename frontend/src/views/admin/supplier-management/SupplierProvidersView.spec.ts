@@ -693,10 +693,13 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(supplierProvidersSource).not.toContain('Provider Operations')
     expect(supplierProvidersSource).not.toContain('class="sp-subtitle"')
     expect(supplierProvidersSource).toContain('class="sp-provider-filter-card"')
-    expect(supplierProvidersSource).toContain('class="sp-filter-card-head"')
+    expect(supplierProvidersSource).toContain('class="sp-filter-card-head sr-only"')
+    expect(supplierProvidersSource).not.toContain('集中搜索供应商')
     expect(supplierProvidersSource).toContain('class="sp-provider-filter-body"')
     expect(supplierProvidersSource).toContain('class="sp-provider-filter-fields"')
+    expect(supplierProvidersSource).toContain('sp-provider-filter-count')
     expect(supplierProvidersSource).toContain('class="sp-provider-filter-actions"')
+    expect(supplierProvidersSource).toContain('flex-wrap: nowrap')
     expect(supplierProvidersSource).toContain('筛选供应商')
     expect(supplierProvidersSource).toContain('@media (max-width: 900px)')
     expect(supplierProvidersSource).toContain('@media (max-width: 520px)')
@@ -1234,6 +1237,33 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(supplierProvidersSource).toContain('to="/admin/supplier-management/cost-attribution"')
     expect(supplierProvidersSource).toContain('getBalanceSummary')
     expect(supplierProvidersSource).toContain('loadBalanceSummary')
+  })
+
+  it('opens summary detail dialogs from balance, cost and attribution cards', async () => {
+    const wrapper = await mountSupplierProviders()
+
+    await wrapper.get('[data-test="supplier-balance-today"]').trigger('click')
+    await flushPromises()
+    let dialog = wrapper.get('[data-test="base-dialog-stub"]')
+    expect(dialog.text()).toContain('今日总余额明细')
+    expect(dialog.text()).toContain('Alpha')
+
+    await wrapper.get('[data-test="supplier-cost-today"]').trigger('click')
+    await flushPromises()
+    dialog = wrapper.get('[data-test="base-dialog-stub"]')
+    expect(dialog.text()).toContain('今日总成本明细')
+    expect(providerViewMocks.listCostTrends).toHaveBeenLastCalledWith({
+      start_date: '2026-08-14',
+      end_date: '2026-08-14',
+    })
+
+    await wrapper.get('[data-test="supplier-attribution-extra"]').trigger('click')
+    await flushPromises()
+    dialog = wrapper.get('[data-test="base-dialog-stub"]')
+    expect(dialog.text()).toContain('额外花费合计明细')
+    expect(providerViewMocks.listAccountCostAttribution).toHaveBeenLastCalledWith({ only_abnormal: false })
+
+    wrapper.unmount()
   })
 
   it('opens one supplier recharge history dialog from the provider row', async () => {

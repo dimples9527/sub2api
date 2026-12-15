@@ -22,13 +22,9 @@
         <span class="sp-provider-mobile-filter-state">{{ mobileFiltersExpanded ? '收起' : '展开' }}</span>
         <Icon name="chevronDown" size="sm" :class="{ 'rotate-180': mobileFiltersExpanded }" />
       </button>
-      <header class="sp-filter-card-head">
-        <div>
-          <span class="sp-filter-card-kicker">筛选条件</span>
-          <h2>筛选供应商</h2>
-          <p>集中搜索供应商，并在同一区域完成数据刷新和维护操作。</p>
-        </div>
-        <span class="sp-filter-card-count">{{ sortedProviders.length }} 个结果</span>
+      <!-- 桌面端筛选区压缩为单行：标题/说明/眉题仅保留读屏可见，结果数并入同一行。 -->
+      <header class="sp-filter-card-head sr-only">
+        <h2>筛选供应商</h2>
       </header>
 
       <div
@@ -58,6 +54,7 @@
               {{ quickFilter.label }}
             </button>
           </div>
+          <span class="sp-filter-card-count sp-provider-filter-count" data-test="supplier-provider-filter-count">{{ sortedProviders.length }} 个结果</span>
         </div>
         <div class="sp-provider-filter-actions">
           <button class="sp-button sp-filter-action-refresh" type="button" :disabled="loading || costTrendLoading" @click="refreshProvidersView">刷新数据</button>
@@ -83,89 +80,143 @@
           <span class="sp-section-index">◈</span>
           <div>
             <h2>余额与成本汇总</h2>
-            <span>来自供应商每日同步快照：今日为最近统计日，历史为上一统计日对比口径</span>
+            <span>来自供应商每日同步快照：今日为最近统计日，历史为上一统计日对比口径；后 5 张为上游花费诊断（上游成本 − 本地用量折算 = 额外花费）</span>
           </div>
         </div>
-        <button
-          class="sp-button small ghost"
-          type="button"
-          :disabled="balanceSummaryLoading || costAttributionLoading"
-          data-test="supplier-balance-summary-refresh"
-          @click="refreshSummaryPanel"
-        >{{ balanceSummaryLoading || costAttributionLoading ? '加载中…' : '刷新' }}</button>
+        <div class="sp-summary-panel-actions">
+          <router-link class="sp-cost-attribution-link" to="/admin/supplier-management/cost-attribution">上游花费诊断明细 →</router-link>
+          <button
+            class="sp-button small ghost"
+            type="button"
+            :disabled="balanceSummaryLoading || costAttributionLoading"
+            data-test="supplier-balance-summary-refresh"
+            @click="refreshSummaryPanel"
+          >{{ balanceSummaryLoading || costAttributionLoading ? '加载中…' : '刷新' }}</button>
+        </div>
       </header>
       <div class="sp-panel-body sp-balance-summary-body">
         <div v-if="balanceSummaryLoading" class="sp-balance-summary-loading">余额汇总加载中…</div>
         <div v-else-if="balanceSummary" class="sp-balance-summary-grid" data-test="supplier-balance-summary-grid">
-          <article class="sp-balance-summary-card balance" data-test="supplier-balance-today">
+          <button
+              class="sp-balance-summary-card balance sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-balance-today"
+              title="查看今日总余额按供应商明细"
+              @click="openSummaryDetail('balance-today')"
+            >
             <span class="sp-balance-summary-label">今日总余额</span>
             <strong class="sp-balance-summary-value">{{ currency(balanceSummary.today.balance) }}</strong>
             <small class="sp-balance-summary-foot">最近统计日 {{ balanceSummary.today.date || '—' }}</small>
-          </article>
-          <article class="sp-balance-summary-card cost" data-test="supplier-cost-today">
+          </button>
+          <button
+              class="sp-balance-summary-card cost sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-cost-today"
+              title="查看今日总成本按供应商明细"
+              @click="openSummaryDetail('cost-today')"
+            >
             <span class="sp-balance-summary-label">今日总成本</span>
             <strong class="sp-balance-summary-value">{{ currency(balanceSummary.today.local_cost) }}</strong>
             <small class="sp-balance-summary-foot">最近统计日 {{ balanceSummary.today.date || '—' }} · 本地成本（用户扣费口径，同成本分析弹窗）</small>
-          </article>
+          </button>
           <!-- 与「今日总成本」并列而不是替代：前者是本地用户扣费口径的成本，
                这张是上游自己记的原始成本，两者不等时说明上游口径偏差或本地定价差异。 -->
-          <article class="sp-balance-summary-card upstream-cost" data-test="supplier-cost-upstream-today">
+          <button
+              class="sp-balance-summary-card upstream-cost sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-cost-upstream-today"
+              title="查看今日上游总成本按供应商明细"
+              @click="openSummaryDetail('upstream-today')"
+            >
             <span class="sp-balance-summary-label">今日上游总成本</span>
             <strong class="sp-balance-summary-value">{{ currency(balanceSummary.today.upstream_cost) }}</strong>
             <small class="sp-balance-summary-foot">最近统计日 {{ balanceSummary.today.date || '—' }} · 上游原始上报，缺失回退生效成本</small>
-          </article>
-          <article class="sp-balance-summary-card history-balance" data-test="supplier-balance-previous">
+          </button>
+          <button
+              class="sp-balance-summary-card history-balance sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-balance-previous"
+              title="查看历史总余额明细"
+              @click="openSummaryDetail('balance-previous')"
+            >
             <span class="sp-balance-summary-label">历史总余额</span>
             <strong class="sp-balance-summary-value">{{ currency(balanceSummary.previous?.balance) }}</strong>
             <small class="sp-balance-summary-foot">上一统计日 {{ balanceSummary.previous?.date || '暂无' }}（与今日对比）</small>
-          </article>
-          <article class="sp-balance-summary-card history-cost" data-test="supplier-cost-history">
+          </button>
+          <button
+              class="sp-balance-summary-card history-cost sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-cost-history"
+              title="查看历史总成本按供应商明细"
+              @click="openSummaryDetail('cost-previous')"
+            >
             <span class="sp-balance-summary-label">历史总成本</span>
             <strong class="sp-balance-summary-value">{{ currency(balanceSummary.previous?.local_cost) }}</strong>
             <small class="sp-balance-summary-foot">上一统计日 {{ balanceSummary.previous?.date || '暂无' }}（与今日对比） · 自 {{ balanceSummary.history.first_date || '—' }} 起累计 {{ currency(balanceSummary.history.total_cost) }}</small>
-          </article>
-        </div>
-        <div v-else class="sp-balance-summary-loading">暂无每日同步快照数据，待供应商同步任务写入后展示</div>
-        <div
-          v-if="!balanceSummaryLoading && costAttributionSummary"
-          class="sp-cost-attribution-summary"
-          data-test="supplier-cost-attribution-summary"
-        >
-          <header class="sp-cost-attribution-head">
-            <div>
-              <strong>上游花费诊断</strong>
-              <span>{{ costAttributionDate || balanceSummary?.today?.date || '今日' }} · 上游成本 − 本地用量按账号倍率折算 = 额外花费；差额为正说明存在健康守护测试等用量外消耗</span>
-            </div>
-            <router-link class="sp-cost-attribution-link" to="/admin/supplier-management/cost-attribution">查看明细 →</router-link>
-          </header>
-          <div class="sp-attribution-summary-grid" data-test="supplier-attribution-summary-grid">
-            <article class="sp-attribution-summary-card upstream" data-test="supplier-attribution-upstream">
-              <span class="sp-attribution-label">上游成本合计</span>
-              <strong>{{ currency(costAttributionSummary.upstream_cost) }}</strong>
-              <small>{{ costAttributionSummary.total_accounts }} 个有上游扣费账号</small>
-            </article>
-            <article class="sp-attribution-summary-card expected" data-test="supplier-attribution-expected">
-              <span class="sp-attribution-label">用量折算成本</span>
-              <strong>{{ currency(costAttributionSummary.expected_cost) }}</strong>
-              <small>本地用量 × 上游账号倍率</small>
-            </article>
-            <article class="sp-attribution-summary-card extra" data-test="supplier-attribution-extra">
-              <span class="sp-attribution-label">额外花费合计</span>
-              <strong>{{ currency(costAttributionSummary.extra_cost) }}</strong>
-              <small>正差额账号 {{ costAttributionSummary.abnormal_account_count }} 个</small>
-            </article>
-            <article class="sp-attribution-summary-card health" data-test="supplier-attribution-health">
-              <span class="sp-attribution-label">健康守护测试</span>
-              <strong>{{ formatSummaryCount(costAttributionSummary.health_test_count) }} 次</strong>
-              <small>当日账号守护测试调用</small>
-            </article>
-            <article class="sp-attribution-summary-card idle" data-test="supplier-attribution-idle">
-              <span class="sp-attribution-label">无本地用量账号</span>
-              <strong>{{ costAttributionSummary.idle_account_count }} 个</strong>
-              <small>有上游成本但无用户请求</small>
-            </article>
+          </button>
+          <div
+            v-if="!costAttributionLoading && costAttributionSummary"
+            class="sp-attribution-summary-contents"
+            data-test="supplier-attribution-summary-grid"
+          >
+            <button
+              class="sp-balance-summary-card attribution-upstream sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-attribution-upstream"
+              title="查看上游成本合计明细"
+              @click="openSummaryDetail('attribution-upstream')"
+            >
+              <span class="sp-balance-summary-label">上游成本合计</span>
+              <strong class="sp-balance-summary-value">{{ currency(costAttributionSummary.upstream_cost) }}</strong>
+              <small class="sp-balance-summary-foot">{{ costAttributionSummary.total_accounts }} 个有上游扣费账号</small>
+            </button>
+            <button
+              class="sp-balance-summary-card attribution-expected sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-attribution-expected"
+              title="查看用量折算成本明细"
+              @click="openSummaryDetail('attribution-expected')"
+            >
+              <span class="sp-balance-summary-label">用量折算成本</span>
+              <strong class="sp-balance-summary-value">{{ currency(costAttributionSummary.expected_cost) }}</strong>
+              <small class="sp-balance-summary-foot">本地用量 × 上游账号倍率</small>
+            </button>
+            <button
+              class="sp-balance-summary-card attribution-extra sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-attribution-extra"
+              title="查看额外花费合计明细"
+              @click="openSummaryDetail('attribution-extra')"
+            >
+              <span class="sp-balance-summary-label">额外花费合计</span>
+              <strong class="sp-balance-summary-value">{{ currency(costAttributionSummary.extra_cost) }}</strong>
+              <small class="sp-balance-summary-foot">正差额账号 {{ costAttributionSummary.abnormal_account_count }} 个</small>
+            </button>
+            <button
+              class="sp-balance-summary-card attribution-health sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-attribution-health"
+              title="查看健康守护测试明细"
+              @click="openSummaryDetail('attribution-health')"
+            >
+              <span class="sp-balance-summary-label">健康守护测试</span>
+              <strong class="sp-balance-summary-value">{{ formatSummaryCount(costAttributionSummary.health_test_count) }} 次</strong>
+              <small class="sp-balance-summary-foot">当日账号守护测试调用</small>
+            </button>
+            <button
+              class="sp-balance-summary-card attribution-idle sp-summary-card-clickable"
+              type="button"
+              data-test="supplier-attribution-idle"
+              title="查看无本地用量账号明细"
+              @click="openSummaryDetail('attribution-idle')"
+            >
+              <span class="sp-balance-summary-label">无本地用量账号</span>
+              <strong class="sp-balance-summary-value">{{ costAttributionSummary.idle_account_count }} 个</strong>
+              <small class="sp-balance-summary-foot">有上游成本但无用户请求</small>
+            </button>
           </div>
         </div>
+        <div v-else class="sp-balance-summary-loading">暂无每日同步快照数据，待供应商同步任务写入后展示</div>
       </div>
     </section>
 
@@ -1233,6 +1284,18 @@
       @close="rechargeDialogVisible = false"
     />
 
+    <SupplierSummaryDetailDialog
+      :show="summaryDetail.visible"
+      :title="summaryDetail.title"
+      :subtitle="summaryDetail.subtitle"
+      :stats="summaryDetail.stats"
+      :columns="summaryDetail.columns"
+      :rows="summaryDetail.rows"
+      :loading="summaryDetail.loading"
+      :empty-text="summaryDetail.emptyText"
+      :note="summaryDetail.note"
+      @close="summaryDetail.visible = false"
+    />
   </SupplierModuleLayout>
 </template>
 
@@ -1254,7 +1317,7 @@ import {
   type TooltipItem,
 } from 'chart.js'
 import { Bar, Line } from 'vue-chartjs'
-import { SupplierDrawer, SupplierModuleLayout, SupplierRechargeHistoryDialog } from '@/components/admin/supplier-management'
+import { SupplierDrawer, SupplierModuleLayout, SupplierRechargeHistoryDialog, SupplierSummaryDetailDialog } from '@/components/admin/supplier-management'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
@@ -1265,7 +1328,13 @@ import Toggle from '@/components/common/Toggle.vue'
 import supplierProvidersAPI, { type SupplierProvider, type SupplierProviderSummary, type SupplierProviderUpsertPayload, type SupplierProviderCostTrendPoint, type SupplierProviderCostBreakdown, type SupplierProviderCostBackfillResult, type SupplierProviderAuthStatusResult, type SupplierProviderAuthHistoryResult, type SupplierProviderAuthEventType, type SupplierProviderBalanceSummary, type SupplierProviderUpstreamSession } from '@/api/admin/supplierProviders'
 import supplierProviderTypesAPI, { type SupplierProviderType, type SupplierProviderTypeUpsertPayload } from '@/api/admin/supplierProviderTypes'
 import { streamSupplierProviderSync, testProviderEndpoint, type SupplierProviderEndpointTestResult, type SupplierSyncProgressEvent, type SupplierSyncProgressStage, type SupplierSyncScope } from '@/api/admin/supplierProviderData'
-import { listAccountCostAttribution, type SupplierAccountCostAttributionSummary } from '@/api/admin/supplierAccountCost'
+import { listAccountCostAttribution, type SupplierAccountCostAttributionRow, type SupplierAccountCostAttributionSummary } from '@/api/admin/supplierAccountCost'
+import {
+  costAttributionReasonDetail,
+  costAttributionReasonLabel,
+  costAttributionReasonTone,
+} from '@/views/admin/supplier-management/costAttributionPresentation'
+import type { SummaryDetailRow, SummaryDetailStat } from '@/components/admin/supplier-management/SupplierSummaryDetailDialog.vue'
 import { useAppStore } from '@/stores/app'
 import type { Column } from '@/components/common/types'
 
@@ -1407,6 +1476,398 @@ const balanceSummaryLoading = ref(false)
 const costAttributionSummary = ref<SupplierAccountCostAttributionSummary | null>(null)
 const costAttributionDate = ref('')
 const costAttributionLoading = ref(false)
+
+type SummaryDetailKey =
+  | 'balance-today'
+  | 'cost-today'
+  | 'upstream-today'
+  | 'balance-previous'
+  | 'cost-previous'
+  | 'attribution-upstream'
+  | 'attribution-expected'
+  | 'attribution-extra'
+  | 'attribution-health'
+  | 'attribution-idle'
+
+const summaryDetail = reactive({
+  visible: false,
+  loading: false,
+  title: '',
+  subtitle: '',
+  stats: [] as SummaryDetailStat[],
+  columns: [] as Column[],
+  rows: [] as SummaryDetailRow[],
+  emptyText: '',
+  note: '',
+})
+
+function formatMultiplier(value?: number | null): string {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—'
+  return Number(value).toFixed(3).replace(/\.?0+$/, '') || '0'
+}
+
+function formatDateTimeText(value?: string | null): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', { hour12: false })
+}
+
+function todayDateText(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+function reasonCell(row: SupplierAccountCostAttributionRow): SummaryDetailRow['cells'][string] {
+  const tone = costAttributionReasonTone(row.reason_code)
+  return {
+    text: costAttributionReasonLabel(row.reason_code),
+    sub: costAttributionReasonDetail(row, value => currency(numericValue(value))),
+    tone: tone === 'good' ? 'ok' : 'warn',
+  }
+}
+
+function accountCell(row: SupplierAccountCostAttributionRow): SummaryDetailRow['cells'][string] {
+  const localText = row.local_account_name
+    ? `本地账号 ${row.local_account_name}（${row.local_account_schedulable ? '可调度' : '不可调度'}）`
+    : '未绑定本地账号'
+  return {
+    text: row.account_name || '—',
+    sub: row.local_account_id > 0 ? localText : '未绑定本地账号',
+  }
+}
+
+async function buildBalanceDetail(previous: boolean) {
+  const summary = balanceSummary.value
+  if (!summary) return
+  const today = summary.today
+  const prev = summary.previous
+  const rows = [...providers.value]
+    .sort((a, b) => numericValue(a.current_balance) - numericValue(b.current_balance))
+    .map<SummaryDetailRow>(provider => ({
+      key: `provider-${provider.id}`,
+      cells: {
+        provider: {
+          text: provider.name,
+          sub: `${provider.provider_type} · ${provider.enabled ? '已启用' : '已停用'}${provider.risk_level ? ` · 风险 ${provider.risk_level}` : ''}`,
+        },
+        balance: {
+          text: currency(numericValue(provider.current_balance)),
+          tone: numericValue(provider.current_balance) <= 0 ? 'danger' : undefined,
+        },
+        estimated_days: {
+          text: provider.estimated_days !== undefined && provider.estimated_days !== null
+            ? `${Number(provider.estimated_days).toFixed(1)} 天`
+            : '—',
+          tone: provider.estimated_days !== undefined && provider.estimated_days !== null && provider.estimated_days < 3 ? 'warn' : undefined,
+        },
+        cost: { text: currency(numericValue(provider.today_cost)) },
+      },
+    }))
+  summaryDetail.title = previous ? '历史总余额明细' : '今日总余额明细'
+  summaryDetail.subtitle = previous
+    ? `上一统计日 ${prev?.date || '—'}，与今日（${today.date || '—'}）对比；下表为各供应商当前余额快照，按余额从少到多排列`
+    : `最近统计日 ${today.date || '—'}；下表为各供应商当前余额快照，按余额从少到多排列`
+  summaryDetail.stats = previous
+    ? [
+        { label: '历史总余额', value: currency(numericValue(prev?.balance)) },
+        { label: '今日总余额', value: currency(numericValue(today.balance)) },
+        { label: '较上一日变化', value: currency(numericValue(today.balance) - numericValue(prev?.balance)), tone: numericValue(today.balance) >= numericValue(prev?.balance) ? 'ok' : 'danger' },
+        { label: '历史累计余额', value: currency(numericValue(summary.history.total_balance)) },
+      ]
+    : [
+        { label: '今日总余额', value: currency(numericValue(today.balance)) },
+        { label: '上一统计日余额', value: currency(numericValue(prev?.balance)) },
+        { label: '较上一日变化', value: currency(numericValue(today.balance) - numericValue(prev?.balance)), tone: numericValue(today.balance) >= numericValue(prev?.balance) ? 'ok' : 'danger' },
+        { label: '供应商数量', value: `${providers.value.length} 家` },
+      ]
+  summaryDetail.columns = [
+    { key: 'provider', label: '供应商', class: 'min-w-44' },
+    { key: 'balance', label: '当前余额', class: 'text-right tabular-col' },
+    { key: 'estimated_days', label: '预计可用', class: 'text-right tabular-col' },
+    { key: 'cost', label: '今日成本', class: 'text-right tabular-col' },
+  ]
+  summaryDetail.rows = rows
+  summaryDetail.emptyText = '暂无供应商余额数据'
+  summaryDetail.note = '上游接口只提供各供应商当前余额快照；历史总余额、今日总余额为每日汇总快照口径，与下表当前快照可能因同步时刻不同略有差异。'
+}
+
+async function fetchDayBreakdown(date: string): Promise<SupplierProviderCostBreakdown[]> {
+  const result = await supplierProvidersAPI.listCostTrends({ start_date: date, end_date: date })
+  return Array.isArray(result?.breakdown) ? result.breakdown : []
+}
+
+async function buildCostDetail(previous: boolean, upstreamOnly: boolean) {
+  const summary = balanceSummary.value
+  const day = previous ? summary?.previous : summary?.today
+  const date = day?.date || todayDateText()
+  const breakdown = await fetchDayBreakdown(date)
+  const rows = [...breakdown]
+    .sort((a, b) => upstreamOnly
+      ? numericValue(b.upstream_cost) - numericValue(a.upstream_cost)
+      : numericValue(b.local_cost) - numericValue(a.local_cost))
+    .map<SummaryDetailRow>(item => ({
+      key: `provider-${item.provider_id}`,
+      cells: {
+        provider: { text: item.provider_name, sub: item.provider_type },
+        local_cost: { text: currency(numericValue(item.local_cost)) },
+        upstream_cost: {
+          text: currency(numericValue(item.upstream_cost)),
+          tone: item.cost_warning ? 'warn' : undefined,
+          sub: item.cost_warning || undefined,
+        },
+        effective_cost: { text: currency(numericValue(item.effective_cost)) },
+        calculated_cost: { text: currency(numericValue(item.calculated_cost)) },
+      },
+    }))
+  const total = (field: keyof SupplierProviderCostBreakdown) =>
+    breakdown.reduce((sum, item) => sum + numericValue(item[field] as unknown), 0)
+
+  if (upstreamOnly) {
+    summaryDetail.title = '今日上游总成本明细'
+    summaryDetail.subtitle = `统计日期 ${date}，按供应商上游原始上报成本从高到低排列`
+    summaryDetail.stats = [
+      { label: '上游成本合计', value: currency(total('upstream_cost')) },
+      { label: '生效成本合计', value: currency(total('effective_cost')) },
+      { label: '本地上报成本合计', value: currency(total('local_cost')) },
+      { label: '涉及供应商', value: `${breakdown.length} 家` },
+    ]
+    summaryDetail.columns = [
+      { key: 'provider', label: '供应商', class: 'min-w-44' },
+      { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col min-w-36' },
+      { key: 'effective_cost', label: '生效成本', class: 'text-right tabular-col' },
+      { key: 'local_cost', label: '本地成本', class: 'text-right tabular-col' },
+      { key: 'calculated_cost', label: '计算成本', class: 'text-right tabular-col' },
+    ]
+    summaryDetail.emptyText = '当前日期没有供应商上游成本数据'
+    summaryDetail.note = '上游成本来自各供应商成本接口上报值；存在上游与计算成本偏差时会显示提示。'
+  } else {
+    const titlePrefix = previous ? '历史总成本' : '今日总成本'
+    summaryDetail.title = `${titlePrefix}明细`
+    summaryDetail.subtitle = `统计日期 ${date}，按供应商本地成本（用户扣费口径）从高到低排列`
+    summaryDetail.stats = [
+      { label: previous ? '历史总成本' : '今日总成本', value: currency(previous ? numericValue(summary?.previous?.local_cost) : numericValue(summary?.today?.local_cost)) },
+      { label: '上游成本合计', value: currency(total('upstream_cost')) },
+      { label: '生效成本合计', value: currency(total('effective_cost')) },
+      { label: '计算成本合计', value: currency(total('calculated_cost')) },
+    ]
+    summaryDetail.columns = [
+      { key: 'provider', label: '供应商', class: 'min-w-44' },
+      { key: 'local_cost', label: '本地成本', class: 'text-right tabular-col min-w-28' },
+      { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col min-w-36' },
+      { key: 'effective_cost', label: '生效成本', class: 'text-right tabular-col' },
+      { key: 'calculated_cost', label: '计算成本', class: 'text-right tabular-col' },
+    ]
+    summaryDetail.emptyText = '当前日期没有供应商成本数据'
+    summaryDetail.note = '本地成本取用户扣费口径（与成本分析弹窗一致）；上游成本与生效成本为供应商成本核算结果。'
+  }
+  summaryDetail.rows = rows
+}
+
+async function buildAttributionDetail(key: SummaryDetailKey) {
+  const result = await listAccountCostAttribution({ only_abnormal: false })
+  const items = Array.isArray(result?.items) ? result.items : []
+  const date = result?.date || todayDateText()
+  const sum = (list: SupplierAccountCostAttributionRow[], pick: (row: SupplierAccountCostAttributionRow) => number) =>
+    list.reduce((total, row) => total + pick(row), 0)
+
+  if (key === 'attribution-upstream') {
+    const rows = [...items].sort((a, b) => b.upstream_cost - a.upstream_cost)
+    summaryDetail.title = '上游成本合计明细'
+    summaryDetail.subtitle = `统计日期 ${date}，共 ${rows.length} 个有上游成本的账号，按上游成本从高到低排列`
+    summaryDetail.stats = [
+      { label: '上游成本合计', value: currency(sum(items, row => row.upstream_cost)) },
+      { label: '用量折算成本', value: currency(sum(items, row => row.expected_cost)) },
+      { label: '额外花费', value: currency(sum(items.filter(row => row.extra_cost > 0), row => row.extra_cost)), tone: 'danger' },
+      { label: '账号数', value: `${items.length} 个` },
+    ]
+    summaryDetail.columns = [
+      { key: 'provider', label: '供应商', class: 'min-w-28' },
+      { key: 'account', label: '上游账号 / 本地账号', class: 'min-w-52' },
+      { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col min-w-28' },
+      { key: 'expected_cost', label: '用量折算', class: 'text-right tabular-col min-w-28' },
+      { key: 'extra_cost', label: '额外花费', class: 'text-right tabular-col min-w-28' },
+      { key: 'health', label: '健康守护', class: 'min-w-28' },
+    ]
+    summaryDetail.rows = rows.map(row => ({
+      key: `account-${row.account_id}`,
+      cells: {
+        provider: { text: row.provider_name },
+        account: accountCell(row),
+        upstream_cost: { text: currency(row.upstream_cost) },
+        expected_cost: { text: currency(row.expected_cost), sub: `本地用量 ${currency(row.usage_cost)} × 倍率 ${formatMultiplier(row.upstream_rate)}` },
+        extra_cost: { text: currency(row.extra_cost), tone: row.extra_cost > 0 ? 'danger' : undefined },
+        health: row.health_test_count > 0
+          ? { text: `${row.health_test_count} 次`, sub: row.health_models || undefined }
+          : { text: '—', tone: 'muted' },
+      },
+    }))
+    summaryDetail.emptyText = '今日没有上游成本记录'
+  } else if (key === 'attribution-expected') {
+    const rows = [...items].sort((a, b) => b.expected_cost - a.expected_cost)
+    summaryDetail.title = '用量折算成本明细'
+    summaryDetail.subtitle = `统计日期 ${date}；折算成本 = 本地用户用量账号口径费用 × 上游账号倍率`
+    summaryDetail.stats = [
+      { label: '用量折算成本', value: currency(sum(items, row => row.expected_cost)) },
+      { label: '本地用量账号口径费用', value: currency(sum(items, row => row.usage_cost)) },
+      { label: '有本地用量账号', value: `${items.filter(row => row.requests > 0).length} 个` },
+      { label: '上游成本合计', value: currency(sum(items, row => row.upstream_cost)) },
+    ]
+    summaryDetail.columns = [
+      { key: 'provider', label: '供应商', class: 'min-w-28' },
+      { key: 'account', label: '上游账号 / 本地账号', class: 'min-w-52' },
+      { key: 'expected_cost', label: '用量折算', class: 'text-right tabular-col min-w-28' },
+      { key: 'usage_cost', label: '本地用量费用', class: 'text-right tabular-col min-w-32' },
+      { key: 'rate', label: '上游账号倍率', class: 'text-right tabular-col min-w-24' },
+      { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col min-w-28' },
+    ]
+    summaryDetail.rows = rows.map(row => ({
+      key: `account-${row.account_id}`,
+      cells: {
+        provider: { text: row.provider_name },
+        account: accountCell(row),
+        expected_cost: { text: currency(row.expected_cost) },
+        usage_cost: { text: currency(row.usage_cost), sub: `${row.requests} 次请求` },
+        rate: { text: formatMultiplier(row.upstream_rate) },
+        upstream_cost: { text: currency(row.upstream_cost), tone: row.extra_cost > 0 ? 'warn' : undefined },
+      },
+    }))
+    summaryDetail.emptyText = '今日没有可折算的账号用量数据'
+  } else if (key === 'attribution-extra') {
+    const abnormal = items.filter(row => row.extra_cost > 0).sort((a, b) => b.extra_cost - a.extra_cost)
+    summaryDetail.title = '额外花费合计明细'
+    summaryDetail.subtitle = `统计日期 ${date}；仅展示上游成本高于用量折算的账号（额外花费 = 上游成本 − 用量折算）`
+    summaryDetail.stats = [
+      { label: '额外花费合计', value: currency(sum(abnormal, row => row.extra_cost)), tone: 'danger' },
+      { label: '正差额账号', value: `${abnormal.length} 个` },
+      { label: '这些账号上游成本', value: currency(sum(abnormal, row => row.upstream_cost)) },
+      { label: '其中无本地用量', value: `${abnormal.filter(row => row.requests === 0).length} 个`, tone: 'warn' },
+    ]
+    summaryDetail.columns = [
+      { key: 'provider', label: '供应商', class: 'min-w-28' },
+      { key: 'account', label: '上游账号 / 本地账号', class: 'min-w-52' },
+      { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col min-w-28' },
+      { key: 'expected_cost', label: '用量折算', class: 'text-right tabular-col min-w-28' },
+      { key: 'extra_cost', label: '额外花费', class: 'text-right tabular-col min-w-28' },
+      { key: 'health', label: '健康守护', class: 'min-w-28' },
+      { key: 'reason', label: '原因', class: 'min-w-56' },
+    ]
+    summaryDetail.rows = abnormal.map(row => ({
+      key: `account-${row.account_id}`,
+      cells: {
+        provider: { text: row.provider_name },
+        account: accountCell(row),
+        upstream_cost: { text: currency(row.upstream_cost) },
+        expected_cost: { text: currency(row.expected_cost) },
+        extra_cost: { text: currency(row.extra_cost), tone: 'danger' },
+        health: row.health_test_count > 0
+          ? { text: `${row.health_test_count} 次`, sub: row.health_models || undefined }
+          : { text: '—', tone: 'muted' },
+        reason: reasonCell(row),
+      },
+    }))
+    summaryDetail.emptyText = '今日没有额外花费账号'
+  } else if (key === 'attribution-health') {
+    const withTests = items.filter(row => row.health_test_count > 0).sort((a, b) => b.health_test_count - a.health_test_count)
+    const failedTotal = withTests.reduce((total, row) => total + row.health_failed_count, 0)
+    summaryDetail.title = '健康守护测试明细'
+    summaryDetail.subtitle = `统计日期 ${date}；按账号当天健康守护测试调用次数从高到低排列`
+    summaryDetail.stats = [
+      { label: '健康守护测试总次数', value: summaryLatestCount(withTests.reduce((total, row) => total + row.health_test_count, 0)) },
+      { label: '被测试账号', value: `${withTests.length} 个` },
+      { label: '失败次数', value: summaryLatestCount(failedTotal), tone: failedTotal > 0 ? 'danger' : undefined },
+      { label: '无本地用量账号', value: `${withTests.filter(row => row.requests === 0).length} 个`, tone: 'warn' },
+    ]
+    summaryDetail.columns = [
+      { key: 'provider', label: '供应商', class: 'min-w-28' },
+      { key: 'account', label: '上游账号 / 本地账号', class: 'min-w-52' },
+      { key: 'health', label: '测试次数 / 模型', class: 'min-w-40' },
+      { key: 'last_checked', label: '最近检查', class: 'min-w-36' },
+      { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col min-w-28' },
+      { key: 'requests', label: '本地请求', class: 'text-right tabular-col min-w-24' },
+    ]
+    summaryDetail.rows = withTests.map(row => ({
+      key: `account-${row.account_id}`,
+      cells: {
+        provider: { text: row.provider_name },
+        account: accountCell(row),
+        health: {
+          text: `${summaryLatestCount(row.health_test_count)} 次`,
+          sub: `${row.health_failed_count > 0 ? `失败 ${row.health_failed_count} 次 · ` : ''}${row.health_models || '未记录模型'}`,
+        },
+        last_checked: { text: formatDateTimeText(row.last_health_checked_at) },
+        upstream_cost: { text: currency(row.upstream_cost) },
+        requests: { text: `${row.requests} 次`, tone: row.requests === 0 ? 'warn' : undefined },
+      },
+    }))
+    summaryDetail.emptyText = '当日没有健康守护测试记录'
+  } else if (key === 'attribution-idle') {
+    const idle = items.filter(row => row.requests === 0).sort((a, b) => b.upstream_cost - a.upstream_cost)
+    summaryDetail.title = '无本地用量账号明细'
+    summaryDetail.subtitle = `统计日期 ${date}；当天有上游成本但没有任何本地用户请求的账号，按上游成本从高到低排列`
+    summaryDetail.stats = [
+      { label: '无本地用量账号', value: `${idle.length} 个`, tone: 'warn' },
+      { label: '上游成本合计', value: currency(sum(idle, row => row.upstream_cost)), tone: 'danger' },
+      { label: '健康守护测试次数', value: summaryLatestCount(sum(idle, row => row.health_test_count)) },
+      { label: '未绑定本地账号', value: `${idle.filter(row => row.local_account_id <= 0).length} 个` },
+    ]
+    summaryDetail.columns = [
+      { key: 'provider', label: '供应商', class: 'min-w-28' },
+      { key: 'account', label: '上游账号 / 本地账号', class: 'min-w-52' },
+      { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col min-w-28' },
+      { key: 'health', label: '健康守护', class: 'min-w-28' },
+      { key: 'reason', label: '原因', class: 'min-w-56' },
+    ]
+    summaryDetail.rows = idle.map(row => ({
+      key: `account-${row.account_id}`,
+      cells: {
+        provider: { text: row.provider_name },
+        account: accountCell(row),
+        upstream_cost: { text: currency(row.upstream_cost), tone: row.upstream_cost > 0.05 ? 'danger' : undefined },
+        health: row.health_test_count > 0
+          ? { text: `${summaryLatestCount(row.health_test_count)} 次`, sub: row.health_models || undefined }
+          : { text: '—', tone: 'muted' },
+        reason: reasonCell(row),
+      },
+    }))
+    summaryDetail.emptyText = '当日没有无本地用量的上游成本账号'
+  }
+}
+
+function summaryLatestCount(value: number): string {
+  return formatSummaryCount(value)
+}
+
+function resetSummaryDetailState() {
+  summaryDetail.title = ''
+  summaryDetail.subtitle = ''
+  summaryDetail.stats = []
+  summaryDetail.columns = []
+  summaryDetail.rows = []
+  summaryDetail.emptyText = ''
+  summaryDetail.note = ''
+}
+
+async function openSummaryDetail(key: SummaryDetailKey) {
+  summaryDetail.visible = true
+  summaryDetail.loading = true
+  resetSummaryDetailState()
+  try {
+    if (key === 'balance-today' || key === 'balance-previous') {
+      await buildBalanceDetail(key === 'balance-previous')
+    } else if (key === 'cost-today' || key === 'upstream-today' || key === 'cost-previous') {
+      await buildCostDetail(key === 'cost-previous', key === 'upstream-today')
+    } else {
+      await buildAttributionDetail(key)
+    }
+  } catch (err) {
+    summaryDetail.rows = []
+    summaryDetail.emptyText = '加载明细失败'
+    appStore.showError(errorMessage(err, '加载明细失败'))
+  } finally {
+    summaryDetail.loading = false
+  }
+}
 const costTrendPoints = ref<SupplierProviderCostTrendPoint[]>([])
 const costTrendBreakdown = ref<SupplierProviderCostBreakdown[]>([])
 const deviationThreshold = ref(0.5) // 当前已应用并持久化的阈值
@@ -3422,13 +3883,7 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 .sp-filter-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.875rem 1rem 0.75rem;
-  border-bottom: 1px solid var(--sp-line);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--sp-cyan) 6%, transparent), transparent 38%);
+  display: none;
 }
 
 .sp-filter-card-head > div {
@@ -3471,34 +3926,44 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 /* 筛选区：搜索与操作同一行紧挨排列，快捷筛选单独通栏，消除中间大块留白 */
+/* 桌面端筛选区单行排布：搜索 + 快捷筛选 + 结果数 + 维护操作，压缩卡片高度。 */
 .sp-provider-filter-body {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 0.625rem 0.75rem;
-  padding: 0.875rem 1rem 1rem;
+  gap: 0.5rem;
+  padding: 0.5rem 0.7rem;
 }
 
 .sp-provider-filter-fields {
-  display: contents;
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 .sp-provider-filter-control {
   display: flex;
-  flex: 1 1 16rem;
-  min-width: min(14rem, 100%);
-  max-width: 24rem;
+  flex: 1 1 10rem;
+  min-width: 8rem;
+  max-width: 17rem;
   flex-direction: column;
   gap: 0.3rem;
 }
 
 .sp-provider-quick-filters {
   display: flex;
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  order: 3;
-  gap: 0.5rem;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
   margin-top: 0;
+}
+
+.sp-provider-filter-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .sp-provider-quick-filters .sp-button.active {
@@ -3558,12 +4023,18 @@ function errorMessage(err: unknown, fallback: string): string {
 
 .sp-provider-filter-actions {
   display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  order: 2;
-  gap: 0.5rem;
+  gap: 0.4rem;
+}
+
+.sp-provider-filter-actions .sp-button {
+  padding: 0.3rem 0.55rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 
 /* 顶部筛选区四个操作按钮：按语义区分配色，与账号管理工具栏“绿=新增、蓝=类型/测试、琥珀=维护、紫=刷新”的语言保持一致 */
@@ -3640,9 +4111,36 @@ function errorMessage(err: unknown, fallback: string): string {
   color: color-mix(in srgb, var(--sp-orange, #ea580c) 88%, #7c2d12);
 }
 
-/* 统计卡：页面层压缩窄屏高度，并保持 2 列（覆盖共享样式在 460px 的单列） */
+/* 统计卡：页面层压缩卡片宽度与高度，卡片按内容紧凑排布，不再整行拉满留白。 */
 .sp-metric-grid {
-  gap: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.sp-metric-grid > .sp-metric-card {
+  flex: 1 1 150px;
+  max-width: 210px;
+  min-height: 0;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.55rem;
+}
+
+.sp-metric-grid .sp-metric-label {
+  font-size: 0.68rem;
+}
+
+.sp-metric-grid .sp-metric-value {
+  margin-top: 0.2rem;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.sp-metric-grid .sp-metric-foot {
+  margin-top: 0.2rem;
+  font-size: 0.64rem;
+  line-height: 1.3;
 }
 
 /* 余额与成本汇总卡 */
@@ -3661,10 +4159,28 @@ function errorMessage(err: unknown, fallback: string): string {
   text-align: center;
 }
 
+.sp-summary-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.sp-cost-attribution-link {
+  color: var(--sp-blue, #3b82f6);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
 .sp-balance-summary-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.5rem;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+/* display: contents 让 5 张花费诊断卡直接参与上面 10 列网格，和余额卡同一行排满，
+   避免两张网格各自拉伸导致卡片特别宽、右侧大片留白。 */
+.sp-attribution-summary-contents {
+  display: contents;
 }
 
 .sp-balance-summary-card {
@@ -3680,6 +4196,26 @@ function errorMessage(err: unknown, fallback: string): string {
   background: var(--sp-panel-2, var(--sp-panel));
 }
 
+.sp-summary-card-clickable {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.sp-summary-card-clickable:hover,
+.sp-summary-card-clickable:focus-visible {
+  border-color: var(--sp-card-accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--sp-card-accent) 18%, transparent);
+  outline: none;
+}
+
+.sp-summary-card-clickable:active {
+  transform: translateY(1px);
+}
+
 .sp-balance-summary-card::before {
   content: '';
   position: absolute;
@@ -3693,6 +4229,12 @@ function errorMessage(err: unknown, fallback: string): string {
 .sp-balance-summary-card.upstream-cost { --sp-card-accent: var(--sp-orange, #ea580c); }
 .sp-balance-summary-card.history-balance { --sp-card-accent: var(--sp-cyan, #3b82f6); }
 .sp-balance-summary-card.history-cost { --sp-card-accent: var(--sp-violet, #7c3aed); }
+.sp-balance-summary-card.attribution-upstream { --sp-card-accent: var(--sp-orange, #ea580c); }
+.sp-balance-summary-card.attribution-expected { --sp-card-accent: var(--sp-blue, #3b82f6); }
+.sp-balance-summary-card.attribution-extra { --sp-card-accent: var(--sp-red, #dc2626); }
+.sp-balance-summary-card.attribution-extra .sp-balance-summary-value { color: var(--sp-red, #dc2626); }
+.sp-balance-summary-card.attribution-health { --sp-card-accent: var(--sp-violet, #7c3aed); }
+.sp-balance-summary-card.attribution-idle { --sp-card-accent: var(--sp-muted, #6b7280); }
 
 .sp-balance-summary-label {
   color: var(--sp-muted);
@@ -3711,83 +4253,6 @@ function errorMessage(err: unknown, fallback: string): string {
 .sp-balance-summary-foot {
   color: var(--sp-muted);
   font-size: 0.6rem;
-  line-height: 1.3;
-}
-
-.sp-cost-attribution-summary {
-  margin-top: 0.65rem;
-  padding-top: 0.6rem;
-  border-top: 1px dashed var(--sp-line);
-}
-
-.sp-cost-attribution-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.45rem;
-  font-size: 0.68rem;
-  color: var(--sp-muted);
-}
-
-.sp-cost-attribution-head strong {
-  margin-right: 0.4rem;
-  color: var(--sp-text);
-  font-size: 0.74rem;
-}
-
-.sp-cost-attribution-link {
-  color: var(--sp-blue, #3b82f6);
-  font-size: 0.7rem;
-  white-space: nowrap;
-}
-
-.sp-attribution-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-
-.sp-attribution-summary-card {
-  --sp-attribution-accent: var(--sp-blue, #3b82f6);
-  display: flex;
-  flex-direction: column;
-  gap: 0.08rem;
-  padding: 0.42rem 0.55rem;
-  border: 1px solid var(--sp-line);
-  border-left: 3px solid var(--sp-attribution-accent);
-  border-radius: 0.5rem;
-  background: var(--sp-panel-2, var(--sp-panel));
-}
-
-.sp-attribution-summary-card.upstream { --sp-attribution-accent: var(--sp-orange, #ea580c); }
-.sp-attribution-summary-card.expected { --sp-attribution-accent: var(--sp-blue, #3b82f6); }
-.sp-attribution-summary-card.extra { --sp-attribution-accent: var(--sp-red, #dc2626); }
-.sp-attribution-summary-card.health { --sp-attribution-accent: var(--sp-violet, #7c3aed); }
-.sp-attribution-summary-card.idle { --sp-attribution-accent: var(--sp-muted, #6b7280); }
-
-.sp-attribution-label {
-  color: var(--sp-muted);
-  font-size: 0.62rem;
-  font-weight: 700;
-}
-
-.sp-attribution-summary-card strong {
-  color: var(--sp-text);
-  font-size: 0.92rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.25;
-}
-
-.sp-attribution-summary-card.extra strong {
-  color: var(--sp-red, #dc2626);
-}
-
-.sp-attribution-summary-card small {
-  color: var(--sp-muted);
-  font-size: 0.58rem;
   line-height: 1.3;
 }
 
@@ -3884,10 +4349,15 @@ function errorMessage(err: unknown, fallback: string): string {
   font-size: 0.75rem;
 }
 
-@media (max-width: 1100px) {
-  .sp-balance-summary-grid,
-  .sp-attribution-summary-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (max-width: 1360px) {
+  .sp-balance-summary-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .sp-balance-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -3898,29 +4368,13 @@ function errorMessage(err: unknown, fallback: string): string {
   卡片本身是 overflow: hidden，不给折行的话超宽金额会被直接裁掉、看不到数。
 */
 @media (max-width: 560px) {
-  .sp-balance-summary-grid,
-  .sp-attribution-summary-grid {
+  .sp-balance-summary-grid {
     gap: 0.35rem;
   }
 
-  .sp-attribution-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .sp-attribution-summary-card {
-    padding: 0.36rem 0.4rem;
-  }
-
-  .sp-attribution-summary-card strong {
-    font-size: 0.74rem;
-  }
-
-  .sp-attribution-summary-card small {
-    display: none;
-  }
-
-  .sp-cost-attribution-head span {
-    display: none;
+  .sp-summary-panel-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .sp-balance-summary-body { padding: 0.65rem 0.5rem 0.7rem; }
@@ -3945,6 +4399,17 @@ function errorMessage(err: unknown, fallback: string): string {
   .sp-balance-summary-foot { display: none; }
 }
 
+@media (max-width: 1180px) {
+  .sp-provider-filter-body {
+    flex-wrap: wrap;
+  }
+
+  .sp-provider-filter-fields {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 900px) {
   .sp-provider-filter-control {
     flex: 1 1 100%;
@@ -3953,14 +4418,10 @@ function errorMessage(err: unknown, fallback: string): string {
 
   .sp-provider-filter-actions {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: stretch;
-    order: 3;
     padding-top: 0.75rem;
     border-top: 1px solid var(--sp-line);
-  }
-
-  .sp-provider-quick-filters {
-    order: 2;
   }
 
   .sp-provider-filter-actions .sp-button {
@@ -3977,7 +4438,7 @@ function errorMessage(err: unknown, fallback: string): string {
   断点取 767px 与账号页对齐，两页的手机端交互保持一致。
 */
 @media (max-width: 767px) {
-  .sp-filter-card-head { display: none; }
+  .sp-provider-filter-count { display: none; }
 
   .sp-provider-mobile-filter-toggle {
     display: flex;
