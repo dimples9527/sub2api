@@ -273,17 +273,23 @@ func (d *SupplierNotificationDispatcher) DispatchGroupAccountAbnormal(ctx contex
 	return dispatchErr
 }
 
+// supportedSupplierNotificationEventTypes 是当前供应商通知模块支持的事件类型单一来源。
+// 新增类型时必须同步更新迁移中订阅、投递、冷却三张表的 event_type 约束。
+var supportedSupplierNotificationEventTypes = []string{
+	SupplierBalanceAlertEventLow, SupplierBalanceAlertEventRecovered,
+	SupplierCostAlertEventOverrun, SupplierCostAlertEventRecovered,
+	SupplierAccountCostAlertEventOverrun, SupplierAccountCostAlertEventRecovered,
+	SupplierGroupChangeEventType, SupplierGroupAccountAbnormalEventType,
+}
+
 // isValidSupplierNotificationEventType 判断当前供应商通知模块支持的事件类型。
 func isValidSupplierNotificationEventType(eventType string) bool {
-	switch eventType {
-	case SupplierBalanceAlertEventLow, SupplierBalanceAlertEventRecovered,
-		SupplierCostAlertEventOverrun, SupplierCostAlertEventRecovered,
-		SupplierAccountCostAlertEventOverrun, SupplierAccountCostAlertEventRecovered,
-		SupplierGroupChangeEventType, SupplierGroupAccountAbnormalEventType:
-		return true
-	default:
-		return false
+	for _, supported := range supportedSupplierNotificationEventTypes {
+		if eventType == supported {
+			return true
+		}
 	}
+	return false
 }
 
 func supplierNotificationPayloadFromEvent(event SupplierBalanceAlertEvent) SupplierNotificationEventPayload {
