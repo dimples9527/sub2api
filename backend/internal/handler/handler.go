@@ -55,6 +55,7 @@ type AdminHandlers struct {
 	SupplierNotification          *admin.SupplierNotificationHandler
 	SupplierCostAlert             *admin.SupplierCostAlertHandler
 	SupplierCostDeviationSettings *admin.SupplierCostDeviationSettingsHandler
+	SupplierUpstreamSessionSettings *admin.SupplierUpstreamSessionSettingsHandler
 	SupplierCostSourceConfig      *admin.SupplierCostSourceConfigHandler
 	SupplierProviderCostReview    *admin.SupplierProviderCostReviewHandler
 	SupplierAccountHealth         *admin.SupplierAccountHealthHandler

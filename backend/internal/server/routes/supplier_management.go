@@ -58,6 +58,8 @@ func registerSupplierManagementRoutes(admin *gin.RouterGroup, h *handler.Handler
 		supplier.PUT("/captcha-settings", h.Admin.Setting.UpdateSupplierCaptchaSettings)
 		supplier.GET("/cost-deviation-settings", h.Admin.SupplierCostDeviationSettings.GetSettings)
 		supplier.PUT("/cost-deviation-settings", h.Admin.SupplierCostDeviationSettings.UpdateSettings)
+		supplier.GET("/upstream-session-settings", h.Admin.SupplierUpstreamSessionSettings.GetSettings)
+		supplier.PUT("/upstream-session-settings", h.Admin.SupplierUpstreamSessionSettings.UpdateSettings)
 
 		costSource := supplier.Group("/cost-source")
 		{

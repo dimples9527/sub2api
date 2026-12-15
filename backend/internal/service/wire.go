@@ -1013,6 +1013,7 @@ var ProviderSet = wire.NewSet(
 	ProvideOpenCodeGoUsageService,
 	ProvideSettingService,
 	NewSupplierCostDeviationSettingsService,
+	SupplierUpstreamSessionSettingsWiringSet,
 	ProvideSupplierProviderService,
 	SupplierBalanceAlertWiringSet,
 	SupplierCostAlertWiringSet,
