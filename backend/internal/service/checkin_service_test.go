@@ -53,7 +53,7 @@ func checkInDateOffset(days int) string {
 
 func TestCheckInServiceStatusAndCheckIn(t *testing.T) {
 	repo := newStubCheckInRepo()
-	svc := NewCheckInService(repo, nil, nil)
+	svc := NewCheckInService(repo, nil, nil, nil)
 	ctx := context.Background()
 
 	status, err := svc.GetStatus(ctx, 1)
@@ -89,7 +89,7 @@ func TestCheckInServiceStreakBreaksOnMissingDay(t *testing.T) {
 		{Date: checkInDateOffset(-3), Reward: 0.02},
 		{Date: checkInDateOffset(-1), Reward: 0.02},
 	}
-	svc := NewCheckInService(repo, nil, nil)
+	svc := NewCheckInService(repo, nil, nil, nil)
 
 	status, err := svc.GetStatus(context.Background(), 1)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestCheckInServiceMilestoneReward(t *testing.T) {
 			Date: checkInDateOffset(-day), Reward: 0.02,
 		})
 	}
-	svc := NewCheckInService(repo, nil, nil)
+	svc := NewCheckInService(repo, nil, nil, nil)
 
 	status, err := svc.CheckIn(context.Background(), 1)
 	if err != nil {

@@ -75,12 +75,64 @@ export async function updateCheckInConfig(
   return data
 }
 
+export interface SuspiciousCheckInUser {
+  user_id: number
+  email: string
+  username: string
+  total_recharged: number
+  balance: number
+  checkins: number
+  last_checkin: string
+  last_recharge: string
+  streak: number
+  recharge_state: 'never' | 'exhausted' | 'inactive'
+}
+
+export interface SuspiciousCheckInResult {
+  items: SuspiciousCheckInUser[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface SuspiciousCheckInQuery {
+  window_days?: number
+  min_checkins?: number
+  recharge_state?: 'all' | 'never' | 'exhausted'
+  page?: number
+  page_size?: number
+}
+
+/** 管理端：未充值但高频签到的用户名单 */
+export async function getSuspiciousCheckInUsers(
+  query: SuspiciousCheckInQuery
+): Promise<SuspiciousCheckInResult> {
+  const { data } = await apiClient.get<SuspiciousCheckInResult>(
+    '/admin/settings/check-in/suspicious',
+    { params: query }
+  )
+  return data
+}
+
+/** 管理端：导出可疑用户 CSV */
+export async function exportSuspiciousCheckInUsers(
+  query: SuspiciousCheckInQuery
+): Promise<Blob> {
+  const response = await apiClient.get('/admin/settings/check-in/suspicious/export', {
+    params: query,
+    responseType: 'blob'
+  })
+  return response.data
+}
+
 export const checkInAPI = {
   getCheckInStatus,
   checkInNow,
   getCheckInLeaderboard,
   getCheckInConfig,
-  updateCheckInConfig
+  updateCheckInConfig,
+  getSuspiciousCheckInUsers,
+  exportSuspiciousCheckInUsers
 }
 
 export default checkInAPI

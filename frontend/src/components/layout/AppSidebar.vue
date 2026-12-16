@@ -1016,6 +1016,16 @@ const adminNavItems = computed((): NavItem[] => {
       ],
     },
     { path: '/admin/model-square/config', label: '模型广场配置', icon: ServerIcon, hideInSimpleMode: true },
+    {
+      path: '/admin/check-in',
+      label: '签到管理',
+      icon: CalendarIcon,
+      expandOnly: true,
+      children: [
+        { path: '/admin/check-in-config', label: t('admin.checkInConfig.title'), icon: CalendarIcon },
+        { path: '/admin/check-in-suspicious', label: t('admin.checkInSuspicious.title'), icon: ShieldIcon }
+      ]
+    },
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
     {
@@ -1069,7 +1079,6 @@ const adminNavItems = computed((): NavItem[] => {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
     if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
-    filtered.push({ path: '/admin/check-in-config', label: t('admin.checkInConfig.title'), icon: CalendarIcon })
     filtered.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
     for (const cm of customMenuItemsForAdmin.value) {
       filtered.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
@@ -1077,7 +1086,6 @@ const adminNavItems = computed((): NavItem[] => {
     return filtered
   }
 
-  visible.push({ path: '/admin/check-in-config', label: t('admin.checkInConfig.title'), icon: CalendarIcon })
   visible.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
   for (const cm of customMenuItemsForAdmin.value) {
     visible.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })

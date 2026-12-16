@@ -75,13 +75,19 @@ type CheckInLeaderboard struct {
 
 // CheckInService 处理签到状态、发奖和榜单逻辑。
 type CheckInService struct {
-	repo     CheckInRepository
-	settings SettingRepository
-	audit    *AuditLogService
+	repo       CheckInRepository
+	reportRepo CheckInReportRepository
+	settings   SettingRepository
+	audit      *AuditLogService
 }
 
-func NewCheckInService(repo CheckInRepository, settings SettingRepository, audit *AuditLogService) *CheckInService {
-	return &CheckInService{repo: repo, settings: settings, audit: audit}
+func NewCheckInService(
+	repo CheckInRepository,
+	reportRepo CheckInReportRepository,
+	settings SettingRepository,
+	audit *AuditLogService,
+) *CheckInService {
+	return &CheckInService{repo: repo, reportRepo: reportRepo, settings: settings, audit: audit}
 }
 
 var checkInLocation = time.FixedZone("Asia/Shanghai", 8*3600)

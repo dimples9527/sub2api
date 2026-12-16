@@ -1112,6 +1112,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
 
+  {
+    path: '/admin/check-in-suspicious',
+    name: 'AdminCheckInSuspicious',
+    component: () => import('@/views/admin/CheckInSuspiciousView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'High-frequency check-ins without recharge',
+      titleKey: 'admin.checkInSuspicious.title'
+    }
+  },
+
   // ==================== 404 Not Found ====================
   {
     path: '/:pathMatch(.*)*',

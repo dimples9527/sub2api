@@ -64,7 +64,7 @@ func TestCheckInConfigDefaultAndCustomReward(t *testing.T) {
 	ctx := context.Background()
 	repo := newStubCheckInRepo()
 	settings := newStubSettingRepo()
-	svc := NewCheckInService(repo, settings, nil)
+	svc := NewCheckInService(repo, nil, settings, nil)
 
 	cfg, err := svc.GetCheckInConfig(ctx)
 	if err != nil {
@@ -97,7 +97,7 @@ func TestCheckInConfigDefaultAndCustomReward(t *testing.T) {
 }
 
 func TestCheckInConfigRejectsDuplicateDays(t *testing.T) {
-	svc := NewCheckInService(newStubCheckInRepo(), newStubSettingRepo(), nil)
+	svc := NewCheckInService(newStubCheckInRepo(), nil, newStubSettingRepo(), nil)
 	_, err := svc.UpdateCheckInConfig(context.Background(), &CheckInConfig{
 		Tiers: []CheckInTierConfig{
 			{Day: 1, Reward: 0.02, LabelZh: "一", LabelEn: "one"},

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -83,6 +84,53 @@ func (h *CheckInHandler) UpdateConfig(c *gin.Context) {
 		return
 	}
 	response.Success(c, updated)
+}
+
+func suspiciousFilterFromQuery(c *gin.Context) service.SuspiciousCheckInFilter {
+	parse := func(key string, fallback int) int {
+		raw := c.Query(key)
+		if raw == "" {
+			return fallback
+		}
+		value, err := strconv.Atoi(raw)
+		if err != nil {
+			return fallback
+		}
+		return value
+	}
+	return service.SuspiciousCheckInFilter{
+		WindowDays:    parse("window_days", 30),
+		MinCheckins:   parse("min_checkins", 25),
+		RechargeState: c.Query("recharge_state"),
+		Page:          parse("page", 1),
+		PageSize:      parse("page_size", 20),
+	}
+}
+
+// GetSuspiciousUsers 返回未充值但高频签到的用户名单（管理端）。
+func (h *CheckInHandler) GetSuspiciousUsers(c *gin.Context) {
+	result, err := h.service.GetSuspiciousCheckInUsers(c.Request.Context(), suspiciousFilterFromQuery(c))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// ExportSuspiciousUsers 导出未充值但高频签到的用户名单（管理端）。
+func (h *CheckInHandler) ExportSuspiciousUsers(c *gin.Context) {
+	data, err := h.service.ExportSuspiciousCheckInUsers(c.Request.Context(), suspiciousFilterFromQuery(c))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	filename := "checkin-suspicious-" + c.Query("window_days") + ".csv"
+	if filename == "checkin-suspicious-.csv" {
+		filename = "checkin-suspicious-30d.csv"
+	}
+	c.Header("Content-Disposition", "attachment; filename="+filename)
+	c.Header("Content-Type", "text/csv; charset=utf-8")
+	c.Data(200, "text/csv; charset=utf-8", data)
 }
 
 // GetLeaderboard 返回签到榜单，period 支持 total / month。
