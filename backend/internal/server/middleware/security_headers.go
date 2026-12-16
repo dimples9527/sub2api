@@ -166,7 +166,10 @@ func isHelpRoutePath(c *gin.Context) bool {
 }
 
 func allowsSameOriginFrameAncestors(c *gin.Context) bool {
-	return requestPath(c) == "/help.html"
+	path := requestPath(c)
+	// help.html 为独立帮助页；image-studio/studio.html 为站点“图像工坊”独立子应用，
+	// 仅允许同源页面通过 iframe 嵌入，其他管理页与接口仍保持默认 DENY。
+	return path == "/help.html" || path == "/image-studio/studio.html"
 }
 
 func isAPIRoutePath(c *gin.Context) bool {

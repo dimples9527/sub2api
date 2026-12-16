@@ -36,8 +36,10 @@ Thumbs.db
 dist/
 build/
 
-# Node modules (will be installed in container)
+# Node modules and generated assets (will be installed/built in container)
 frontend/node_modules/
+frontend/image-studio/node_modules/
+frontend/public/image-studio/
 node_modules/
 
 # Go build cache (will be built in container)

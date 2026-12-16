@@ -249,7 +249,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/image',
     name: 'ImageGeneration',
-    component: () => import('@/views/user/ImageGenerationView.vue'),
+    component: () => import('@/views/user/ImageStudioView.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,

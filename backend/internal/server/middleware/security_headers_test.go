@@ -253,6 +253,25 @@ func TestSecurityHeaders(t *testing.T) {
 		assert.Equal(t, 0, countDirectiveValue(csp, "frame-ancestors", "'none'"))
 	})
 
+	t.Run("image_studio_html_allows_same_origin_frame_ancestors", func(t *testing.T) {
+		cfg := config.CSPConfig{
+			Enabled: true,
+			Policy:  config.DefaultCSPPolicy,
+		}
+		middleware := SecurityHeaders(cfg, nil)
+
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/image-studio/studio.html", nil)
+
+		middleware(c)
+
+		csp := w.Header().Get("Content-Security-Policy")
+		assert.Equal(t, "SAMEORIGIN", w.Header().Get("X-Frame-Options"))
+		assert.Equal(t, 1, countDirectiveValue(csp, "frame-ancestors", "'self'"))
+		assert.Equal(t, 0, countDirectiveValue(csp, "frame-ancestors", "'none'"))
+	})
+
 	t.Run("uses_default_policy_when_whitespace_only", func(t *testing.T) {
 		cfg := config.CSPConfig{
 			Enabled: true,

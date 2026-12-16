@@ -1,0 +1,14 @@
+{
+  "name": "图像工坊",
+  "short_name": "图像工坊",
+  "description": "站点内置图像工坊：支持文生图、参考图编辑、批量出图与本地图片库。",
+  "start_url": "/image-studio/",
+  "scope": "/image-studio/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#f8fafc",
+  "icons": [
+    { "src": "/image-studio/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/image-studio/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

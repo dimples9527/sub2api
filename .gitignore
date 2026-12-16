@@ -35,6 +35,8 @@ backend/.gocache/
 node_modules/
 frontend/node_modules/
 frontend/dist/
+# 图像工坊子应用构建产物（由 frontend 的 build 脚本生成并复制进内嵌前端）
+frontend/public/image-studio/
 *.local
 *.tsbuildinfo
 vite.config.d.ts
