@@ -142,28 +142,42 @@
         @close="closeDialog"
       >
         <form class="md-form" @submit.prevent="submitForm">
-          <div class="md-form-field">
-            <label class="md-form-label">测试分组 <span class="md-required">*</span></label>
-            <Select
-              v-model="form.groupId"
-              :options="groupOptions"
-              :disabled="!!editingId"
-              placeholder="请选择分组"
-              :searchable="true"
-              :clearable="false"
-              aria-label="测试分组"
-              @change="handleGroupChange"
-            />
-            <div v-if="selectedGroup && !selectedGroup.key_ready" class="md-key-missing">
-              <span>「{{ selectedGroup.group_name }}」尚未创建同名密钥。</span>
-              <button
-                type="button"
-                class="md-btn md-btn-primary md-btn-sm"
-                :disabled="creatingKey"
-                @click="createGroupKey(selectedGroup)"
-              >
-                {{ creatingKey ? '创建中…' : '创建同名密钥' }}
-              </button>
+          <div class="md-form-row">
+            <div class="md-form-field md-form-platform">
+              <label class="md-form-label">平台</label>
+              <Select
+                v-model="form.platform"
+                :options="groupPlatformOptions"
+                :disabled="!!editingId"
+                :searchable="true"
+                :clearable="false"
+                aria-label="按平台筛选测试分组"
+                @change="handlePlatformChange"
+              />
+            </div>
+            <div class="md-form-field md-form-grow">
+              <label class="md-form-label">测试分组 <span class="md-required">*</span></label>
+              <Select
+                v-model="form.groupId"
+                :options="groupOptions"
+                :disabled="!!editingId"
+                placeholder="请选择分组"
+                :searchable="true"
+                :clearable="false"
+                aria-label="测试分组"
+                @change="handleGroupChange"
+              />
+              <div v-if="selectedGroup && !selectedGroup.key_ready" class="md-key-missing">
+                <span>「{{ selectedGroup.group_name }}」尚未创建同名密钥。</span>
+                <button
+                  type="button"
+                  class="md-btn md-btn-primary md-btn-sm"
+                  :disabled="creatingKey"
+                  @click="createGroupKey(selectedGroup)"
+                >
+                  {{ creatingKey ? '创建中…' : '创建同名密钥' }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -318,6 +332,7 @@ import type {
   ModelDegradationReasoningEffort,
 } from '@/api/modelDegradation'
 import { listModelDegradationTasks } from '@/api/modelDegradation'
+import { platformDisplayName } from '@/constants/platformCatalog'
 import type { SelectOption } from '@/components/common/Select.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -350,6 +365,7 @@ const modelPick = ref<string | number | null>('')
 const customModel = ref('')
 
 interface ScheduleFormState {
+  platform: string
   groupId: number | null
   enabled: boolean
   cronExpr: string
@@ -362,6 +378,7 @@ interface ScheduleFormState {
 }
 
 const defaultForm = (): ScheduleFormState => ({
+  platform: '',
   groupId: null,
   enabled: true,
   cronExpr: '0 7 * * *',
@@ -402,8 +419,25 @@ const sceneOptions = computed<SelectOption[]>(() => [
   ...scenes.value.map((scene) => ({ value: scene, label: scene })),
 ])
 
+const groupPlatformOptions = computed<SelectOption[]>(() => {
+  const platforms = new Set<string>()
+  for (const group of groups.value) {
+    if (group.platform) platforms.add(group.platform)
+  }
+  return [
+    { value: '', label: '全部平台' },
+    ...[...platforms].map((platform) => ({ value: platform, label: platformDisplayName(platform) })),
+  ]
+})
+
+const filteredGroups = computed(() => {
+  const platform = form.platform
+  if (!platform) return groups.value
+  return groups.value.filter((group) => group.platform === platform)
+})
+
 const groupOptions = computed<SelectOption[]>(() =>
-  groups.value.map((group) => ({
+  filteredGroups.value.map((group) => ({
     value: group.group_id,
     label: group.key_ready
       ? `${group.group_name}（ID ${group.group_id}）`
@@ -608,6 +642,7 @@ const openCreateDialog = async () => {
 const openEditDialog = async (schedule: ModelDegradationSchedule) => {
   editingId.value = schedule.id
   resetForm({
+    platform: groups.value.find((group) => group.group_id === schedule.group_id)?.platform || '',
     groupId: schedule.group_id,
     enabled: schedule.enabled,
     cronExpr: schedule.cron_expr,
@@ -625,6 +660,15 @@ const openEditDialog = async (schedule: ModelDegradationSchedule) => {
 const closeDialog = () => {
   if (saving.value) return
   dialogOpen.value = false
+}
+
+const handlePlatformChange = () => {
+  const current = groups.value.find((group) => group.group_id === form.groupId)
+  if (current && form.platform && current.platform !== form.platform) {
+    form.groupId = null
+    modelPick.value = ''
+    modelCandidates.value = []
+  }
 }
 
 const handleGroupChange = () => {
@@ -1338,6 +1382,11 @@ onMounted(async () => {
 .md-form-grow {
   flex: 1 1 200px;
   min-width: 0;
+}
+
+.md-form-platform {
+  flex: 0 0 12rem;
+  min-width: 10rem;
 }
 
 .md-form-toggle {
