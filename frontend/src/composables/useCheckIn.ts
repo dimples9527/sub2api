@@ -3,27 +3,28 @@ import {
   checkInNow,
   getCheckInLeaderboard,
   getCheckInStatus,
+  redeemCheckInPoints,
   type CheckInLeaderboard,
+  type CheckInMilestone,
+  type CheckInRedeemResult,
   type CheckInStatus
 } from '@/api/checkin'
 import { useAuthStore } from '@/stores/auth'
+import { extractApiErrorMessage } from '@/utils/apiError'
 
-/** 签到档位：与参考页面的 1 天 / 7 天 / 30 天奖励保持一致 */
-export interface CheckInMilestone {
-  day: number
-  reward: number
-  label_zh?: string
-  label_en?: string
-}
+export type { CheckInMilestone }
 
+/** 默认档位（仅服务端不可用时的本地兜底展示；正常以后端返回为准） */
 export const CHECKIN_MILESTONES: CheckInMilestone[] = [
-  { day: 1, reward: 0.02, label_zh: '首次签到', label_en: 'First check-in' },
-  { day: 7, reward: 0.62, label_zh: '连续 7 天', label_en: '7-day streak' },
-  { day: 30, reward: 6, label_zh: '连续 30 天', label_en: '30-day streak' }
+  { day: 7, points: 600, label_zh: '连续 7 天', label_en: '7-day streak' },
+  { day: 30, points: 6000, label_zh: '连续 30 天', label_en: '30-day streak' }
 ]
 
-/** 每日基础奖励，里程碑当天额外补发差额 */
-export const DAILY_REWARD = 0.02
+export const DEFAULT_DAILY_POINTS_MIN = 50
+export const DEFAULT_DAILY_POINTS_MAX = 100
+export const DEFAULT_EXCHANGE_POINTS_PER_UNIT = 1000
+export const DEFAULT_MIN_REDEEM_POINTS = 100
+export const DEFAULT_REDEEM_STEP_POINTS = 100
 
 export interface CalendarCell {
   key: string
@@ -45,7 +46,13 @@ export interface LeaderboardEntry {
 
 export interface CheckInActionResult {
   ok: boolean
-  reward: number
+  points: number
+  error?: string
+}
+
+export interface CheckInRedeemActionResult {
+  ok: boolean
+  result?: CheckInRedeemResult
   error?: string
 }
 
@@ -74,13 +81,24 @@ export function calculateStreak(records: string[], now = new Date()): number {
   return streak
 }
 
-/** 第 n 个连续签到日可获得的奖励 */
-export function rewardForStreakDay(day: number): number {
-  let reward = DAILY_REWARD
-  for (const milestone of CHECKIN_MILESTONES) {
-    if (day === milestone.day) reward = milestone.reward
-  }
-  return reward
+/**
+ * 第 n 个连续签到日可获得的积分：
+ * 命中档位日返回固定积分；普通日在 [dailyMin, dailyMax] 闭区间随机取整数。
+ */
+export function pointsForStreakDay(
+  day: number,
+  milestones: CheckInMilestone[] = CHECKIN_MILESTONES,
+  dailyMin = DEFAULT_DAILY_POINTS_MIN,
+  dailyMax = DEFAULT_DAILY_POINTS_MAX,
+  random: () => number = Math.random
+): number {
+  const milestone = milestones.find((item) => item.day === day)
+  if (milestone) return milestone.points
+  const min = Math.max(0, Math.floor(dailyMin))
+  const max = Math.max(min, Math.floor(dailyMax))
+  if (max === min) return min
+  const sample = Math.min(Math.max(random(), 0), 0.999999999)
+  return min + Math.floor(sample * (max - min + 1))
 }
 
 function storageKeyFor(userId: number): string {
@@ -147,19 +165,28 @@ export function useCheckIn() {
   const serverBoard = ref<CheckInLeaderboard | null>(null)
   const isLocalMode = ref(false)
   const loading = ref(false)
+  const redeeming = ref(false)
 
   const todayKey = computed(() => serverStatus.value?.today || toDateKey(new Date()))
   const localStreak = computed(() => calculateStreak(records.value))
   const localMonthDays = computed(() => records.value.filter((key) => key.startsWith(todayKey.value.slice(0, 7))).length)
   const localEarned = computed(() =>
-    [...records.value].sort().reduce((sum, _key, index) => sum + rewardForStreakDay(index + 1), 0)
+    [...records.value]
+      .sort()
+      .reduce((sum, _key, index) => sum + pointsForStreakDay(index + 1, CHECKIN_MILESTONES, DEFAULT_DAILY_POINTS_MIN, DEFAULT_DAILY_POINTS_MAX, () => 0), 0)
   )
 
   const checkedToday = computed(() => serverStatus.value?.checked_today ?? records.value.includes(todayKey.value))
   const streak = computed(() => serverStatus.value?.streak ?? localStreak.value)
   const totalDays = computed(() => serverStatus.value?.total_days ?? records.value.length)
   const monthDays = computed(() => serverStatus.value?.month_days ?? localMonthDays.value)
-  const earned = computed(() => serverStatus.value?.earned ?? localEarned.value)
+  const pointsBalance = computed(() => serverStatus.value?.points_balance ?? 0)
+  const pointsEarned = computed(() => serverStatus.value?.points_earned ?? localEarned.value)
+  const dailyPointsMin = computed(() => serverStatus.value?.daily_points_min ?? DEFAULT_DAILY_POINTS_MIN)
+  const dailyPointsMax = computed(() => serverStatus.value?.daily_points_max ?? DEFAULT_DAILY_POINTS_MAX)
+  const exchangePointsPerUnit = computed(() => serverStatus.value?.exchange_points_per_unit ?? DEFAULT_EXCHANGE_POINTS_PER_UNIT)
+  const minRedeemPoints = computed(() => serverStatus.value?.min_redeem_points ?? DEFAULT_MIN_REDEEM_POINTS)
+  const redeemStepPoints = computed(() => serverStatus.value?.redeem_step_points ?? DEFAULT_REDEEM_STEP_POINTS)
   const milestones = computed<CheckInMilestone[]>(() => serverStatus.value?.milestones ?? CHECKIN_MILESTONES)
   const activeRecords = computed(() => serverStatus.value?.records ?? records.value)
 
@@ -268,30 +295,47 @@ export function useCheckIn() {
   })
 
   async function checkIn(): Promise<CheckInActionResult> {
-    if (loading.value) return { ok: false, reward: 0, error: 'busy' }
+    if (loading.value) return { ok: false, points: 0, error: 'busy' }
     loading.value = true
     try {
       if (!isLocalMode.value) {
-        const before = serverStatus.value?.earned ?? 0
         const status = await checkInNow()
-        const reward = Math.round((status.earned - before) * 100) / 100
+        const awarded = status.points_awarded ?? 0
         serverStatus.value = status
         void loadLeaderboard()
-        return { ok: true, reward }
+        return { ok: true, points: awarded }
       }
-      if (checkedToday.value) return { ok: false, reward: 0, error: 'already' }
+      if (checkedToday.value) return { ok: false, points: 0, error: 'already' }
       const day = localStreak.value + 1
+      const awarded = pointsForStreakDay(day)
       records.value = [...records.value, todayKey.value]
-      return { ok: true, reward: rewardForStreakDay(day) }
+      return { ok: true, points: awarded }
     } catch (error) {
-      const message = error instanceof Error ? error.message : ''
+      const message = extractApiErrorMessage(error, 'request failed')
       return {
         ok: false,
-        reward: 0,
-        error: message.toLowerCase().includes('already') ? 'already' : (message || 'request failed')
+        points: 0,
+        error: message.toLowerCase().includes('already') ? 'already' : message
       }
     } finally {
       loading.value = false
+    }
+  }
+
+  async function redeemPoints(points: number): Promise<CheckInRedeemActionResult> {
+    if (redeeming.value) return { ok: false, error: 'busy' }
+    if (isLocalMode.value) return { ok: false, error: 'local' }
+    redeeming.value = true
+    try {
+      const result = await redeemCheckInPoints(points)
+      if (serverStatus.value) {
+        serverStatus.value = { ...serverStatus.value, points_balance: result.points_balance }
+      }
+      return { ok: true, result }
+    } catch (error) {
+      return { ok: false, error: extractApiErrorMessage(error, 'request failed') }
+    } finally {
+      redeeming.value = false
     }
   }
 
@@ -307,12 +351,19 @@ export function useCheckIn() {
     records,
     isLocalMode,
     loading,
+    redeeming,
     todayKey,
     checkedToday,
     streak,
     totalDays,
     monthDays,
-    earned,
+    pointsBalance,
+    pointsEarned,
+    dailyPointsMin,
+    dailyPointsMax,
+    exchangePointsPerUnit,
+    minRedeemPoints,
+    redeemStepPoints,
     milestones,
     nextMilestone,
     daysToNext,
@@ -324,6 +375,7 @@ export function useCheckIn() {
     leaderboard,
     myRank,
     checkIn,
+    redeemPoints,
     goToday,
     shiftMonth
   }

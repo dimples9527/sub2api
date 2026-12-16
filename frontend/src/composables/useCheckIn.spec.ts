@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateStreak, rewardForStreakDay, toDateKey } from './useCheckIn'
+import { calculateStreak, pointsForStreakDay, toDateKey } from './useCheckIn'
 
 describe('签到计算', () => {
   const today = new Date(2026, 11, 16)
@@ -29,10 +29,14 @@ describe('签到计算', () => {
     expect(calculateStreak([], today)).toBe(0)
   })
 
-  it('里程碑当天发放对应档位奖励', () => {
-    expect(rewardForStreakDay(1)).toBeCloseTo(0.02)
-    expect(rewardForStreakDay(7)).toBeCloseTo(0.62)
-    expect(rewardForStreakDay(30)).toBeCloseTo(6)
-    expect(rewardForStreakDay(8)).toBeCloseTo(0.02)
+  it('里程碑当天发放固定档位积分', () => {
+    expect(pointsForStreakDay(7)).toBe(600)
+    expect(pointsForStreakDay(30)).toBe(6000)
+  })
+
+  it('普通日在每日区间内随机积分（含两端）', () => {
+    expect(pointsForStreakDay(1, undefined, 50, 100, () => 0)).toBe(50)
+    expect(pointsForStreakDay(8, undefined, 50, 100, () => 0.9999)).toBe(100)
+    expect(pointsForStreakDay(2, undefined, 66, 66, () => 0.5)).toBe(66)
   })
 })

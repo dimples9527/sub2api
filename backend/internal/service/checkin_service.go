@@ -10,26 +10,32 @@ import (
 // ErrAlreadyCheckedIn 表示用户今天已经签到，唯一索引会在并发下兜底。
 var ErrAlreadyCheckedIn = errors.New("already checked in today")
 
-// CheckInMilestone 是签到进度条上的一个档位，文案由后台配置。
+// CheckInMilestone 是签到进度条上的一个档位（固定积分），文案由后台配置。
 type CheckInMilestone struct {
-	Day     int     `json:"day"`
-	Reward  float64 `json:"reward"`
-	LabelZh string  `json:"label_zh"`
-	LabelEn string  `json:"label_en"`
+	Day     int    `json:"day"`
+	Points  int64  `json:"points"`
+	LabelZh string `json:"label_zh"`
+	LabelEn string `json:"label_en"`
 }
 
-// CheckInRecord 是用户的一条签到记录。
+// CheckInRecord 是用户的一条签到记录。Reward 为旧余额奖励（历史记录），PointsAwarded 为新积分奖励。
 type CheckInRecord struct {
-	UserID int64
-	Date   string
-	Reward float64
+	UserID        int64
+	Date          string
+	Reward        float64
+	PointsAwarded int64
 }
 
-// CheckInRepository 抽象签到数据的持久化操作。
+// CheckInRepository 抽象签到数据与积分发放/兑换的持久化操作。
 type CheckInRepository interface {
 	ListRecords(ctx context.Context, userID int64) ([]CheckInRecord, error)
 	ListRecentDatesByUsers(ctx context.Context, userIDs []int64, fromDate string) (map[int64][]string, error)
-	InsertWithReward(ctx context.Context, userID int64, date string, reward float64) (bool, error)
+	// CheckInWithPoints 在同一事务内写入签到记录、增加积分账户并写积分流水；重复签到返回 (false, nil)。
+	CheckInWithPoints(ctx context.Context, userID int64, date string, points int64) (bool, error)
+	// GetPointsBalance 返回积分账户余额；不存在账户返回 0。
+	GetPointsBalance(ctx context.Context, userID int64) (int64, error)
+	// RedeemPoints 在同一事务内扣减积分、把兑换金额加到 users.balance 并写兑换流水。
+	RedeemPoints(ctx context.Context, userID int64, points int64, pointsPerUnit int64, ref string) (pointsBalance int64, amountAdded float64, balance float64, err error)
 	Rank(ctx context.Context, period string, limit int) ([]CheckInRankRow, error)
 	RankOfUser(ctx context.Context, userID int64, period string) (int, error)
 }
@@ -41,18 +47,26 @@ type CheckInRankRow struct {
 	Month  int
 }
 
-// CheckInStatus 是签到页面的当前状态。
+// CheckInStatus 是签到页面的当前状态（积分口径）。
 type CheckInStatus struct {
-	Today         string             `json:"today"`
-	CheckedToday  bool               `json:"checked_today"`
-	Streak        int                `json:"streak"`
-	TotalDays     int                `json:"total_days"`
-	MonthDays     int                `json:"month_days"`
-	Earned        float64            `json:"earned"`
-	Records       []string           `json:"records"`
-	Milestones    []CheckInMilestone `json:"milestones"`
-	NextMilestone *CheckInMilestone  `json:"next_milestone"`
-	DaysToNext    int                `json:"days_to_next"`
+	Today                 string             `json:"today"`
+	CheckedToday          bool               `json:"checked_today"`
+	Streak                int                `json:"streak"`
+	TotalDays             int                `json:"total_days"`
+	MonthDays             int                `json:"month_days"`
+	PointsBalance         int64              `json:"points_balance"`
+	PointsEarned          int64              `json:"points_earned"`
+	MonthPoints           int64              `json:"month_points"`
+	PointsAwarded         int64              `json:"points_awarded"`
+	DailyPointsMin        int64              `json:"daily_points_min"`
+	DailyPointsMax        int64              `json:"daily_points_max"`
+	ExchangePointsPerUnit int64              `json:"exchange_points_per_unit"`
+	MinRedeemPoints       int64              `json:"min_redeem_points"`
+	RedeemStepPoints      int64              `json:"redeem_step_points"`
+	Records               []string           `json:"records"`
+	Milestones            []CheckInMilestone `json:"milestones"`
+	NextMilestone         *CheckInMilestone  `json:"next_milestone"`
+	DaysToNext            int                `json:"days_to_next"`
 }
 
 // CheckInRankEntry 是榜单中的一行。
@@ -73,12 +87,13 @@ type CheckInLeaderboard struct {
 	MyRank  int                `json:"my_rank"`
 }
 
-// CheckInService 处理签到状态、发奖和榜单逻辑。
+// CheckInService 处理签到状态、积分发放、兑换与榜单逻辑。
 type CheckInService struct {
 	repo       CheckInRepository
 	reportRepo CheckInReportRepository
 	settings   SettingRepository
 	audit      *AuditLogService
+	rng        func(maxExclusive int64) (int64, error)
 }
 
 func NewCheckInService(
@@ -87,7 +102,13 @@ func NewCheckInService(
 	settings SettingRepository,
 	audit *AuditLogService,
 ) *CheckInService {
-	return &CheckInService{repo: repo, reportRepo: reportRepo, settings: settings, audit: audit}
+	return &CheckInService{
+		repo:       repo,
+		reportRepo: reportRepo,
+		settings:   settings,
+		audit:      audit,
+		rng:        secureRandomInt63n,
+	}
 }
 
 var checkInLocation = time.FixedZone("Asia/Shanghai", 8*3600)
@@ -127,7 +148,7 @@ func nextCheckInMilestone(streak int, cfg *CheckInConfig) *CheckInMilestone {
 	return nil
 }
 
-// GetStatus 返回当前用户的签到状态。
+// GetStatus 返回当前用户的签到状态（积分口径）。
 func (s *CheckInService) GetStatus(ctx context.Context, userID int64) (*CheckInStatus, error) {
 	records, err := s.repo.ListRecords(ctx, userID)
 	if err != nil {
@@ -138,22 +159,28 @@ func (s *CheckInService) GetStatus(ctx context.Context, userID int64) (*CheckInS
 	if err != nil {
 		return nil, err
 	}
+	pointsBalance, err := s.repo.GetPointsBalance(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 
 	now := time.Now()
 	keys := make([]string, 0, len(records))
-	earned := 0.0
+	pointsEarned := int64(0)
+	monthPoints := int64(0)
 	monthPrefix := now.In(checkInLocation).Format("2006-01")
 	today := checkInDateKey(now)
 	checkedToday := false
 	monthDays := 0
 	for _, record := range records {
 		keys = append(keys, record.Date)
-		earned += record.Reward
-		if record.Date == today {
-			checkedToday = true
-		}
+		pointsEarned += record.PointsAwarded
 		if len(record.Date) >= 7 && record.Date[:7] == monthPrefix {
 			monthDays++
+			monthPoints += record.PointsAwarded
+		}
+		if record.Date == today {
+			checkedToday = true
 		}
 	}
 
@@ -170,28 +197,64 @@ func (s *CheckInService) GetStatus(ctx context.Context, userID int64) (*CheckInS
 	}
 
 	return &CheckInStatus{
-		Today:         today,
-		CheckedToday:  checkedToday,
-		Streak:        streak,
-		TotalDays:     len(records),
-		MonthDays:     monthDays,
-		Earned:        earned,
-		Records:       keys,
-		Milestones:    milestones,
-		NextMilestone: next,
-		DaysToNext:    daysToNext,
+		Today:                 today,
+		CheckedToday:          checkedToday,
+		Streak:                streak,
+		TotalDays:             len(records),
+		MonthDays:             monthDays,
+		PointsBalance:         pointsBalance,
+		PointsEarned:          pointsEarned,
+		MonthPoints:           monthPoints,
+		DailyPointsMin:        cfg.DailyPointsMin,
+		DailyPointsMax:        cfg.DailyPointsMax,
+		ExchangePointsPerUnit: cfg.Exchange.PointsPerUnit,
+		MinRedeemPoints:       cfg.Exchange.MinRedeemPoints,
+		RedeemStepPoints:      cfg.Exchange.StepPoints,
+		Records:               keys,
+		Milestones:            milestones,
+		NextMilestone:         next,
+		DaysToNext:            daysToNext,
 	}, nil
 }
 
-// CheckIn 执行今日签到并在同一事务内发放奖励。
+// checkInAuditContext 描述一次签到的审计来源（网页 JWT 或 QQ 机器人）。
+type checkInAuditContext struct {
+	authMethod string
+	path       string
+	extra      map[string]any
+}
+
+// CheckIn 执行今日签到并发放积分奖励（网页端 JWT 来源）。
 func (s *CheckInService) CheckIn(ctx context.Context, userID int64) (*CheckInStatus, error) {
+	status, _, err := s.checkIn(ctx, userID, checkInAuditContext{
+		authMethod: AuditAuthMethodJWT,
+		path:       "/api/v1/check-in",
+	})
+	return status, err
+}
+
+// CheckInByBot 供 QQ 机器人触发的签到：复用同一事务/发积分/防重逻辑，
+// 仅审计来源标记为 qq_bot，并附带 openid / group_openid。
+func (s *CheckInService) CheckInByBot(ctx context.Context, userID int64, openID, groupOpenID string) (*CheckInStatus, int64, error) {
+	return s.checkIn(ctx, userID, checkInAuditContext{
+		authMethod: AuditAuthMethodQQBot,
+		path:       "/api/v1/bot/qq-checkin",
+		extra: map[string]any{
+			"via":          "qq_bot",
+			"openid":       openID,
+			"group_openid": groupOpenID,
+		},
+	})
+}
+
+func (s *CheckInService) checkIn(ctx context.Context, userID int64, auditCtx checkInAuditContext) (*CheckInStatus, int64, error) {
 	records, err := s.repo.ListRecords(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	cfg, err := s.GetCheckInConfig(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	now := time.Now()
@@ -201,17 +264,25 @@ func (s *CheckInService) CheckIn(ctx context.Context, userID int64) (*CheckInSta
 	}
 	day := streakFromDates(keys, now) + 1
 	date := checkInDateKey(now)
-	reward := checkInRewardForDay(day, cfg)
-	inserted, err := s.repo.InsertWithReward(ctx, userID, date, reward)
+	points, err := checkInPointsForDay(day, cfg, s.rng)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	inserted, err := s.repo.CheckInWithPoints(ctx, userID, date, points)
+	if err != nil {
+		return nil, 0, err
 	}
 	if !inserted {
-		return nil, ErrAlreadyCheckedIn
+		return nil, 0, ErrAlreadyCheckedIn
 	}
 
-	s.recordCheckInAudit(userID, date, day, reward)
-	return s.GetStatus(ctx, userID)
+	s.recordCheckInAudit(userID, date, day, points, auditCtx)
+	status, err := s.GetStatus(ctx, userID)
+	if err != nil {
+		return nil, points, err
+	}
+	status.PointsAwarded = points
+	return status, points, nil
 }
 
 // GetLeaderboard 返回签到榜单和当前用户排名。
@@ -261,25 +332,37 @@ func formatCheckInUserName(userID int64) string {
 	return fmt.Sprintf("用户 %d", userID)
 }
 
-// recordCheckInAudit 记录签到发奖审计；审计服务不可用时静默跳过。
-func (s *CheckInService) recordCheckInAudit(userID int64, date string, streak int, reward float64) {
+// recordCheckInAudit 记录签到发积分审计；审计服务不可用时静默跳过。
+func (s *CheckInService) recordCheckInAudit(userID int64, date string, streak int, pointsAwarded int64, auditCtx checkInAuditContext) {
 	if s.audit == nil {
 		return
+	}
+	authMethod := auditCtx.authMethod
+	if authMethod == "" {
+		authMethod = AuditAuthMethodJWT
+	}
+	path := auditCtx.path
+	if path == "" {
+		path = "/api/v1/check-in"
+	}
+	extra := map[string]any{
+		"checkin_date":   date,
+		"streak":         streak,
+		"points_awarded": pointsAwarded,
+	}
+	for key, value := range auditCtx.extra {
+		extra[key] = value
 	}
 	actorID := userID
 	s.audit.Record(&AuditLog{
 		ActorUserID: &actorID,
 		ActorEmail:  formatCheckInUserName(userID),
 		ActorRole:   "user",
-		AuthMethod:  AuditAuthMethodJWT,
+		AuthMethod:  authMethod,
 		Action:      "user.checkin",
 		Method:      "POST",
-		Path:        "/api/v1/check-in",
+		Path:        path,
 		StatusCode:  200,
-		Extra: map[string]any{
-			"checkin_date": date,
-			"streak":       streak,
-			"reward":       reward,
-		},
+		Extra:       extra,
 	})
 }

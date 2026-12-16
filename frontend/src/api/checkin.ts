@@ -2,9 +2,9 @@ import { apiClient } from './client'
 
 export interface CheckInMilestone {
   day: number
-  reward: number
-  label_zh: string
-  label_en: string
+  points: number
+  label_zh?: string
+  label_en?: string
 }
 
 export interface CheckInStatus {
@@ -13,11 +13,46 @@ export interface CheckInStatus {
   streak: number
   total_days: number
   month_days: number
-  earned: number
+  points_balance: number
+  points_earned: number
+  month_points: number
+  points_awarded: number
+  daily_points_min: number
+  daily_points_max: number
+  exchange_points_per_unit: number
+  min_redeem_points: number
+  redeem_step_points: number
   records: string[]
   milestones: CheckInMilestone[]
   next_milestone: CheckInMilestone | null
   days_to_next: number
+}
+
+export interface CheckInTierConfig {
+  day: number
+  points: number
+  label_zh: string
+  label_en: string
+}
+
+export interface CheckInExchangeConfig {
+  points_per_unit: number
+  min_redeem_points: number
+  step_points: number
+}
+
+export interface CheckInConfig {
+  daily_points_min: number
+  daily_points_max: number
+  tiers: CheckInTierConfig[]
+  exchange: CheckInExchangeConfig
+}
+
+export interface CheckInRedeemResult {
+  points_deducted: number
+  amount_added: number
+  points_balance: number
+  balance: number
 }
 
 export interface CheckInRankEntry {
@@ -42,9 +77,15 @@ export async function getCheckInStatus(): Promise<CheckInStatus> {
   return data
 }
 
-/** 执行今日签到 */
+/** 执行今日签到（返回实际获得的随机/档位积分） */
 export async function checkInNow(): Promise<CheckInStatus> {
   const { data } = await apiClient.post<CheckInStatus>('/check-in')
+  return data
+}
+
+/** 积分兑换余额（网页端登录用户操作） */
+export async function redeemCheckInPoints(points: number): Promise<CheckInRedeemResult> {
+  const { data } = await apiClient.post<CheckInRedeemResult>('/check-in/points/redeem', { points })
   return data
 }
 
@@ -56,22 +97,15 @@ export async function getCheckInLeaderboard(period: 'total' | 'month'): Promise<
   return data
 }
 
-/** 管理端：读取签到档位与文案配置 */
-export async function getCheckInConfig(): Promise<{ daily_reward: number; tiers: CheckInMilestone[] }> {
-  const { data } = await apiClient.get<{ daily_reward: number; tiers: CheckInMilestone[] }>(
-    '/admin/settings/check-in'
-  )
+/** 管理端：读取签到积分配置 */
+export async function getCheckInConfig(): Promise<CheckInConfig> {
+  const { data } = await apiClient.get<CheckInConfig>('/admin/settings/check-in')
   return data
 }
 
-/** 管理端：保存签到档位与文案配置 */
-export async function updateCheckInConfig(
-  payload: { daily_reward: number; tiers: CheckInMilestone[] }
-): Promise<{ daily_reward: number; tiers: CheckInMilestone[] }> {
-  const { data } = await apiClient.put<{ daily_reward: number; tiers: CheckInMilestone[] }>(
-    '/admin/settings/check-in',
-    payload
-  )
+/** 管理端：保存签到积分配置 */
+export async function updateCheckInConfig(payload: CheckInConfig): Promise<CheckInConfig> {
+  const { data } = await apiClient.put<CheckInConfig>('/admin/settings/check-in', payload)
   return data
 }
 
@@ -125,14 +159,84 @@ export async function exportSuspiciousCheckInUsers(
   return response.data
 }
 
+export interface QQBotBinding {
+  bound: boolean
+  platform?: string
+  openid_masked?: string
+  bound_at?: string
+}
+
+export interface QQBotBindCode {
+  code: string
+  expires_at: string
+}
+
+export interface QQBotTriggerWords {
+  checkin: string[]
+  status: string[]
+  balance: string[]
+  unbind: string[]
+  bind_guide: string[]
+  bind_prefix: string
+}
+
+export interface QQBotCheckInConfig {
+  enabled: boolean
+  bot_token_set?: boolean
+  bot_token?: string
+  group_whitelist: string[]
+  cooldown_seconds: number
+  max_requests_per_minute: number
+  bind_code_ttl_minutes: number
+  triggers: QQBotTriggerWords
+}
+
+/** 用户端：读取当前账号的 QQ 机器人绑定状态 */
+export async function getQQBotBinding(): Promise<QQBotBinding> {
+  const { data } = await apiClient.get<QQBotBinding>('/check-in/qq/binding')
+  return data
+}
+
+/** 用户端：生成 6 位一次性 QQ 绑定码 */
+export async function createQQBotBindCode(): Promise<QQBotBindCode> {
+  const { data } = await apiClient.post<QQBotBindCode>('/check-in/qq/bind-code')
+  return data
+}
+
+/** 用户端：解除当前账号的 QQ 机器人绑定 */
+export async function unbindQQBot(): Promise<{ bound: boolean }> {
+  const { data } = await apiClient.delete<{ bound: boolean }>('/check-in/qq/binding')
+  return data
+}
+
+/** 管理端：读取 QQ 机器人签到配置（令牌脱敏为 bot_token_set） */
+export async function getQQBotCheckInConfig(): Promise<QQBotCheckInConfig> {
+  const { data } = await apiClient.get<QQBotCheckInConfig>('/admin/settings/check-in/qq-bot')
+  return data
+}
+
+/** 管理端：保存 QQ 机器人签到配置（bot_token 留空表示保持原值） */
+export async function updateQQBotCheckInConfig(
+  payload: Omit<QQBotCheckInConfig, 'bot_token_set'>
+): Promise<QQBotCheckInConfig> {
+  const { data } = await apiClient.put<QQBotCheckInConfig>('/admin/settings/check-in/qq-bot', payload)
+  return data
+}
+
 export const checkInAPI = {
   getCheckInStatus,
   checkInNow,
+  redeemCheckInPoints,
   getCheckInLeaderboard,
   getCheckInConfig,
   updateCheckInConfig,
   getSuspiciousCheckInUsers,
-  exportSuspiciousCheckInUsers
+  exportSuspiciousCheckInUsers,
+  getQQBotBinding,
+  createQQBotBindCode,
+  unbindQQBot,
+  getQQBotCheckInConfig,
+  updateQQBotCheckInConfig
 }
 
 export default checkInAPI

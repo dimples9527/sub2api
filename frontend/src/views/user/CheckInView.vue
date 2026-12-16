@@ -25,11 +25,11 @@
             </div>
             <div class="hero-stat">
               <span class="hero-stat-label">{{ t('checkin.stats.earned') }}</span>
-              <span class="hero-stat-value">{{ money(earned) }}</span>
+              <span class="hero-stat-value">{{ pointsText(pointsEarned) }}</span>
             </div>
             <div class="hero-stat hero-stat-accent">
               <span class="hero-stat-label">{{ t('checkin.stats.todayReward') }}</span>
-              <span class="hero-stat-value">{{ checkedToday ? money(0) : money(DAILY_REWARD) }}</span>
+              <span class="hero-stat-value">{{ checkedToday ? pointsText(0) : dailyRangeText }}</span>
             </div>
           </div>
         </div>
@@ -44,7 +44,7 @@
           <h2 class="text-sm font-semibold">{{ t('checkin.progress.title') }}</h2>
           <span class="text-xs opacity-60">
             {{ nextMilestone
-              ? t('checkin.progress.next', { days: daysToNext, reward: money(nextMilestone.reward) })
+              ? t('checkin.progress.next', { days: daysToNext, reward: pointsText(nextMilestone.points) })
               : t('checkin.progress.done') }}
           </span>
           <span class="ml-auto rounded-full px-2.5 py-1 text-[11px] font-medium progress-badge">
@@ -56,7 +56,7 @@
           <div class="progress-rail">
             <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
           </div>
-          <div class="progress-nodes">
+          <div class="progress-nodes" :style="{ gridTemplateColumns: `repeat(${Math.max(milestones.length, 1)}, minmax(0, 1fr))` }">
             <div
               v-for="item in milestones"
               :key="item.day"
@@ -67,7 +67,7 @@
                 <Icon v-if="streak >= item.day" name="check" size="xs" />
               </span>
               <span class="mt-2 text-xs font-semibold">{{ item.day }}{{ t('checkin.unit.day') }}</span>
-              <span class="text-[11px] opacity-60">{{ money(item.reward) }}</span>
+              <span class="text-[11px] opacity-60">{{ pointsText(item.points) }}</span>
             </div>
           </div>
         </div>
@@ -92,7 +92,7 @@
                 {{ t(checkedToday ? 'checkin.mine.checked' : 'checkin.mine.unchecked') }}
               </p>
             </div>
-            <span class="ml-auto text-base font-bold tabular-nums tone-teal">{{ money(checkedToday ? DAILY_REWARD : 0) }}</span>
+            <span class="ml-auto text-base font-bold tabular-nums tone-teal">{{ checkedToday ? pointsText(0) : dailyRangeText }}</span>
           </div>
 
           <div class="mt-3 grid grid-cols-2 gap-2">
@@ -107,15 +107,20 @@
           </div>
 
           <div class="mini-stat mt-2 flex items-center justify-between rounded-xl px-3 py-2">
+            <span class="text-[11px] opacity-60">{{ t('checkin.mine.pointsBalance') }}</span>
+            <span class="text-sm font-bold tabular-nums tone-teal">{{ pointsText(pointsBalance) }}</span>
+          </div>
+
+          <div class="mini-stat mt-2 flex items-center justify-between rounded-xl px-3 py-2">
             <span class="text-[11px] opacity-60">{{ t('checkin.stats.earned') }}</span>
-            <span class="text-sm font-bold tabular-nums tone-teal">{{ money(earned) }}</span>
+            <span class="text-sm font-bold tabular-nums tone-teal">{{ pointsText(pointsEarned) }}</span>
           </div>
 
           <div class="mt-4">
             <div class="flex items-center justify-between">
               <p class="text-xs font-semibold">{{ t('checkin.mine.dayStrip') }}</p>
               <p class="text-[11px] opacity-60">
-                {{ nextMilestone ? money(nextMilestone.reward) : t('checkin.progress.unlocked') }}
+                {{ nextMilestone ? pointsText(nextMilestone.points) : t('checkin.progress.unlocked') }}
               </p>
             </div>
             <div class="mt-2 grid grid-cols-7 gap-1">
@@ -133,7 +138,7 @@
           <div class="mt-4">
             <p class="text-[11px] opacity-60">{{ t('checkin.mine.nextTitle') }}</p>
             <p class="mt-1 text-sm font-semibold tone-violet">
-              {{ nextMilestone ? `${nextMilestone.day}${t('checkin.unit.day')} · ${money(nextMilestone.reward)}` : t('checkin.progress.done') }}
+              {{ nextMilestone ? `${nextMilestone.day}${t('checkin.unit.day')} · ${pointsText(nextMilestone.points)}` : t('checkin.progress.done') }}
             </p>
           </div>
 
@@ -148,6 +153,108 @@
           </button>
 
           <p v-if="isLocalMode" class="mt-3 text-[10px] leading-relaxed opacity-50">{{ t('checkin.localOnlyHint') }}</p>
+
+          <div class="redeem-card mt-4 rounded-xl p-3">
+            <p class="flex items-center gap-1.5 text-xs font-semibold">
+              <Icon name="gift" size="xs" class="tone-teal" />
+              {{ t('checkin.redeem.title') }}
+            </p>
+            <p class="mt-1.5 text-[10px] leading-relaxed opacity-60">
+              {{ t('checkin.redeem.rateHint', { points: minRedeemPoints, amount: money(minRedeemPoints / exchangePointsPerUnit), step: redeemStepPoints }) }}
+            </p>
+            <div class="mt-2 flex items-center gap-2">
+              <input
+                v-model.number="redeemPointsInput"
+                type="number"
+                :min="minRedeemPoints"
+                :step="redeemStepPoints"
+                :disabled="isLocalMode || redeeming"
+                class="redeem-input min-w-0 flex-1 rounded-lg px-2 py-1.5 text-sm tabular-nums"
+              />
+              <button
+                type="button"
+                class="qq-action rounded-lg px-2 py-1.5 text-xs font-semibold"
+                :disabled="isLocalMode || redeemMaxPoints < minRedeemPoints"
+                @click="fillMaxRedeem"
+              >
+                {{ t('checkin.redeem.all') }}
+              </button>
+            </div>
+            <p class="mt-1.5 text-[11px] opacity-70">{{ t('checkin.redeem.estimate', { amount: money(redeemAmount) }) }}</p>
+            <p class="mt-1 text-[10px] opacity-60">{{ t('checkin.redeem.currentBalance', { balance: money(accountBalance) }) }}</p>
+            <button
+              type="button"
+              class="redeem-button mt-2 w-full rounded-lg py-1.5 text-xs font-semibold"
+              :disabled="!canRedeem"
+              @click="handleRedeemPoints"
+            >
+              {{ redeeming ? t('checkin.redeem.redeeming') : t('checkin.redeem.action') }}
+            </button>
+            <p v-if="isLocalMode" class="mt-1.5 text-[10px] opacity-60">{{ t('checkin.redeem.localOnly') }}</p>
+          </div>
+
+          <div class="qq-bind-card mt-4 rounded-xl p-3">
+            <div class="flex items-center justify-between gap-2">
+              <p class="flex items-center gap-1.5 text-xs font-semibold">
+                <Icon name="chatBubble" size="xs" class="tone-teal" />
+                {{ t('checkin.qqBind.title') }}
+              </p>
+              <span class="text-[10px] opacity-60">
+                {{ qqBinding?.bound ? t('checkin.qqBind.statusBound') : t('checkin.qqBind.statusUnbound') }}
+              </span>
+            </div>
+
+            <template v-if="qqBinding?.bound">
+              <p class="mt-2 text-[11px] leading-relaxed opacity-70">
+                {{ t('checkin.qqBind.boundHint', { openid: qqBinding.openid_masked || '***' }) }}
+              </p>
+              <button
+                type="button"
+                class="qq-action mt-2 w-full rounded-lg py-1.5 text-xs font-semibold"
+                :disabled="qqBusy"
+                @click="handleQQUnbind"
+              >
+                {{ qqBusy ? t('checkin.qqBind.processing') : t('checkin.qqBind.unbind') }}
+              </button>
+            </template>
+
+            <template v-else-if="qqBindCode">
+              <p class="mt-2 text-[11px] opacity-70">{{ t('checkin.qqBind.codeHint') }}</p>
+              <div class="mt-2 flex items-center gap-2">
+                <code class="qq-code flex-1 rounded-lg py-1.5 text-center text-lg font-bold tracking-[0.3em]">{{ qqBindCode }}</code>
+                <button
+                  type="button"
+                  class="qq-action rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                  :aria-label="t('checkin.qqBind.copyAria')"
+                  @click="copyQQBindCode"
+                >
+                  <Icon name="copy" size="xs" />
+                </button>
+              </div>
+              <p class="mt-1.5 text-[11px] font-semibold opacity-80">{{ t('checkin.qqBind.codeSend', { code: qqBindCode }) }}</p>
+              <p class="mt-1 text-[10px] opacity-60">{{ t('checkin.qqBind.expiresIn', { time: qqCountdownText }) }}</p>
+              <button
+                type="button"
+                class="qq-action mt-2 w-full rounded-lg py-1.5 text-xs font-semibold"
+                :disabled="qqBusy"
+                @click="handleCreateQQCode"
+              >
+                {{ qqBusy ? t('checkin.qqBind.processing') : t('checkin.qqBind.regenerate') }}
+              </button>
+            </template>
+
+            <template v-else>
+              <p class="mt-2 text-[11px] leading-relaxed opacity-70">{{ t('checkin.qqBind.desc') }}</p>
+              <button
+                type="button"
+                class="qq-action mt-2 w-full rounded-lg py-1.5 text-xs font-semibold"
+                :disabled="qqBusy || qqLoading"
+                @click="handleCreateQQCode"
+              >
+                {{ qqBusy ? t('checkin.qqBind.processing') : t('checkin.qqBind.generate') }}
+              </button>
+            </template>
+          </div>
         </aside>
 
         <!-- 签到榜单 -->
@@ -265,7 +372,7 @@
           <h2 class="text-sm font-semibold">{{ t('checkin.rewards.title') }}</h2>
           <span class="text-[11px] opacity-55">{{ t('checkin.rewards.subtitle') }}</span>
         </div>
-        <div class="mt-4 grid gap-3 md:grid-cols-3">
+        <div class="mt-4 grid gap-3 md:grid-cols-2">
           <div
             v-for="(item, index) in milestones"
             :key="item.day"
@@ -275,7 +382,7 @@
             <div class="flex items-start justify-between gap-2">
               <div>
                 <p class="text-[11px] font-medium opacity-70">{{ rewardLabel(item) }}</p>
-                <p class="mt-1 text-2xl font-bold tabular-nums">{{ money(item.reward) }}</p>
+                <p class="mt-1 text-2xl font-bold tabular-nums">{{ pointsText(item.points) }}</p>
               </div>
               <span class="reward-badge rounded-full px-2 py-0.5 text-[10px] font-semibold">
                 {{ streak >= item.day ? t('checkin.rewards.unlocked') : t('checkin.rewards.pending') }}
@@ -293,22 +400,33 @@
 </template>
 
 <script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { createQQBotBindCode, getQQBotBinding, unbindQQBot, type QQBotBinding } from '@/api/checkin'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { DAILY_REWARD, useCheckIn } from '@/composables/useCheckIn'
+import { useCheckIn } from '@/composables/useCheckIn'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 
 const { t, locale } = useI18n()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const {
   isLocalMode,
   loading,
+  redeeming,
   checkedToday,
   streak,
   milestones,
   totalDays,
-  earned,
+  pointsBalance,
+  pointsEarned,
+  dailyPointsMin,
+  dailyPointsMax,
+  exchangePointsPerUnit,
+  minRedeemPoints,
+  redeemStepPoints,
   nextMilestone,
   daysToNext,
   progress,
@@ -318,18 +436,89 @@ const {
   leaderboard,
   myRank,
   checkIn,
+  redeemPoints,
   goToday,
   shiftMonth
 } = useCheckIn()
 
 const money = (value: number) => `$${value.toFixed(2)}`
+const pointsText = (value: number) => `${value} ${t('checkin.unit.points')}`
+
+const dailyRangeText = computed(() =>
+  dailyPointsMin.value === dailyPointsMax.value
+    ? pointsText(dailyPointsMin.value)
+    : `${dailyPointsMin.value}-${dailyPointsMax.value} ${t('checkin.unit.points')}`
+)
+
+const accountBalance = computed(() => Number(authStore.user?.balance ?? 0))
+
+const redeemPointsInput = ref(100)
+watch(
+  [minRedeemPoints, redeemStepPoints],
+  ([minPoints, stepPoints]) => {
+    const step = stepPoints > 0 ? stepPoints : 1
+    if (redeemPointsInput.value < minPoints || redeemPointsInput.value % step !== 0) {
+      redeemPointsInput.value = minPoints
+    }
+  },
+  { immediate: true }
+)
+
+const redeemAmount = computed(() => {
+  const points = Number(redeemPointsInput.value) || 0
+  return points > 0 && exchangePointsPerUnit.value > 0 ? points / exchangePointsPerUnit.value : 0
+})
+
+const redeemMaxPoints = computed(() => {
+  const step = redeemStepPoints.value
+  if (step <= 0) return 0
+  return Math.floor(pointsBalance.value / step) * step
+})
+
+const canRedeem = computed(() => {
+  const points = Number(redeemPointsInput.value) || 0
+  return (
+    !isLocalMode.value &&
+    !redeeming.value &&
+    points >= minRedeemPoints.value &&
+    redeemStepPoints.value > 0 &&
+    points % redeemStepPoints.value === 0 &&
+    points <= pointsBalance.value
+  )
+})
+
+function fillMaxRedeem(): void {
+  redeemPointsInput.value = redeemMaxPoints.value || minRedeemPoints.value
+}
+
+async function handleRedeemPoints(): Promise<void> {
+  if (!canRedeem.value) return
+  const result = await redeemPoints(Number(redeemPointsInput.value))
+  if (!result.ok || !result.result) {
+    if (result.error === 'busy') return
+    appStore.showError(
+      result.error === 'local'
+        ? t('checkin.redeem.localOnly')
+        : (result.error || t('checkin.redeem.failed'))
+    )
+    return
+  }
+  appStore.showSuccess(
+    t('checkin.redeem.success', {
+      points: pointsText(result.result.points_deducted),
+      amount: money(result.result.amount_added)
+    })
+  )
+  redeemPointsInput.value = minRedeemPoints.value
+  void authStore.refreshUser()
+}
 
 const rewardLabel = (item: { day: number; label_zh?: string; label_en?: string }) => {
   const custom = locale.value.startsWith('zh') ? item.label_zh : item.label_en
   if (custom) return custom
-  if (item.day === 1) return t('checkin.rewards.day1')
   if (item.day === 7) return t('checkin.rewards.day7')
-  return t('checkin.rewards.day30')
+  if (item.day === 30) return t('checkin.rewards.day30')
+  return `${item.day}${t('checkin.unit.day')}`
 }
 
 async function handleCheckIn(): Promise<void> {
@@ -339,8 +528,97 @@ async function handleCheckIn(): Promise<void> {
     appStore.showError(result.error === 'already' ? t('checkin.mine.alreadyDone') : (result.error || t('checkin.mine.checkInFailed')))
     return
   }
-  appStore.showSuccess(t('checkin.mine.success', { reward: money(result.reward) }))
+  appStore.showSuccess(t('checkin.mine.success', { points: pointsText(result.points) }))
 }
+
+const qqBinding = ref<QQBotBinding | null>(null)
+const qqBindCode = ref('')
+const qqCodeExpiresAt = ref(0)
+const qqNow = ref(Date.now())
+const qqBusy = ref(false)
+const qqLoading = ref(false)
+let qqTimer: ReturnType<typeof setInterval> | null = null
+
+const qqCountdownText = computed(() => {
+  const total = Math.max(0, Math.floor((qqCodeExpiresAt.value - qqNow.value) / 1000))
+  const minutes = Math.floor(total / 60)
+  const seconds = total % 60
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
+})
+
+function stopQQTimer(): void {
+  if (qqTimer) {
+    clearInterval(qqTimer)
+    qqTimer = null
+  }
+}
+
+function startQQTimer(): void {
+  stopQQTimer()
+  qqNow.value = Date.now()
+  qqTimer = setInterval(() => {
+    qqNow.value = Date.now()
+    if (qqCodeExpiresAt.value <= qqNow.value) {
+      qqBindCode.value = ''
+      stopQQTimer()
+      appStore.showError(t('checkin.qqBind.codeExpired'))
+    }
+  }, 1000)
+}
+
+async function loadQQBinding(): Promise<void> {
+  qqLoading.value = true
+  try {
+    qqBinding.value = await getQQBotBinding()
+  } catch {
+    // 读取失败不阻塞签到页其它功能，保持未绑定展示
+  } finally {
+    qqLoading.value = false
+  }
+}
+
+async function handleCreateQQCode(): Promise<void> {
+  if (qqBusy.value) return
+  qqBusy.value = true
+  try {
+    const result = await createQQBotBindCode()
+    qqBindCode.value = result.code
+    qqCodeExpiresAt.value = new Date(result.expires_at).getTime()
+    startQQTimer()
+  } catch {
+    appStore.showError(t('checkin.qqBind.codeFailed'))
+  } finally {
+    qqBusy.value = false
+  }
+}
+
+async function copyQQBindCode(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(qqBindCode.value)
+    appStore.showSuccess(t('checkin.qqBind.copied'))
+  } catch {
+    appStore.showError(t('checkin.qqBind.copyFailed'))
+  }
+}
+
+async function handleQQUnbind(): Promise<void> {
+  if (qqBusy.value) return
+  qqBusy.value = true
+  try {
+    await unbindQQBot()
+    qqBinding.value = { bound: false }
+    qqBindCode.value = ''
+    stopQQTimer()
+    appStore.showSuccess(t('checkin.qqBind.unboundSuccess'))
+  } catch {
+    appStore.showError(t('checkin.qqBind.unbindFailed'))
+  } finally {
+    qqBusy.value = false
+  }
+}
+
+onMounted(loadQQBinding)
+onUnmounted(stopQQTimer)
 </script>
 
 <style scoped>
@@ -730,6 +1008,83 @@ async function handleCheckIn(): Promise<void> {
   cursor: default;
   opacity: 0.55;
   box-shadow: none;
+}
+
+.redeem-card {
+  border: 1px solid var(--ci-accent-border);
+  background: linear-gradient(100deg, var(--ci-accent-soft), rgba(255, 255, 255, 0.14));
+}
+
+.redeem-input {
+  color: var(--ci-ink);
+  border: 1px solid var(--ci-line);
+  background: rgba(255, 255, 255, 0.65);
+}
+
+:global(.dark) .redeem-input {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.redeem-input:focus {
+  outline: none;
+  border-color: var(--ci-accent-border);
+  box-shadow: 0 0 0 3px var(--ci-accent-ring);
+}
+
+.redeem-button {
+  color: #fff;
+  background: linear-gradient(100deg, rgb(var(--color-primary-600)), rgb(var(--color-primary-500)));
+  box-shadow: 0 10px 22px -12px var(--ci-accent-shadow);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s ease;
+}
+
+.redeem-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.redeem-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+.qq-bind-card {
+  border: 1px dashed var(--ci-line);
+  background: var(--ci-accent-tint-soft);
+}
+
+.qq-code {
+  color: var(--ci-accent);
+  border: 1px solid var(--ci-accent-border);
+  background: rgba(255, 255, 255, 0.65);
+}
+
+:global(.dark) .qq-code {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.qq-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ci-accent);
+  border: 1px solid var(--ci-accent-border);
+  background: rgba(255, 255, 255, 0.55);
+  transition: background 0.2s ease;
+}
+
+:global(.dark) .qq-action {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.qq-action:hover:not(:disabled) {
+  background: var(--ci-accent-tint);
+}
+
+.qq-action:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .tone-violet { color: var(--ci-accent); }

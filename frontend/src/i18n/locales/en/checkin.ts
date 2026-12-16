@@ -1,17 +1,18 @@
 export default {
   checkin: {
     title: 'Check-in Center',
-    subtitle: 'Check in every day for rewards. Reach 7 or 30 days to unlock extra gifts.',
+    subtitle: 'Check in daily for 50–100 random points, unlock extra points at 7 / 30 day streaks, and redeem points for account balance.',
     localOnlyHint: 'Check-in records are stored in this browser and will sync once the server API is connected.',
     stats: {
       streak: 'Current streak',
       total: 'Total check-ins',
-      earned: 'Rewards earned',
+      earned: 'Points earned',
       todayReward: 'Today’s reward'
     },
     unit: {
       day: 'days',
-      currency: '$'
+      currency: '$',
+      points: 'pts'
     },
     progress: {
       title: 'Check-in progress',
@@ -55,22 +56,56 @@ export default {
       nextTitle: 'Next reward',
       dayStrip: 'Streak rewards',
       current: 'Current progress',
+      pointsBalance: 'Points balance',
       checkIn: 'Check in now',
       checking: 'Checking in…',
       checkedButton: 'Checked in today',
-      success: 'Checked in! You earned {reward}',
+      success: 'Checked in! You earned {points}',
       alreadyDone: 'You already checked in today. Come back tomorrow!',
       checkInFailed: 'Check-in failed. Please try again later.'
     },
     rewards: {
       title: 'Check-in rewards',
-      subtitle: 'Rewards are added to your account balance automatically',
+      subtitle: 'Points go to your points balance and can be redeemed for account balance on the right',
       day1: 'First check-in',
       day7: '7-day streak',
       day30: '30-day streak',
       unlocked: 'Unlocked',
       pending: 'Locked',
       condition: 'Requirement'
+    },
+    redeem: {
+      title: 'Redeem points',
+      rateHint: '{points} points = {amount} balance; redeem in multiples of {step}',
+      all: 'All',
+      estimate: 'You will receive: {amount}',
+      currentBalance: 'Account balance: {balance}',
+      action: 'Redeem',
+      redeeming: 'Redeeming…',
+      success: 'Redeemed {points} for +{amount}',
+      failed: 'Redemption failed. Please try again later.',
+      localOnly: 'Points redemption is available after connecting to the server.'
+    },
+    qqBind: {
+      title: 'QQ group check-in',
+      desc: 'Bind the QQ bot, then send "签到" in the group to check in automatically, or "余额" to query your balance.',
+      statusBound: 'Bound',
+      statusUnbound: 'Not bound',
+      boundHint: 'Bound to QQ ({openid}). Send "签到" in the group to check in automatically.',
+      unbind: 'Unbind',
+      unboundSuccess: 'Unbound',
+      unbindFailed: 'Failed to unbind. Please try again later.',
+      generate: 'Generate bind code',
+      regenerate: 'Regenerate bind code',
+      processing: 'Processing…',
+      codeHint: 'Send this in the QQ group with the bot:',
+      codeSend: '绑定 {code}',
+      expiresIn: 'Code expires in {time}; single use only',
+      copied: 'Bind code copied',
+      copyAria: 'Copy bind code',
+      copyFailed: 'Copy failed. Please type it manually.',
+      codeFailed: 'Failed to generate bind code. Please try again later.',
+      codeExpired: 'Bind code expired. Please generate a new one.'
     }
   }
 }

@@ -602,6 +602,9 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		// 签到中心奖励档位与文案配置
 		adminSettings.GET("/check-in", h.CheckIn.GetConfig)
 		adminSettings.PUT("/check-in", h.CheckIn.UpdateConfig)
+		// QQ 机器人签到配置（签到业务模块）
+		adminSettings.GET("/check-in/qq-bot", h.QQBotCheckIn.GetAdminConfig)
+		adminSettings.PUT("/check-in/qq-bot", h.QQBotCheckIn.UpdateAdminConfig)
 		adminSettings.GET("/check-in/suspicious", h.CheckIn.GetSuspiciousUsers)
 		adminSettings.GET("/check-in/suspicious/export", h.CheckIn.ExportSuspiciousUsers)
 		adminSettings.POST("/test-smtp", h.Admin.Setting.TestSMTPConnection)

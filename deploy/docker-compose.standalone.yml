@@ -165,6 +165,28 @@ services:
       retries: 3
       start_period: 30s
 
+  # ===========================================================================
+  # QQ Official Bot Gateway (Group Check-in / Balance Query)
+  # 可选：先在 .env 填 QQBOT_*，并在 sub2api 后台开启 QQ 机器人签到；
+  # 未配置时容器进入待命状态，不影响 sub2api 启动。
+  # ===========================================================================
+  qq-bot-gateway:
+    image: weishaw/sub2api:latest
+    container_name: sub2api-qq-bot-gateway
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["/app/qq-bot-gateway"]
+    depends_on:
+      - sub2api
+    environment:
+      - QQBOT_APP_ID=${QQBOT_APP_ID:-}
+      - QQBOT_APP_SECRET=${QQBOT_APP_SECRET:-}
+      - QQBOT_API_BASE_URL=${QQBOT_API_BASE_URL:-http://sub2api:8080}
+      - QQBOT_BOT_TOKEN=${QQBOT_BOT_TOKEN:-}
+      - QQBOT_ALLOWED_GROUP_IDS=${QQBOT_ALLOWED_GROUP_IDS:-}
+      - QQBOT_LOG_LEVEL=${QQBOT_LOG_LEVEL:-info}
+
 volumes:
   sub2api_data:
     driver: local

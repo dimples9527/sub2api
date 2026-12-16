@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strconv"
 	"strings"
 
@@ -21,7 +20,7 @@ func NewCheckInRepository(db *sql.DB) service.CheckInRepository {
 
 func (r *checkInRepository) ListRecords(ctx context.Context, userID int64) ([]service.CheckInRecord, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT user_id, to_char(checkin_date, 'YYYY-MM-DD'), reward
+		SELECT user_id, to_char(checkin_date, 'YYYY-MM-DD'), reward, points_awarded
 		FROM checkin_records
 		WHERE user_id = $1
 		ORDER BY checkin_date ASC
@@ -34,7 +33,7 @@ func (r *checkInRepository) ListRecords(ctx context.Context, userID int64) ([]se
 	records := make([]service.CheckInRecord, 0)
 	for rows.Next() {
 		var record service.CheckInRecord
-		if err := rows.Scan(&record.UserID, &record.Date, &record.Reward); err != nil {
+		if err := rows.Scan(&record.UserID, &record.Date, &record.Reward, &record.PointsAwarded); err != nil {
 			return nil, err
 		}
 		records = append(records, record)
@@ -77,43 +76,6 @@ func (r *checkInRepository) ListRecentDatesByUsers(ctx context.Context, userIDs 
 		result[userID] = append(result[userID], date)
 	}
 	return result, rows.Err()
-}
-
-// InsertWithReward 在单个事务内写入签到记录并发放奖励。
-// 唯一索引保证同一用户同一天只能成功一次，重复签到返回 (false, nil)。
-func (r *checkInRepository) InsertWithReward(ctx context.Context, userID int64, date string, reward float64) (bool, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-
-	var id int64
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO checkin_records (user_id, checkin_date, reward)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (user_id, checkin_date) DO NOTHING
-		RETURNING id
-	`, userID, date, reward).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE users
-		SET balance = balance + $1, updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL
-	`, reward, userID); err != nil {
-		return false, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 func (r *checkInRepository) Rank(ctx context.Context, period string, limit int) ([]service.CheckInRankRow, error) {

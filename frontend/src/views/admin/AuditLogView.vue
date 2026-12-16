@@ -486,7 +486,8 @@ const authMethodOptions = computed(() => [
   { value: '', label: t('admin.audit.filters.all') },
   { value: 'jwt', label: 'JWT' },
   { value: 'admin_api_key', label: 'Admin API Key' },
-  { value: 'mcp_oauth', label: 'MCP OAuth' }
+  { value: 'mcp_oauth', label: 'MCP OAuth' },
+  { value: 'qq_bot', label: 'QQ Bot' }
 ])
 
 const resultOptions = computed(() => [

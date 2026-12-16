@@ -1,0 +1,33 @@
+[Unit]
+Description=Sub2API QQ Official Bot Gateway (group check-in and balance query)
+After=network.target sub2api.service
+Wants=network.target sub2api.service
+
+[Service]
+Type=simple
+User=sub2api
+Group=sub2api
+WorkingDirectory=/opt/qq-bot-gateway
+ExecStart=/opt/qq-bot-gateway/qq-bot-gateway
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=qq-bot-gateway
+
+# 凭据放在仅 root 可读的环境文件中（权限 600），不要写进本单元或代码仓库：
+#   QQBOT_APP_ID=...
+#   QQBOT_APP_SECRET=...
+#   QQBOT_API_BASE_URL=http://127.0.0.1:8080
+#   QQBOT_BOT_TOKEN=...（与 sub2api 管理端「机器人调用令牌」一致）
+# 可选：QQBOT_ALLOWED_GROUP_IDS=群openid1,群openid2 / QQBOT_LOG_LEVEL=info
+EnvironmentFile=/etc/sub2api/qq-bot-gateway.env
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

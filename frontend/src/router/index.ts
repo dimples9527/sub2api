@@ -1124,6 +1124,19 @@ const routes: RouteRecordRaw[] = [
     }
   },
 
+  {
+    path: '/admin/qq-bot-checkin',
+    name: 'AdminQQBotCheckInConfig',
+    component: () => import('@/views/admin/QQBotCheckInConfigView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'QQ Bot Check-in',
+      titleKey: 'admin.checkInConfig.qqTitle',
+      descriptionKey: 'admin.checkInConfig.qqDescription'
+    }
+  },
+
   // ==================== 404 Not Found ====================
   {
     path: '/:pathMatch(.*)*',

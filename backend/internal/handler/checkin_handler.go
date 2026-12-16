@@ -61,6 +61,36 @@ func (h *CheckInHandler) CheckIn(c *gin.Context) {
 	response.Success(c, status)
 }
 
+// RedeemPoints 将签到积分兑换为账户余额。
+func (h *CheckInHandler) RedeemPoints(c *gin.Context) {
+	userID, ok := h.currentUserID(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Points int64 `json:"points"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid redeem request")
+		return
+	}
+	result, err := h.service.RedeemPoints(c.Request.Context(), userID, req.Points)
+	if err != nil {
+		var validationErr *service.CheckInValidationError
+		if errors.As(err, &validationErr) {
+			response.BadRequest(c, validationErr.Message)
+			return
+		}
+		if errors.Is(err, service.ErrCheckInPointsInsufficient) {
+			response.BadRequest(c, err.Error())
+			return
+		}
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // GetConfig 返回后台可配置的签到档位与文案（管理端）。
 func (h *CheckInHandler) GetConfig(c *gin.Context) {
 	cfg, err := h.service.GetCheckInConfig(c.Request.Context())
