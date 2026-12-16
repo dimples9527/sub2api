@@ -808,6 +808,7 @@ const ARTWORK_FRAGMENT_DOC_STYLE =
 
 const ARTWORK_SVG_OPEN_TAG_REGEX = /^<svg\b[^>]*>/i
 const ARTWORK_SVG_VIEWBOX_REGEX = /\bviewBox\s*=/i
+const ARTWORK_SVG_PAR_REGEX = /\bpreserveAspectRatio\s*=\s*(?:"[^"]*"|'[^']*')/i
 
 const readArtworkSvgPixelSize = (openTag: string) => {
   const readAttr = (name: string) => {
@@ -824,11 +825,18 @@ const readArtworkSvgPixelSize = (openTag: string) => {
 const wrapArtworkFragment = (fragment: string) => {
   const openTag = ARTWORK_SVG_OPEN_TAG_REGEX.exec(fragment)?.[0] ?? ''
   let artwork = fragment
-  if (openTag && !ARTWORK_SVG_VIEWBOX_REGEX.test(openTag)) {
-    const viewBox = readArtworkSvgPixelSize(openTag)
-    if (viewBox) {
-      artwork = openTag.replace(/^(<svg)\b/i, `$1 viewBox="${viewBox}"`) + fragment.slice(openTag.length)
+  if (openTag) {
+    let tag = openTag
+    // 无 viewBox 时按像素宽高补一个，否则拉大元素也没有缩放基准。
+    if (!ARTWORK_SVG_VIEWBOX_REGEX.test(tag)) {
+      const viewBox = readArtworkSvgPixelSize(tag)
+      if (viewBox) tag = tag.replace(/^(<svg)\b/i, `$1 viewBox="${viewBox}"`)
     }
+    // 强制铺满裁切：作品比例与 16:10 卡片不一致时不留白边（与用户端历史墙一致）。
+    tag = ARTWORK_SVG_PAR_REGEX.test(tag)
+      ? tag.replace(ARTWORK_SVG_PAR_REGEX, 'preserveAspectRatio="xMidYMid slice"')
+      : tag.replace(/^(<svg)\b/i, '$1 preserveAspectRatio="xMidYMid slice"')
+    artwork = tag + fragment.slice(openTag.length)
   }
   return `<!doctype html><html><head><meta charset="utf-8">${ARTWORK_FRAGMENT_DOC_STYLE}</head><body>${artwork}</body></html>`
 }

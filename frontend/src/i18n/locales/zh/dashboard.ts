@@ -913,6 +913,12 @@ export default {
         all: '全部分组',
         none: '未命中分组'
       },
+      // 分组多选：勾选不限量，展开窗口控制同时铺开几组卡片。
+      selectAllGroups: '全选',
+      clearGroups: '清空',
+      expandWindowLabel: '展开',
+      expandDecrease: '少展开一组',
+      expandIncrease: '多展开一组',
       // 来源筛选：手动发起 / 定时鹈鹕测试（定时结果审核通过后才出现在历史墙）。
       sourceFilterLabel: '来源',
       sourceFilter: {

@@ -523,198 +523,6 @@
         </div>
       </section>
 
-      <!-- 检测结果：单张详情卡（头部 / 大预览 / 指标页脚），对齐源站的访客检测详情。
-           逐题的题目与回答收进底部折叠区 —— 题目正文很长，铺出来就是一整面文字墙。
-           生成题的 iframe 用 sandbox="" 且不执行脚本：模型吐的 HTML 不因此获得本站上下文。
-           三个条件里 `currentRun &&` 必须在最前：vue-tsc 靠它把 currentRun 收窄成非空。 -->
-      <section
-        v-if="currentRun && !running && currentRun.status !== 'running'"
-        class="ma-section"
-      >
-        <!-- 折叠下拉条：铺满整行的抬头条，整条可点，点哪里都收起 / 展开结果卡。
-             开合按钮做成正中间的圆片箭头（不写字），收起时留在页面上的是这条抬头。 -->
-        <h2 class="ma-result-heading">
-          <button
-            type="button"
-            class="ma-result-bar"
-            :aria-expanded="resultExpanded"
-            aria-controls="ma-result-body"
-            @click="resultExpanded = !resultExpanded"
-          >
-            <span class="ma-h2">{{ t('modelDegradation.result.title') }}</span>
-            <span class="ma-result-bar-sub">{{ currentRun.base_url }}</span>
-            <span
-              class="ma-result-bar-toggle"
-              :class="{ 'is-collapsed': !resultExpanded }"
-              aria-hidden="true"
-            >
-              <Icon name="chevronDown" size="md" />
-            </span>
-          </button>
-        </h2>
-        <article id="ma-result-body" v-show="resultExpanded" class="ma-detail">
-          <header class="ma-detail-head">
-            <div class="ma-detail-id">
-              <span class="ma-detail-name">{{ currentRun.model_id }}</span>
-              <span class="ma-detail-time">{{ formatDateTime(currentRun.created_at) }}</span>
-              <span class="ma-detail-owner">
-                {{ ownerLabel(currentRun) }}
-                <span v-if="currentRun.is_owner" class="ma-owner-tag">{{
-                  t('modelDegradation.history.ownerSelf')
-                }}</span>
-              </span>
-            </div>
-            <div class="ma-detail-actions">
-              <button
-                type="button"
-                :title="t('modelDegradation.history.share')"
-                :aria-label="t('modelDegradation.history.share')"
-                @click="copyRunSummary(currentRun)"
-              >
-                <Icon name="upload" size="sm" />
-              </button>
-              <button
-                type="button"
-                :disabled="!artworkPreviewHtml"
-                :title="t('modelDegradation.result.copyArtwork')"
-                :aria-label="t('modelDegradation.result.copyArtwork')"
-                @click="copyArtwork(currentRun)"
-              >
-                <Icon name="copy" size="sm" />
-              </button>
-              <button
-                type="button"
-                :title="t('modelDegradation.history.download')"
-                :aria-label="t('modelDegradation.history.download')"
-                @click="downloadRunReport(currentRun)"
-              >
-                <Icon name="download" size="sm" />
-              </button>
-              <button
-                type="button"
-                :disabled="!artworkPreviewHtml"
-                :title="t('modelDegradation.result.openArtwork')"
-                :aria-label="t('modelDegradation.result.openArtwork')"
-                @click="openArtwork(currentRun)"
-              >
-                <Icon name="externalLink" size="sm" />
-              </button>
-              <button
-                type="button"
-                :disabled="!artworkPreviewHtml"
-                :title="t('modelDegradation.result.downloadArtwork')"
-                :aria-label="t('modelDegradation.result.downloadArtwork')"
-                @click="downloadArtwork(currentRun)"
-              >
-                <Icon name="document" size="sm" />
-              </button>
-            </div>
-          </header>
-
-          <div
-            class="ma-detail-stage"
-            :class="[thumbTone(currentRun), { 'is-render': !!artworkPreviewHtml }]"
-          >
-            <!-- 结果卡只在跑完之后出现，波形没必要进 is-running -->
-            <ModelDegradationWave v-if="!artworkPreviewHtml" />
-            <svg
-              v-if="artworkPreviewHtml"
-              class="ma-artview"
-              :viewBox="artworkViewBox(artworkPreviewHtml)"
-              preserveAspectRatio="xMidYMid meet"
-              aria-hidden="true"
-            >
-              <foreignObject
-                x="0"
-                y="0"
-                width="1280"
-                :height="artworkViewHeight(artworkPreviewHtml)"
-              >
-                <iframe
-                  :srcdoc="artworkSrcdoc(artworkPreviewHtml)"
-                  sandbox=""
-                  class="ma-frame"
-                  :title="t('modelDegradation.item.preview')"
-                ></iframe>
-              </foreignObject>
-            </svg>
-            <template v-else>
-              <span class="ma-mascot">
-                <ModelDegradationMascot
-                  :animal="mascotAnimal(String(currentRun.model_id ?? currentRun.id))"
-                  :state="mascotState(currentRun)"
-                />
-              </span>
-              <strong class="ma-logic-verdict">{{ logicVerdictLabel(currentRun) }}</strong>
-              <span class="ma-logic-score">{{ tileSummary(currentRun) }}</span>
-              <dl class="ma-logic-rows">
-                <div v-for="row in logicRows(currentRun)" :key="row.label">
-                  <dt>{{ row.label }}</dt>
-                  <dd>{{ row.value }}</dd>
-                </div>
-              </dl>
-            </template>
-            <span class="ma-ribbon" :class="ribbonClass(currentRun)">{{
-              ribbonLabel(currentRun)
-            }}</span>
-          </div>
-
-          <footer class="ma-detail-foot">
-            <div class="ma-detail-foot-main">
-              <span class="ma-detail-model">{{ currentRun.model_id }}</span>
-              <span class="ma-detail-chip">{{ effortLabel(currentRun.reasoning_effort) }}</span>
-              <span class="ma-detail-dur">
-                <Icon name="clock" size="sm" />{{ formatDuration(currentRun.duration_ms) }}
-              </span>
-            </div>
-            <dl class="ma-detail-stats">
-              <div>
-                <dt>{{ t('modelDegradation.metrics.logic') }}</dt>
-                <dd>{{ currentRun.logic_passed }}/{{ currentRun.logic_total }}</dd>
-              </div>
-              <div>
-                <dt>{{ t('modelDegradation.metrics.render') }}</dt>
-                <dd>{{ renderLabel }}</dd>
-              </div>
-              <div>
-                <dt>{{ t('modelDegradation.metrics.protocol') }}</dt>
-                <dd>{{ t('modelDegradation.form.protocolLabel.' + currentRun.protocol) }}</dd>
-              </div>
-            </dl>
-            <p v-if="currentRun.error_message" class="ma-error">
-              {{ currentRun.error_message }}
-            </p>
-          </footer>
-
-          <details v-if="(currentRun.items || []).length" class="ma-detail-more">
-            <summary>{{ t('modelDegradation.result.questionDetail') }}</summary>
-            <ul class="ma-qlist">
-              <li v-for="item in currentRun.items || []" :key="item.task_key">
-                <div class="ma-item-meta">
-                  <span class="ma-badge" :class="itemBadgeClass(item)">{{ itemBadgeLabel(item) }}</span>
-                  <span class="ma-item-kind">
-                    {{
-                      t('modelDegradation.form.' + (item.task_type === 'logic' ? 'taskLogic' : 'taskRender'))
-                    }}
-                  </span>
-                  <span class="ma-item-dur">{{ formatDuration(item.duration_ms) }}</span>
-                </div>
-                <p class="ma-item-prompt">{{ item.prompt }}</p>
-                <p v-if="item.expected" class="ma-item-row">
-                  <b>{{ t('modelDegradation.result.expected') }}</b>{{ item.expected }}
-                </p>
-                <!-- 生成题这里只出源码之外的那段话：源码本体在预览里看，
-                     整份贴进来会把折叠区撑成一面代码墙。 -->
-                <p v-if="itemAnswerText(item)" class="ma-item-row">
-                  <b>{{ t('modelDegradation.result.answer') }}</b>{{ itemAnswerText(item) }}
-                </p>
-                <p class="ma-item-detail">{{ item.detail }}</p>
-              </li>
-            </ul>
-          </details>
-        </article>
-      </section>
-
       <!-- 检测历史 -->
       <section class="ma-section">
         <div class="ma-section-head ma-history-head">
@@ -737,13 +545,6 @@
               :aria-label="t('modelDegradation.history.filterLabel')"
               :searchable="false"
             />
-            <span class="ma-label">{{ t('modelDegradation.history.groupFilterLabel') }}</span>
-            <Select
-              v-model="historyGroupFilter"
-              :options="historyGroupOptions"
-              class="ma-group-select"
-              :aria-label="t('modelDegradation.history.groupFilterLabel')"
-            />
             <span class="ma-label">{{ t('modelDegradation.history.sourceFilterLabel') }}</span>
             <Select
               v-model="historySourceFilter"
@@ -751,6 +552,50 @@
               :aria-label="t('modelDegradation.history.sourceFilterLabel')"
               :searchable="false"
             />
+          </div>
+          <!-- 分组多选标签：默认只展示最近活跃的组，其余折叠；勾选不限量，
+               但只有最近操作的 expandWindow 组铺开卡片，更早的收成折叠条。 -->
+          <div class="ma-group-bar">
+            <span class="ma-label">{{ t('modelDegradation.history.groupFilterLabel') }}</span>
+            <div class="ma-group-tags">
+              <button
+                v-for="opt in historyGroupOptions"
+                :key="opt.value"
+                type="button"
+                class="ma-group-tag"
+                :class="{ 'is-on': selectedGroupKeys.has(opt.value) }"
+                :aria-pressed="selectedGroupKeys.has(opt.value)"
+                @click="toggleGroupTag(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+            <button type="button" class="ma-group-quick" @click="selectAllGroups">
+              {{ t('modelDegradation.history.selectAllGroups') }}
+            </button>
+            <button type="button" class="ma-group-quick" @click="clearGroupTags">
+              {{ t('modelDegradation.history.clearGroups') }}
+            </button>
+            <span class="ma-expand-stepper">
+              <span class="ma-label">{{ t('modelDegradation.history.expandWindowLabel') }}</span>
+              <button
+                type="button"
+                :disabled="expandWindow <= EXPAND_WINDOW_MIN"
+                :aria-label="t('modelDegradation.history.expandDecrease')"
+                @click="setExpandWindow(expandWindow - 1)"
+              >
+                <span aria-hidden="true">−</span>
+              </button>
+              <b>{{ expandWindow }}</b>
+              <button
+                type="button"
+                :disabled="expandWindow >= EXPAND_WINDOW_MAX"
+                :aria-label="t('modelDegradation.history.expandIncrease')"
+                @click="setExpandWindow(expandWindow + 1)"
+              >
+                <span aria-hidden="true">+</span>
+              </button>
+            </span>
           </div>
         </div>
         <!-- 「一条记录都没有」和「筛掉了所有记录」是两件事，文案要分开：
@@ -761,105 +606,51 @@
         <p v-else-if="!filteredHistory.length" class="ma-empty">
           {{ t('modelDegradation.history.filterEmpty') }}
         </p>
-        <div v-else ref="historyWallRef" class="ma-groups">
-          <!-- 分组归类：同一分组的记录聚成一节，节头是分组名 + 条数 + 细线。
-               所有分组都展示，不跨分组分页；节头下方整组卡片铺成一行、不换行，
-               一行放不下时由节头右端的 ‹ › 按钮横向滚动（行本身是滚动容器）。
-               没命中分组的按上游主机名归节（与缎带同一口径）。 -->
+        <div v-else class="ma-groups">
+          <!-- 分组归类：每组一块，节头是组名 + 条数，整块可点折叠。
+               组内卡片铺成自适应网格（auto-fill minmax），宽屏多列、窄屏少列，
+               不再横向滚动，也没有时间节点连线。展开的组由滑动窗口控制：
+               最近操作的 expandWindow 组铺开，更早的收成一条折叠条。 -->
           <template v-for="group in historyGroups" :key="group.key">
             <div class="ma-group-head">
-              <h3 class="ma-group-name" :class="{ 'ma-group-name-hidden': group.hidden }">{{ group.label }}</h3>
-              <span
-                v-if="group.hidden"
-                class="ma-group-hidden"
-                :title="t('modelDegradation.history.hiddenHint')"
+              <button
+                type="button"
+                class="ma-group-toggle"
+                :aria-expanded="expandedGroupKeys.has(group.key)"
+                @click="toggleGroupExpand(group.key)"
               >
-                {{ t('modelDegradation.history.hiddenBadge') }}
-              </span>
-              <span class="ma-group-count">{{ group.runs.length }}</span>
-              <span class="ma-group-rule" aria-hidden="true"></span>
-              <div v-show="rowScroll[group.key]?.overflow" class="ma-group-nav">
-                <button
-                  type="button"
-                  class="ma-wall-nav"
-                  :disabled="!rowScroll[group.key]?.left"
-                  :aria-label="t('modelDegradation.history.scrollPrev')"
-                  @click="scrollGroupRow(group.key, -1)"
+                <Icon :name="expandedGroupKeys.has(group.key) ? 'chevronDown' : 'chevronRight'" size="sm" />
+                <h3 class="ma-group-name" :class="{ 'ma-group-name-hidden': group.hidden }">{{ group.label }}</h3>
+                <span
+                  v-if="group.hidden"
+                  class="ma-group-hidden"
+                  :title="t('modelDegradation.history.hiddenHint')"
                 >
-                  <Icon name="chevronLeft" size="sm" />
-                </button>
-                <button
-                  type="button"
-                  class="ma-wall-nav"
-                  :disabled="!rowScroll[group.key]?.right"
-                  :aria-label="t('modelDegradation.history.scrollNext')"
-                  @click="scrollGroupRow(group.key, 1)"
-                >
-                  <Icon name="chevronRight" size="sm" />
-                </button>
-              </div>
+                  {{ t('modelDegradation.history.hiddenBadge') }}
+                </span>
+                <span class="ma-group-count">{{ group.runs.length }}</span>
+              </button>
             </div>
-            <div class="ma-group-row" :data-group-row="group.key">
+            <div v-show="expandedGroupKeys.has(group.key)" class="ma-group-row">
               <!-- 每张卡片是一个 .ma-tile：预览居中铺在卡面里，右上斜角勋章。
-                   静止时卡面上只有预览与勋章 —— 模型 / 耗时 / 判定不铺在卡上，
-                   它们留在展开层里（源站的墙就是这么干净的）。
-                   卡片本体用 role=button 的 div 而不是 <button>：预览里要放 <iframe>，
-                   按钮里嵌 iframe 不是合法 HTML。键盘走 enter / space，与题目卡片一致。
-                   移入时另起一张「大卡」浮层（.ma-hover-card）：标题行 + 预览 + 指标页脚，
-                   形制照源站那张访客详情卡。浮层 fixed 定位、比卡片高：行是滚动容器，
-                   绝对定位会被裁掉，fixed 才能整个探出来；位置在悬停时按卡片量出。
-                   预览是浮层自己的一份 iframe，只在悬停的那一张上创建。 -->
+                   卡片底部直接铺操作栏：查看详情打开详情弹窗，复制 / 下载等常用动作
+                   不再藏在悬停浮层里。卡片本体用 role=button 的 div 而不是 <button>：
+                   预览里要放 <iframe>，按钮里嵌 iframe 不是合法 HTML；键盘走 enter / space。 -->
               <div
-                v-for="(run, runIndex) in group.runs"
+                v-for="run in group.runs"
                 :key="run.id"
                 class="ma-tile"
-                :class="{
-                  'is-zoom': zoomId === run.id,
-                  'is-bound': timelineHoverId === run.id,
-                  'is-chain-left': runIndex > 0,
-                  'is-chain-right': runIndex < group.runs.length - 1
-                }"
                 :data-run-id="run.id"
-                @mouseenter="timelineHoverId = run.id"
-                @mouseleave="hideZoom(); timelineHoverId = null"
-                @focusout="handleCardFocusOut(run, $event)"
               >
-                <!-- 卡片正上方的时间点：日期 + 时间，下面一条细线垂到卡片上沿。
-                     点与卡一一对应、互相点亮；点节点直接打开那一轮详情。 -->
-                <div class="ma-tile-cap">
-                  <button
-                    type="button"
-                    class="ma-group-node"
-                    :class="[
-                      group.nodes[runIndex].tone,
-                      {
-                        'is-latest': group.nodes[runIndex].latest,
-                        'is-bound': timelineHoverId === run.id
-                      }
-                    ]"
-                    :title="group.nodes[runIndex].title"
-                    :aria-label="group.nodes[runIndex].title"
-                    @click="openRun(run.id)"
-                    @mouseenter="timelineHoverId = run.id"
-                    @mouseleave="timelineHoverId = null"
-                    @focus="timelineHoverId = run.id"
-                    @blur="timelineHoverId = null"
-                  >
-                    <span class="ma-group-node-time">{{ group.nodes[runIndex].label }}</span>
-                    <span class="ma-group-node-dot"></span>
-                  </button>
-                </div>
+                <p class="ma-card-time">{{ timelineDateTimeLabel(run.created_at) }}</p>
                 <div
                   class="ma-card"
                   role="button"
                   tabindex="0"
                   :aria-label="t('modelDegradation.history.open')"
-                  @mouseenter="showZoom(run); timelineHoverId = run.id"
-                  @click="openRun(run.id)"
-                  @keydown.enter.prevent="openRun(run.id)"
-                  @keydown.space.prevent="openRun(run.id)"
-                  @keydown.esc="hideZoom"
-                  @focus="showZoom(run)"
+                  @click="openDetailRun(run.id)"
+                  @keydown.enter.prevent="openDetailRun(run.id)"
+                  @keydown.space.prevent="openDetailRun(run.id)"
                 >
                   <span
                     class="ma-card-thumb"
@@ -869,18 +660,15 @@
                          外层 SVG 把作品等比缩进封面框（见 .ma-artview 注释）。 -->
                     <ModelDegradationWave v-if="!renderHtmlOf(run)" :running="run.status === 'running'" />
                     <span v-if="renderHtmlOf(run)" class="ma-card-cover">
+                      <!-- 缩略图固定 16:10 视口 + slice 铺满裁切，作品比例不一致也不留白边；
+                           完整作品在详情弹窗里按 meet 完整展示。 -->
                       <svg
                         class="ma-artview"
-                        :viewBox="artworkViewBox(renderHtmlOf(run))"
-                        preserveAspectRatio="xMidYMid meet"
+                        :viewBox="`0 0 1280 800`"
+                        preserveAspectRatio="xMidYMid slice"
                         aria-hidden="true"
                       >
-                        <foreignObject
-                          x="0"
-                          y="0"
-                          width="1280"
-                          :height="artworkViewHeight(renderHtmlOf(run))"
-                        >
+                        <foreignObject x="0" y="0" width="1280" height="800">
                           <iframe
                             :srcdoc="artworkSrcdoc(renderHtmlOf(run))"
                             sandbox=""
@@ -911,42 +699,29 @@
                     >{{ t('modelDegradation.history.scheduledBadge') }}</span>
                     <span class="ma-ribbon" :class="ribbonClass(run)">{{ ribbonLabel(run) }}</span>
                   </span>
-                </div>
-
-                <!-- 展开大卡：铺在卡片之上并向上探出标题行的高度，只在悬停/聚焦时显形。
-                     整卡可点、点空白处与卡片本体一样打开详情；操作钮必须 .stop，
-                     否则按钮的点击会跟着触发打开详情。 -->
-                <div
-                  class="ma-hover-card"
-                  :style="hoverCardStyleOf(run.id)"
-                  :aria-hidden="zoomId === run.id ? undefined : 'true'"
-                  @click="openRun(run.id)"
-                >
-                  <div class="ma-more-head">
-                    <div class="ma-more-title">
-                      <span class="ma-more-name">{{ run.model_id }}</span>
-                      <span class="ma-more-time">{{ formatDateTime(run.created_at) }}</span>
-                      <span class="ma-more-owner">
-                        {{ ownerLabel(run) }}
-                        <span v-if="run.is_owner" class="ma-owner-tag">{{
-                          t('modelDegradation.history.ownerSelf')
-                        }}</span>
-                      </span>
-                    </div>
-                    <div class="ma-more-actions">
+                  <div class="ma-card-bar" @click.stop @keydown.stop>
+                    <button
+                      type="button"
+                      class="ma-card-detail-btn"
+                      @click.stop="openDetailRun(run.id)"
+                    >
+                      <Icon name="eye" size="sm" />{{ t('modelDegradation.history.detail') }}
+                    </button>
+                    <div class="ma-card-tools">
                       <button
                         type="button"
-                        :title="t('modelDegradation.history.detail')"
-                        :aria-label="t('modelDegradation.history.detail')"
-                        @click.stop="openRun(run.id)"
+                        :title="t('modelDegradation.history.share')"
+                        :aria-label="t('modelDegradation.history.share')"
+                        @click.stop="copyRunSummary(run)"
                       >
-                        <Icon name="eye" size="sm" />
+                        <Icon name="upload" size="sm" />
                       </button>
                       <button
                         type="button"
-                        :title="t('modelDegradation.history.copy')"
-                        :aria-label="t('modelDegradation.history.copy')"
-                        @click.stop="copyRunSummary(run)"
+                        :disabled="!renderHtmlOf(run)"
+                        :title="t('modelDegradation.result.copyArtwork')"
+                        :aria-label="t('modelDegradation.result.copyArtwork')"
+                        @click.stop="copyArtwork(run)"
                       >
                         <Icon name="copy" size="sm" />
                       </button>
@@ -969,75 +744,191 @@
                       </button>
                     </div>
                   </div>
-
-                  <span
-                    class="ma-hover-stage"
-                    :class="[thumbTone(run), { 'is-render': !!renderHtmlOf(run) }]"
-                  >
-                    <!-- 只在悬停这一张上建 iframe：铺满墙的话每张卡都要多一份文档 -->
-                    <ModelDegradationWave v-if="!renderHtmlOf(run)" :running="run.status === 'running'" />
-                    <span v-if="renderHtmlOf(run) && zoomId === run.id" class="ma-hover-cover">
-                      <svg
-                        class="ma-artview"
-                        :viewBox="artworkViewBox(renderHtmlOf(run))"
-                        preserveAspectRatio="xMidYMid meet"
-                        aria-hidden="true"
-                      >
-                        <foreignObject
-                          x="0"
-                          y="0"
-                          width="1280"
-                          :height="artworkViewHeight(renderHtmlOf(run))"
-                        >
-                          <iframe
-                            :srcdoc="artworkSrcdoc(renderHtmlOf(run))"
-                            sandbox=""
-                            class="ma-hover-frame"
-                            :title="t('modelDegradation.item.preview')"
-                          ></iframe>
-                        </foreignObject>
-                      </svg>
-                    </span>
-                    <template v-else>
-                      <Icon :name="tileIcon(run)" size="lg" class="ma-card-glyph" />
-                      <span class="ma-card-glyph-text">{{ tileSummary(run) }}</span>
-                      <span v-if="tileReason(run)" class="ma-card-glyph-note">{{ tileReason(run) }}</span>
-                    </template>
-                    <span class="ma-ribbon" :class="ribbonClass(run)">{{ ribbonLabel(run) }}</span>
-                  </span>
-
-                  <div class="ma-more-foot">
-                    <div class="ma-more-row">
-                      <span class="ma-more-chip">{{ effortLabel(run.reasoning_effort) }}</span>
-                      <span class="ma-more-dur">
-                        <Icon name="clock" size="sm" />{{ formatDuration(run.duration_ms) }}
-                      </span>
-                    </div>
-                    <dl class="ma-more-stats">
-                      <div>
-                        <dt>{{ t('modelDegradation.metrics.logic') }}</dt>
-                        <dd>{{ run.logic_passed }}/{{ run.logic_total }}</dd>
-                      </div>
-                      <div>
-                        <dt>{{ t('modelDegradation.metrics.render') }}</dt>
-                        <dd>{{ renderVerdictLabel(run.render_verdict) }}</dd>
-                      </div>
-                    </dl>
-                  </div>
                 </div>
+
+
               </div>
             </div>
           </template>
         </div>
       </section>
+
+      <BaseDialog
+        :show="detailRun !== null"
+        :title="t('modelDegradation.result.title')"
+        width="extra-wide"
+        @close="detailRun = null"
+      >
+        <div v-if="detailRun" class="ma-detail-dialog">
+          <article class="ma-detail">
+            <header class="ma-detail-head">
+              <div class="ma-detail-id">
+                <span class="ma-detail-name">{{ detailRun.model_id }}</span>
+                <span class="ma-detail-time">{{ formatDateTime(detailRun.created_at) }}</span>
+                <span class="ma-detail-owner">
+                  {{ ownerLabel(detailRun) }}
+                  <span v-if="detailRun.is_owner" class="ma-owner-tag">{{
+                    t('modelDegradation.history.ownerSelf')
+                  }}</span>
+                </span>
+              </div>
+              <div class="ma-detail-actions">
+                <button
+                  type="button"
+                  :title="t('modelDegradation.history.share')"
+                  :aria-label="t('modelDegradation.history.share')"
+                  @click="copyRunSummary(detailRun)"
+                >
+                  <Icon name="upload" size="sm" />
+                </button>
+                <button
+                  type="button"
+                  :disabled="!detailArtworkHtml"
+                  :title="t('modelDegradation.result.copyArtwork')"
+                  :aria-label="t('modelDegradation.result.copyArtwork')"
+                  @click="copyArtwork(detailRun)"
+                >
+                  <Icon name="copy" size="sm" />
+                </button>
+                <button
+                  type="button"
+                  :title="t('modelDegradation.history.download')"
+                  :aria-label="t('modelDegradation.history.download')"
+                  @click="downloadRunReport(detailRun)"
+                >
+                  <Icon name="download" size="sm" />
+                </button>
+                <button
+                  type="button"
+                  :disabled="!detailArtworkHtml"
+                  :title="t('modelDegradation.result.openArtwork')"
+                  :aria-label="t('modelDegradation.result.openArtwork')"
+                  @click="openArtwork(detailRun)"
+                >
+                  <Icon name="externalLink" size="sm" />
+                </button>
+                <button
+                  type="button"
+                  :disabled="!detailArtworkHtml"
+                  :title="t('modelDegradation.result.downloadArtwork')"
+                  :aria-label="t('modelDegradation.result.downloadArtwork')"
+                  @click="downloadArtwork(detailRun)"
+                >
+                  <Icon name="document" size="sm" />
+                </button>
+              </div>
+            </header>
+
+            <div
+              class="ma-detail-stage"
+              :class="[thumbTone(detailRun), { 'is-render': !!detailArtworkHtml }]"
+            >
+              <ModelDegradationWave v-if="!detailArtworkHtml" />
+              <svg
+                v-if="detailArtworkHtml"
+                class="ma-artview"
+                :viewBox="artworkViewBox(detailArtworkHtml)"
+                preserveAspectRatio="xMidYMid meet"
+                aria-hidden="true"
+              >
+                <foreignObject
+                  x="0"
+                  y="0"
+                  width="1280"
+                  :height="artworkViewHeight(detailArtworkHtml)"
+                >
+                  <iframe
+                    :srcdoc="artworkSrcdoc(detailArtworkHtml)"
+                    sandbox=""
+                    class="ma-frame"
+                    :title="t('modelDegradation.item.preview')"
+                  ></iframe>
+                </foreignObject>
+              </svg>
+              <template v-else>
+                <span class="ma-mascot">
+                  <ModelDegradationMascot
+                    :animal="mascotAnimal(String(detailRun.model_id ?? detailRun.id))"
+                    :state="mascotState(detailRun)"
+                  />
+                </span>
+                <strong class="ma-logic-verdict">{{ logicVerdictLabel(detailRun) }}</strong>
+                <span class="ma-logic-score">{{ tileSummary(detailRun) }}</span>
+                <dl class="ma-logic-rows">
+                  <div v-for="row in logicRows(detailRun)" :key="row.label">
+                    <dt>{{ row.label }}</dt>
+                    <dd>{{ row.value }}</dd>
+                  </div>
+                </dl>
+              </template>
+              <span class="ma-ribbon" :class="ribbonClass(detailRun)">{{
+                ribbonLabel(detailRun)
+              }}</span>
+            </div>
+
+            <footer class="ma-detail-foot">
+              <div class="ma-detail-foot-main">
+                <span class="ma-detail-model">{{ detailRun.model_id }}</span>
+                <span class="ma-detail-chip">{{ effortLabel(detailRun.reasoning_effort) }}</span>
+                <span class="ma-detail-dur">
+                  <Icon name="clock" size="sm" />{{ formatDuration(detailRun.duration_ms) }}
+                </span>
+              </div>
+              <dl class="ma-detail-stats">
+                <div>
+                  <dt>{{ t('modelDegradation.metrics.logic') }}</dt>
+                  <dd>{{ detailRun.logic_passed }}/{{ detailRun.logic_total }}</dd>
+                </div>
+                <div>
+                  <dt>{{ t('modelDegradation.metrics.render') }}</dt>
+                  <dd>{{ renderVerdictLabel(detailRun.render_verdict) }}</dd>
+                </div>
+                <div>
+                  <dt>{{ t('modelDegradation.metrics.protocol') }}</dt>
+                  <dd>{{ t('modelDegradation.form.protocolLabel.' + detailRun.protocol) }}</dd>
+                </div>
+              </dl>
+              <p v-if="detailRun.error_message" class="ma-error">
+                {{ detailRun.error_message }}
+              </p>
+            </footer>
+
+            <details v-if="(detailRun.items || []).length" class="ma-detail-more">
+              <summary>{{ t('modelDegradation.result.questionDetail') }}</summary>
+              <ul class="ma-qlist">
+                <li v-for="item in detailRun.items || []" :key="item.task_key">
+                  <div class="ma-item-meta">
+                    <span class="ma-badge" :class="itemBadgeClass(item)">{{ itemBadgeLabel(item) }}</span>
+                    <span class="ma-item-kind">
+                      {{
+                        t('modelDegradation.form.' + (item.task_type === 'logic' ? 'taskLogic' : 'taskRender'))
+                      }}
+                    </span>
+                    <span class="ma-item-dur">{{ formatDuration(item.duration_ms) }}</span>
+                  </div>
+                  <p class="ma-item-prompt">{{ item.prompt }}</p>
+                  <p v-if="item.expected" class="ma-item-row">
+                    <b>{{ t('modelDegradation.result.expected') }}</b>{{ item.expected }}
+                  </p>
+                  <p v-if="itemAnswerText(item)" class="ma-item-row">
+                    <b>{{ t('modelDegradation.result.answer') }}</b>{{ itemAnswerText(item) }}
+                  </p>
+                  <p class="ma-item-detail">{{ item.detail }}</p>
+                </li>
+              </ul>
+            </details>
+          </article>
+        </div>
+      </BaseDialog>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Input from '@/components/common/Input.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
@@ -1065,7 +956,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import { formatDateTime, formatDateTimeToMinute, formatReasoningEffort } from '@/utils/format'
+import { formatDateTime, formatReasoningEffort } from '@/utils/format'
 import ModelDegradationWave from './ModelDegradationWave.vue'
 import ModelDegradationMascot from './ModelDegradationMascot.vue'
 
@@ -1345,18 +1236,8 @@ const running = ref(false)
 const currentRun = ref<ModelDegradationRun | null>(null)
 const history = ref<ModelDegradationRun[]>([])
 const loadingHistory = ref(false)
-
-// 检测结果卡的展开 / 折叠。默认展开；用户手动收起后保持收起，只有结果换成
-// 另一轮（新跑完一次、或点开别的历史卡片）才自动回到展开态 —— 刚操作过的
-// 那条记录一定是可见的，手动收起的偏好也不会被无关的刷新重置。
-const resultExpanded = ref(true)
-
-watch(
-  () => currentRun.value?.id,
-  (id, prev) => {
-    if (id && id !== prev) resultExpanded.value = true
-  }
-)
+// 历史卡片「查看详情」打开的弹窗记录；null 表示弹窗关闭。
+const detailRun = ref<ModelDegradationRun | null>(null)
 
 // 本次提交了哪些题。只用来在运行中渲染「等待卡片」——
 // run 记录里不存这个字段（轮询拿到的是库里的行），所以只能自己记。
@@ -1672,7 +1553,145 @@ const isHiddenHistoryBucket = (runs: ModelDegradationRun[]) => {
   )
 }
 
-const historyGroupFilter = ref('all')
+// 分组多选：选项从已加载的历史现算，按记录条数倒序（最常测的排最上面）。
+// 与原来的单选相比，勾选决定「哪些组上墙」，展开窗口决定「哪些组的卡片铺开」，
+// 两者分开：勾选不限量，但只有最近操作的若干组展开，页面不会被撑爆。
+const historyGroupOptions = computed<{ value: string; label: string }[]>(() => {
+  const buckets = new Map<string, { label: string; count: number }>()
+  for (const run of history.value) {
+    const bucket = groupBucketOf(run)
+    const entry = buckets.get(bucket.key)
+    if (entry) entry.count += 1
+    else buckets.set(bucket.key, { label: bucket.label, count: 1 })
+  }
+  return [...buckets.entries()]
+    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
+    .map(([value, entry]) => ({ value, label: entry.label }))
+})
+
+const EXPAND_WINDOW_MIN = 1
+const EXPAND_WINDOW_MAX = 10
+const EXPAND_WINDOW_DEFAULT = 5
+const GROUP_PREFS_KEY = 'ma-history-group-prefs-v1'
+
+// 勾选集 / 展开顺序（数组尾 = 最近展开）/ 展开窗口，三者一起持久化。
+// 展开顺序只存已勾选的 key；勾选取消时同步移除。
+const selectedGroupKeys = ref<Set<string>>(new Set())
+const expandedOrder = ref<string[]>([])
+const expandWindow = ref(EXPAND_WINDOW_DEFAULT)
+const expandedGroupKeys = computed(() => new Set(expandedOrder.value.slice(-expandWindow.value)))
+
+const persistGroupPrefs = () => {
+  try {
+    globalThis.localStorage?.setItem(
+      GROUP_PREFS_KEY,
+      JSON.stringify({
+        selected: [...selectedGroupKeys.value],
+        expanded: expandedOrder.value,
+        window: expandWindow.value
+      })
+    )
+  } catch {
+    // 隐私模式 / 存储被禁用：静默跳过，不影响筛选本身。
+  }
+}
+
+const readGroupPrefs = () => {
+  try {
+    const raw = globalThis.localStorage?.getItem(GROUP_PREFS_KEY)
+    if (!raw) return
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return
+    const { selected, expanded, window: win } = parsed as {
+      selected?: unknown
+      expanded?: unknown
+      window?: unknown
+    }
+    if (Array.isArray(selected)) {
+      selectedGroupKeys.value = new Set(selected.filter((v): v is string => typeof v === 'string'))
+    }
+    if (Array.isArray(expanded)) {
+      expandedOrder.value = expanded.filter((v): v is string => typeof v === 'string')
+    }
+    if (typeof win === 'number' && Number.isFinite(win)) {
+      expandWindow.value = Math.min(EXPAND_WINDOW_MAX, Math.max(EXPAND_WINDOW_MIN, Math.round(win)))
+    }
+  } catch {
+    // 内容被改坏时忽略，回到默认。
+  }
+}
+
+// 把某个组顶到展开顺序末尾（= 最近展开），并裁掉已不在勾选集里的 key。
+const markExpanded = (key: string) => {
+  const order = expandedOrder.value.filter((k) => k !== key && selectedGroupKeys.value.has(k))
+  order.push(key)
+  expandedOrder.value = order
+}
+
+const toggleGroupTag = (key: string) => {
+  const next = new Set(selectedGroupKeys.value)
+  if (next.has(key)) {
+    next.delete(key)
+    expandedOrder.value = expandedOrder.value.filter((k) => k !== key)
+  } else {
+    next.add(key)
+    // 新勾选的立即展开（顶到窗口末尾）；窗口溢出时最早的自动折叠。
+    markExpanded(key)
+  }
+  selectedGroupKeys.value = next
+  persistGroupPrefs()
+}
+
+const toggleGroupExpand = (key: string) => {
+  if (expandedGroupKeys.value.has(key)) {
+    // 手动折叠：从展开顺序里移除。
+    expandedOrder.value = expandedOrder.value.filter((k) => k !== key)
+  } else {
+    markExpanded(key)
+  }
+  persistGroupPrefs()
+}
+
+const selectAllGroups = () => {
+  const all = historyGroupOptions.value.map((o) => o.value)
+  selectedGroupKeys.value = new Set(all)
+  // 全选是特例：全部折叠，点谁展开谁 —— 首屏不被撑爆。
+  expandedOrder.value = []
+  persistGroupPrefs()
+}
+
+const clearGroupTags = () => {
+  selectedGroupKeys.value = new Set()
+  expandedOrder.value = []
+  persistGroupPrefs()
+}
+
+const setExpandWindow = (value: number) => {
+  expandWindow.value = Math.min(EXPAND_WINDOW_MAX, Math.max(EXPAND_WINDOW_MIN, value))
+  persistGroupPrefs()
+}
+
+readGroupPrefs()
+
+// 历史首次加载完成后，按默认规则初始化勾选/展开：选中最近活跃的若干组并展开，
+// 数量取展开窗口（默认 5），这样首屏正好铺开 5 组。
+// 只有用户此前没存过偏好时才初始化，避免覆盖他上次的选择。
+const initGroupSelectionIfNeeded = () => {
+  let saved = false
+  try {
+    saved = !!globalThis.localStorage?.getItem(GROUP_PREFS_KEY)
+  } catch {
+    /* 存储不可用时按默认处理 */
+  }
+  if (saved) return
+  const topKeys = historyGroupOptions.value.slice(0, expandWindow.value).map((o) => o.value)
+  selectedGroupKeys.value = new Set(topKeys)
+  expandedOrder.value = topKeys
+  persistGroupPrefs()
+}
+
+const matchHistoryGroup = (run: ModelDegradationRun) =>
+  !selectedGroupKeys.value.size || selectedGroupKeys.value.has(groupBucketOf(run).key)
 
 // 来源筛选：手动检测与定时鹈鹕测试（定时轮次审核通过后才出现在历史墙）。
 const HISTORY_SOURCES = ['all', 'manual', 'scheduled'] as const
@@ -1689,24 +1708,6 @@ const matchHistorySource = (run: ModelDegradationRun, filter: HistorySourceFilte
   const source = run.trigger_source ?? 'manual'
   return source === filter
 }
-
-// 选项从已加载的历史现算：按记录条数倒序，最常测的分组排最上面。
-const historyGroupOptions = computed<SelectOption[]>(() => {
-  const buckets = new Map<string, { label: string; count: number }>()
-  for (const run of history.value) {
-    const bucket = groupBucketOf(run)
-    const entry = buckets.get(bucket.key)
-    if (entry) entry.count += 1
-    else buckets.set(bucket.key, { label: bucket.label, count: 1 })
-  }
-  const options = [...buckets.entries()]
-    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
-    .map(([value, entry]) => ({ value, label: entry.label }))
-  return [{ value: 'all', label: t('modelDegradation.history.groupFilter.all') }, ...options]
-})
-
-const matchHistoryGroup = (run: ModelDegradationRun, filter: string) =>
-  filter === 'all' || groupBucketOf(run).key === filter
 
 // 题型筛选：生成题认 render_verdict（跑过生成题才有这个判定），逻辑题认
 // logic_total。还在跑的记录要到收尾才结算这两个字段、题型未知 —— 任何题型下
@@ -1760,7 +1761,7 @@ const filteredHistory = computed(() =>
     (run) =>
       matchHistoryType(run, historyTypeFilter.value) &&
       matchHistoryFilter(run, historyFilter.value) &&
-      matchHistoryGroup(run, historyGroupFilter.value) &&
+      matchHistoryGroup(run) &&
       matchHistorySource(run, historySourceFilter.value)
   )
 )
@@ -1777,135 +1778,29 @@ const timelineDateTimeLabel = (value: string) => {
   return `${day} ${formatDateTime(value, { hour: '2-digit', minute: '2-digit', hour12: false })}`
 }
 
-// 时间线悬停联动：节点与卡片是同一份记录的两端，悬停任一端另一端点亮。
-const timelineHoverId = ref<number | null>(null)
-
-// 鼠标移入（或键盘聚焦）时展开的那张卡，只记 id；浮卡坐标见 hoverCardStyleOf。
-const zoomId = ref<number | null>(null)
-
-// 分组行是横向滚动容器：整组卡片铺成一行、不换行，铺不下就左右滚（按钮在节头）。
-// 每行的滚动余量现量现用，按钮据此显隐、置灰。
-const rowScroll = ref<Record<string, { left: boolean; right: boolean; overflow: boolean }>>({})
-const historyWallRef = ref<HTMLElement | null>(null)
-
-const updateRowScroll = () => {
-  const wall = historyWallRef.value
-  if (!wall) return
-  // 卡墙会被 v-if 摘下又挂回，观察目标要跟着最新的元素走（对同一元素重复 observe 是幂等的）。
-  wallResizeObserver.observe(wall)
-  const next: typeof rowScroll.value = {}
-  for (const row of wall.querySelectorAll<HTMLElement>('.ma-group-row')) {
-    const key = row.dataset.groupRow
-    if (!key) continue
-    next[key] = {
-      left: row.scrollLeft > 1,
-      right: row.scrollLeft + row.clientWidth < row.scrollWidth - 1,
-      overflow: row.scrollWidth > row.clientWidth + 1
-    }
-  }
-  // 值没变就不写回：滚动事件与 ResizeObserver 都在调它，别引出多余的渲染回路。
-  const keys = Object.keys(next)
-  const unchanged =
-    keys.length === Object.keys(rowScroll.value).length &&
-    keys.every((key) => {
-      const a = rowScroll.value[key]
-      const b = next[key]
-      return !!a && !!b && a.left === b.left && a.right === b.right && a.overflow === b.overflow
-    })
-  if (!unchanged) rowScroll.value = next
-}
-
-const scrollGroupRow = (key: string, dir: -1 | 1) => {
-  const rows = historyWallRef.value?.querySelectorAll<HTMLElement>('.ma-group-row') ?? []
-  const row = [...rows].find((el) => el.dataset.groupRow === key)
-  if (!row) return
-  row.scrollBy({ left: dir * Math.round(row.clientWidth * 0.8), behavior: 'smooth' })
-}
-
-// 悬停浮卡：所在行是滚动容器，绝对定位会被行裁掉，所以浮卡用 fixed 定位逃出裁剪。
-// 每张卡片的浮层坐标按「它上次展开时」记在表里 —— 收起的淡出要停在原处，
-// 不能弹回静态位置；页面 / 行滚动时由 scheduleScrollSync 跟着刷新。
-const zoomPositions = reactive(new Map<number, { left: number; top: number; width: number }>())
-
-const hoverCardStyleOf = (id: number) => {
-  const pos = zoomPositions.get(id)
-  if (!pos) return undefined
-  return { left: `${pos.left}px`, top: `${pos.top}px`, width: `${pos.width}px` }
-}
-
-const positionZoomCard = () => {
-  const id = zoomId.value
-  const tile =
-    id == null ? null : historyWallRef.value?.querySelector<HTMLElement>(`.ma-tile[data-run-id="${id}"]`)
-  if (!tile || id == null) return
-  const rect = tile.getBoundingClientRect()
-  // 上沿沿用老校准值：浮卡顶端探到瓦片顶点之上 22px，正好盖住 cap 里的
-  // 时间标签与圆点（老绝对定位是 top: cap 高 38 - 60 = -22）。
-  zoomPositions.set(id, { left: rect.left, top: rect.top - 22, width: rect.width })
-}
-
-let scrollFrame = 0
-const scheduleScrollSync = () => {
-  cancelAnimationFrame(scrollFrame)
-  scrollFrame = requestAnimationFrame(() => {
-    updateRowScroll()
-    if (zoomId.value != null) positionZoomCard()
-  })
-}
-
-const wallResizeObserver = new ResizeObserver(scheduleScrollSync)
-
 // 按分组聚成若干节：节内保持时间倒序，节与节按组首次出现（即最近一次检测）
-// 的顺序排 —— 所有分组都展示，不在分组之间分页；组内条数多了由该行横向滚动。
-// nodes 与 runs 同序（新的在前）：每张卡片正上方挂一个时间点，悬停节点给
-// 「时间 · 模型 · 分组」整串信息，点节点打开那一轮详情。
+// 的顺序排。组内卡片铺成自适应网格，不再横向滚动，也不需要时间节点/连线。
 const historyGroups = computed(() => {
   const sections: {
     key: string
     label: string
     runs: ModelDegradationRun[]
     hidden: boolean
-    nodes: { tone: string; latest: boolean; label: string; title: string }[]
   }[] = []
   const index = new Map<string, (typeof sections)[number]>()
   for (const run of filteredHistory.value) {
     const bucket = groupBucketOf(run)
     let section = index.get(bucket.key)
     if (!section) {
-      section = { key: bucket.key, label: bucket.label, runs: [], hidden: false, nodes: [] }
+      section = { key: bucket.key, label: bucket.label, runs: [], hidden: false }
       index.set(bucket.key, section)
       sections.push(section)
     }
     section.runs.push(run)
-    section.nodes.push({
-      tone: barClassOf(run),
-      latest: section.runs.length === 1,
-      label: timelineDateTimeLabel(run.created_at),
-      title: `${formatDateTimeToMinute(run.created_at)} · ${run.model_id} · ${groupBucketOf(run).label}`
-    })
   }
   // 标记只看整组：配置按分组 ID / 主机名隐藏，同一节里若混入同名的其它分组也一并提示。
   for (const section of sections) section.hidden = isHiddenHistoryBucket(section.runs)
   return sections
-})
-
-// 渲染之后对一次账：换页 / 筛选 / 容器宽度变化都会改行的滚动余量，
-// 浮卡开着的话坐标也要跟着新布局走。
-watch(historyGroups, () => {
-  nextTick(scheduleScrollSync)
-})
-
-onMounted(() => {
-  if (historyWallRef.value) wallResizeObserver.observe(historyWallRef.value)
-  // 滚动不冒泡：挂捕获态监听才能同时收到页面滚动与行内横向滚动。
-  window.addEventListener('scroll', scheduleScrollSync, { capture: true, passive: true })
-  scheduleScrollSync()
-})
-
-onUnmounted(() => {
-  wallResizeObserver.disconnect()
-  window.removeEventListener('scroll', scheduleScrollSync, { capture: true })
-  cancelAnimationFrame(scrollFrame)
 })
 
 /* ============ 检测历史：卡片封面与悬停详情 ============ */
@@ -2024,8 +1919,8 @@ const SCROLLBAR_HIDE_STYLE =
 // 现版题面只要一个独立 SVG，截出来的是裸 <svg> 片段。直接当 srcdoc 时，浏览器
 // 按它自己的 width/height 在视口左上角原尺寸画 —— 比 1280x800 小的作品右侧、
 // 下方就是一大片白。包一层铺满逻辑视口的文档：
-//   - 带 viewBox 的 SVG 按 preserveAspectRatio 等比居中缩进整屏，观感与
-//     manxue-ai 用 <img object-fit:contain> 一致；
+//   - 带 viewBox 的 SVG 铺满整屏并裁切（preserveAspectRatio=xMidYMid slice，
+//     即 object-fit:cover），作品比例与卡片不一致时不再留白边；
 //   - 缺 viewBox 只有像素宽高时按宽高补一个 viewBox，否则拉大元素也不会缩放
 //     （没有 viewBox 就没有缩放基准）。
 // 整页 HTML（旧题面）保持原样，由作品自己的版式铺满视口。
@@ -2036,6 +1931,7 @@ const ARTWORK_FRAGMENT_DOC_STYLE =
 
 const ARTWORK_SVG_OPEN_TAG_REGEX = /^<svg\b[^>]*>/i
 const ARTWORK_SVG_VIEWBOX_REGEX = /\bviewBox\s*=/i
+const ARTWORK_SVG_PAR_REGEX = /\bpreserveAspectRatio\s*=\s*(?:"[^"]*"|'[^']*')/i
 
 // 只认纯数字（可带 px）：百分数或带别的单位的尺寸补出的 viewBox 不合法，宁可不补。
 const readArtworkSvgPixelSize = (openTag: string) => {
@@ -2053,11 +1949,19 @@ const readArtworkSvgPixelSize = (openTag: string) => {
 const wrapArtworkFragment = (fragment: string) => {
   const openTag = ARTWORK_SVG_OPEN_TAG_REGEX.exec(fragment)?.[0] ?? ''
   let artwork = fragment
-  if (openTag && !ARTWORK_SVG_VIEWBOX_REGEX.test(openTag)) {
-    const viewBox = readArtworkSvgPixelSize(openTag)
-    if (viewBox) {
-      artwork = openTag.replace(/^(<svg)\b/i, `$1 viewBox="${viewBox}"`) + fragment.slice(openTag.length)
+  if (openTag) {
+    let tag = openTag
+    // 无 viewBox 时按像素宽高补一个，否则拉大元素也没有缩放基准。
+    if (!ARTWORK_SVG_VIEWBOX_REGEX.test(tag)) {
+      const viewBox = readArtworkSvgPixelSize(tag)
+      if (viewBox) tag = tag.replace(/^(<svg)\b/i, `$1 viewBox="${viewBox}"`)
     }
+    // 强制铺满裁切：作品比例与 16:10 卡片不一致时不再留白边。
+    // 已有的 preserveAspectRatio 替换掉，没有的追加。
+    tag = ARTWORK_SVG_PAR_REGEX.test(tag)
+      ? tag.replace(ARTWORK_SVG_PAR_REGEX, 'preserveAspectRatio="xMidYMid slice"')
+      : tag.replace(/^(<svg)\b/i, '$1 preserveAspectRatio="xMidYMid slice"')
+    artwork = tag + fragment.slice(openTag.length)
   }
   return (
     '<!doctype html><html><head><meta charset="utf-8">' +
@@ -2150,8 +2054,9 @@ const artworkViewBox = (html: string) =>
 const itemAnswerText = (item: ModelDegradationItem) =>
   item.task_type === 'logic' ? item.response : extractArtworkText(item.response)
 
-// 当前选中那一轮的产物预览。结果卡与「我的检测」都用它，抽出来免得两处各算一遍。
+// 当前选中那一轮的产物预览。「我的检测」与详情弹窗共用口径。
 const artworkPreviewHtml = computed(() => renderHtmlOf(currentRun.value))
+const detailArtworkHtml = computed(() => renderHtmlOf(detailRun.value))
 
 // 卡片封面要用明细：生成题取作品源码，纯逻辑题取「请求回了什么」的补充说明。
 // 串行而不是并发：一次铺开几十个请求会把接口拖慢，也会把限流打出来。
@@ -2165,9 +2070,12 @@ const prefetchTileDetails = async () => {
 // 换筛选后要为重新露面的卡片补明细：封面（作品源码、判定概览的补充说明）
 // 都要 items 才画得出来，而列表接口不带 items。
 // 首屏那一次由 loadHistory 直接调，这里的 watch 只管后续筛选。
-watch([historyTypeFilter, historyFilter, historyGroupFilter, historySourceFilter], () => {
-  void prefetchTileDetails()
-})
+watch(
+  [historyTypeFilter, historyFilter, historySourceFilter, selectedGroupKeys],
+  () => {
+    void prefetchTileDetails()
+  }
+)
 
 const thumbTone = (run: ModelDegradationRun) => {
   if (run.status === 'running') return 'is-running'
@@ -2348,28 +2256,6 @@ const ribbonLabel = (run: ModelDegradationRun) => {
 const ownerLabel = (run: ModelDegradationRun) =>
   run.owner_email || t('modelDegradation.history.ownerUnknown')
 
-const showZoom = (run: ModelDegradationRun) => {
-  zoomId.value = run.id
-  // 浮卡 fixed 定位，坐标按卡片当前的位置 / 宽度现量（量在展开之前）。
-  positionZoomCard()
-  // 展开层的作品框要从明细里取源码；命中缓存时同步返回，不用等这个 promise。
-  void loadRunDetail(run.id)
-}
-
-const hideZoom = () => {
-  zoomId.value = null
-}
-
-// 焦点在这一块里挪动（卡片 → 展开层里的操作钮）不算离开：button 获得焦点时
-// 卡片自己也会 blur；展开层与卡片是 tile 下的兄弟节点，所以判据挂在 tile 上，
-// 用它的 contains 把两者都圈进来 —— 只按卡片自己算的话，一点操作钮展开层就收掉。
-const handleCardFocusOut = (run: ModelDegradationRun, event: FocusEvent) => {
-  const tile = event.currentTarget
-  const next = event.relatedTarget
-  if (next instanceof Node && tile instanceof Node && tile.contains(next)) return
-  if (zoomId.value === run.id) hideZoom()
-}
-
 // 分享 = 把这一轮结论复制成一段纯文本。库里的记录本来就不含 API Key，
 // 这段文本也只带判定与用量，可以直接贴到别处。
 const copyRunSummary = (run: ModelDegradationRun) => {
@@ -2472,7 +2358,7 @@ const mineIndex = computed(() => {
 const stepMine = (delta: number) => {
   if (running.value) return
   const next = mineRuns.value[mineIndex.value + delta]
-  if (next) void openRun(next.id, { scroll: false })
+  if (next) void selectRun(next.id)
 }
 
 const effortLabel = (effort: ModelDegradationReasoningEffort) =>
@@ -2810,13 +2696,15 @@ const loadHistory = async () => {
   loadingHistory.value = true
   try {
     history.value = await modelDegradationAPI.listModelDegradationRuns(BAR_COUNT)
+    // 分组选项依赖 history，加载完成后才能定默认勾选/展开。
+    initGroupSelectionIfNeeded()
     // 生成题的封面要明细才有得画，这里顺手补上；失败只是封面退回概览态。
     void prefetchTileDetails()
     // 「我的检测」得有内容可看：还没选中任何一轮时默认落在最近一次上，
     // 与源站打开页面就能看到自己上一次检测一致。跳过还在跑的那一轮 ——
     // 它没有结果可展示，选中它只会让结果卡空着。
     const latest = history.value.find((run) => run.status !== 'running')
-    if (!currentRun.value && latest) void openRun(latest.id, { scroll: false })
+    if (!currentRun.value && latest) void selectRun(latest.id)
   } catch (error) {
     console.error('Failed to load model audit history:', error)
   } finally {
@@ -2824,20 +2712,26 @@ const loadHistory = async () => {
   }
 }
 
-// 选中一轮：结果卡与「我的检测」都跟着它走。
-// scroll 只在用户主动点卡片时才要 —— 进页面时自动选中还顺带把页面顶上去会很突兀。
-const openRun = async (id: number, options: { scroll?: boolean } = {}) => {
-  const { scroll = true } = options
+// 选中一轮作为「我的检测」展示（进页面默认选最近一条、右侧翻页器切换），不弹详情。
+const selectRun = async (id: number) => {
   try {
     // 走 loadRunDetail 而不是直接打接口：能复用「同 id 并发只拉一次」和缓存，
     // 与卡片的封面预取不会各请求一遍。
     const detail = await loadRunDetail(id)
     if (!detail) throw new Error('empty detail')
     currentRun.value = detail
-    // 点开的是正在展示的这一轮（id 没变）时，结果区的 watch 不会响 ——
-    // 但「点节点 / 卡片就该看到结果」在任何情况下都成立，这里直接展开。
-    resultExpanded.value = true
-    if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' })
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('modelDegradation.errors.loadFailed')))
+  }
+}
+
+// 历史卡片 / 时间点 / 「查看详情」打开详情弹窗，同时把「我的检测」切到这一轮。
+const openDetailRun = async (id: number) => {
+  try {
+    const detail = await loadRunDetail(id)
+    if (!detail) throw new Error('empty detail')
+    currentRun.value = detail
+    detailRun.value = detail
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, t('modelDegradation.errors.loadFailed')))
   }
@@ -2863,7 +2757,8 @@ onUnmounted(() => {
 <style scoped>
 /* 配色与尺寸对齐源站 manxue.ai 的「糖果测试」页：鼠尾草绿系 + 珊瑚橙点缀。
    深色模式给一套等价映射，避免浅底浅字。 */
-.ma-page {
+.ma-page,
+.ma-detail-dialog {
   --ma-panel: rgba(255, 255, 255, 0.7);
   --ma-panel-soft: rgba(237, 243, 239, 0.5);
   --ma-tile-bg: #eef1ec;
@@ -2898,7 +2793,8 @@ onUnmounted(() => {
   line-height: 1.5;
 }
 
-.dark .ma-page {
+.dark .ma-page,
+.dark .ma-detail-dialog {
   --ma-panel: rgba(35, 40, 39, 0.72);
   --ma-panel-soft: rgba(30, 38, 35, 0.6);
   --ma-tile-bg: #242b28;
@@ -2920,6 +2816,14 @@ onUnmounted(() => {
   --ma-seg-on-border: #45775f;
   --ma-seg-on-fg: #d6ece0;
   --ma-seg-on-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.ma-detail-dialog {
+  color: var(--ma-text);
+}
+
+.ma-detail-dialog .ma-detail {
+  background: var(--ma-tile-bg);
 }
 
 /* ============ 页头 ============ */
@@ -4520,141 +4424,121 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-/* 筛选框本身窄一点就够：只有五个固定选项，不跟着 .ma-selects 的宽度走。 */
+/* 筛选框本身窄一点就够：只有四个固定选项，不跟着 .ma-selects 的宽度走。 */
 .ma-gallery-filter :deep(.select-trigger) {
   width: 148px;
 }
 
-/* 分组筛选要装上游主机名，比判定筛选宽一档，长主机名才不至于统统省略号。 */
-.ma-gallery-filter :deep(.ma-group-select .select-trigger) {
-  width: 190px;
-}
-
-/* ============ 卡片时间点：每张卡片正上方一个节点，连线垂到卡片 ============ */
-/* 节点定在卡片正上方（水平居中），一行内均匀分布；下面一条细线垂到卡片上沿，
-   把「点」和「卡」扣在一起；同一行相邻节点之间再用横线连成一条轴。
-   行不换行（超出由行横向滚动），行首 / 行尾直接按序号挂类名（is-chain-left / right），
-   CSS 只负责画线。节点配色沿用顶部监控条的同一套（passed / incorrect / error / empty）。 */
-.ma-tile-cap {
+/* ============ 分组多选标签栏 ============ */
+/* 筛选下拉独占一行；分组标签另起一行，标签多时可整体折行。 */
+.ma-group-bar {
   display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  height: var(--ma-cap-height);
-}
-
-.ma-group-node {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  margin: 0;
-  /* 顶部 2px + 标签 12px + 间距 5px + 圆点 10px = 盒高 29；下面的垂线从 29 起。 */
-  padding: 2px 0 0;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ma-line);
+}
+
+.ma-group-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ma-group-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 200px;
+  padding: 4px 11px;
+  overflow: hidden;
+  border: 1px solid var(--ma-input-border);
+  border-radius: 999px;
+  background: var(--ma-input-bg);
+  color: var(--ma-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.ma-group-tag:hover {
+  border-color: var(--ma-seg-on-border);
+  color: var(--ma-control-fg);
+}
+
+.ma-group-tag.is-on {
+  border-color: var(--ma-primary);
+  background: var(--ma-seg-on-bg);
+  color: var(--ma-seg-on-fg);
+  font-weight: 600;
+}
+
+.ma-group-quick {
+  padding: 4px 8px;
   border: none;
   background: transparent;
+  color: var(--ma-muted);
+  font-size: 11.5px;
   cursor: pointer;
 }
 
-/* 垂线：从圆点落到卡片上沿（cap 底部），长度 = cap 高 - 节点盒高。 */
-.ma-group-node::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  width: 1px;
-  height: calc(var(--ma-cap-height) - 29px);
-  background: var(--ma-line);
-  transform: translateX(-50%);
+.ma-group-quick:hover {
+  color: var(--ma-primary);
 }
 
-.ma-group-node-time {
-  color: var(--ma-faint);
-  font-size: 10px;
-  line-height: 12px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  transition: color 0.15s ease;
+/* 展开组数步进器：− 数字 ＋，限制在 1~6。 */
+.ma-expand-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
-.ma-group-node-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--ma-bar-empty);
-  transition: transform 0.15s ease;
+.ma-expand-stepper button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--ma-input-border);
+  border-radius: 7px;
+  background: var(--ma-input-bg);
+  color: var(--ma-control-fg);
+  cursor: pointer;
 }
 
-.ma-group-node.passed .ma-group-node-dot {
-  background: var(--ma-pass);
-}
-
-.ma-group-node.incorrect .ma-group-node-dot {
-  background: var(--ma-fail);
-}
-
-.ma-group-node.error .ma-group-node-dot {
-  background: var(--ma-warn);
-}
-
-/* 最新一次大一号；悬停 / 与卡片联动时再放大一档。 */
-.ma-group-node.is-latest .ma-group-node-dot {
-  transform: scale(1.3);
-}
-
-.ma-group-node:hover .ma-group-node-dot,
-.ma-group-node.is-bound .ma-group-node-dot {
-  transform: scale(1.45);
-}
-
-.ma-group-node:focus-visible {
-  outline: none;
-}
-
-.ma-group-node:focus-visible .ma-group-node-dot {
-  outline: 2px solid var(--ma-primary);
-  outline-offset: 2px;
-}
-
-.ma-group-node:hover .ma-group-node-time,
-.ma-group-node.is-bound .ma-group-node-time {
-  color: var(--ma-seg-on-fg);
-}
-
-/* 行内横线：圆点中心在 cap 顶下 24px（2 + 12 + 5 + 5），线就画在这个高度；
-   两端各探出半个槽距，和左右邻居的线段在槽正中严丝合缝地接上。 */
-.ma-tile.is-chain-left::after,
-.ma-tile.is-chain-right::before {
-  content: '';
-  position: absolute;
-  top: 24px;
-  height: 1px;
-  background: var(--ma-line);
-}
-
-.ma-tile.is-chain-right::before {
-  left: 50%;
-  right: calc(var(--ma-wall-gap) / -2);
-}
-
-.ma-tile.is-chain-left::after {
-  right: 50%;
-  left: calc(var(--ma-wall-gap) / -2);
-}
-
-/* 卡片侧的光环：悬停时间线节点时，同一条记录在墙上亮起来。 */
-.ma-tile.is-bound .ma-card {
+.ma-expand-stepper button:hover:not(:disabled) {
   border-color: var(--ma-seg-on-border);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ma-primary) 22%, transparent);
 }
 
-/* 分组墙：每组一节，节头下面整组卡片铺成一行（.ma-group-row 横向滚动），
-   多组上下堆叠；节头里的细线把组名和右侧的滚动按钮隔开。
-   --ma-cap-height / --ma-wall-gap 是量给时间点用的：cap 高决定垂线长度，
-   槽距决定行内横线的探出量，几处计算共用一套值。 */
+.ma-expand-stepper button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ma-expand-stepper b {
+  min-width: 14px;
+  color: var(--ma-title);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 卡片上方的时间标签：替代原来的时间节点+连线，纯文本一行。 */
+.ma-card-time {
+  margin: 0 0 6px 2px;
+  color: var(--ma-faint);
+  font-size: 10.5px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分组墙：每组一节，节头整块可点折叠；组内卡片铺成自适应网格。 */
 .ma-groups {
-  --ma-cap-height: 38px;
   --ma-wall-gap: 16px;
   display: flex;
   flex-direction: column;
@@ -4664,13 +4548,28 @@ onUnmounted(() => {
 .ma-group-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  /* 换组时多留一点：上一组的卡片行与这一组的节头之间要有「分节」的呼吸感。 */
+  /* 换组时多留一点：上一组卡片与这一组节头之间的分节呼吸感。 */
   margin-top: 6px;
 }
 
 .ma-group-head:first-child {
   margin-top: 0;
+}
+
+/* 节头按钮：整块可点折叠，箭头指示开合。 */
+.ma-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 0;
+  border: none;
+  background: transparent;
+  color: var(--ma-muted);
+  cursor: pointer;
+}
+
+.ma-group-toggle:hover .ma-group-name {
+  color: var(--ma-primary);
 }
 
 /* 分组名：左侧一条竖标（与判定配色同系的绿），字号比页面级标题小半头。 */
@@ -4742,74 +4641,23 @@ onUnmounted(() => {
   text-decoration-color: rgba(228, 188, 80, 0.75);
 }
 
-/* 细线：把节头剩余宽度补满，充当分节的分隔线。 */
-.ma-group-rule {
-  flex: 1;
-  height: 1px;
-  background: var(--ma-line);
-}
-
-/* 行滚动按钮：只在整组一行铺不下时显现（v-show），按行左右滚一屏的 8 成。 */
-.ma-group-nav {
-  display: flex;
-  flex: none;
-  gap: 4px;
-}
-
-.ma-wall-nav {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid var(--ma-border-soft);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ma-muted);
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    opacity 0.15s ease;
-}
-
-.ma-wall-nav:hover:not(:disabled) {
-  border-color: var(--ma-input-border);
-  background: var(--ma-seg-bg);
-  color: var(--ma-primary);
-}
-
-.ma-wall-nav:focus-visible {
-  outline: 2px solid var(--ma-primary);
-  outline-offset: 2px;
-}
-
-.ma-wall-nav:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-/* 卡片行：整组单行铺开、不换行，铺不下就横向滚。滚动条藏掉 ——
-   左右导航交给节头的按钮，触控板横滑与滚轮仍照常可用。 */
+/* 卡片网格：自动换行，宽屏多列、窄屏少列；不再横向滚动。
+   340px 下限让卡片（16:10 预览）在大屏上也不至于太小。 */
 .ma-group-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: var(--ma-wall-gap);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
 }
 
-.ma-group-row::-webkit-scrollbar {
-  display: none;
-}
-
-/* 行不换行后卡宽不再由网格列宽决定：给固定卡宽，超出留给行滚动。 */
 .ma-tile {
   position: relative;
-  flex: 0 0 auto;
-  width: 260px;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .ma-group-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* 卡面 = 浅灰绿底 + 内缩的预览 + 右上斜角勋章（源站作品墙同形制）。
@@ -4837,6 +4685,67 @@ onUnmounted(() => {
 .ma-card:focus-visible {
   outline: 2px solid var(--ma-primary);
   outline-offset: 2px;
+}
+
+/* 历史卡片底部操作栏：查看详情 + 复制 / 下载等常用动作直接铺在卡上，
+   不再依赖悬停浮层；按钮点击阻止冒泡，避免连带触发整卡打开详情。 */
+.ma-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ma-card-detail-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--ma-border);
+  border-radius: 8px;
+  background: var(--ma-panel-soft);
+  color: var(--ma-title);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.ma-card-detail-btn:hover {
+  border-color: var(--ma-primary);
+  color: var(--ma-primary);
+}
+
+.ma-card-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ma-card-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ma-muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ma-card-tools button:hover:not(:disabled) {
+  background: var(--ma-seg-bg);
+  color: var(--ma-control-fg);
+}
+
+.ma-card-tools button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 /* 预览框：16:10，与源站一致。比原来的 4:3 更扁，一排能多放一列，

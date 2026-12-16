@@ -913,6 +913,13 @@ export default {
         all: 'All groups',
         none: 'Ungrouped'
       },
+      // Multi-select groups: no limit on selection; the expand window caps how many
+      // group walls are unfolded at once.
+      selectAllGroups: 'Select all',
+      clearGroups: 'Clear',
+      expandWindowLabel: 'Expanded',
+      expandDecrease: 'Expand one fewer group',
+      expandIncrease: 'Expand one more group',
       // Source filter: manual checks vs scheduled pelican tests (scheduled results
       // only appear on the history wall after approval).
       sourceFilterLabel: 'Source',
