@@ -288,11 +288,6 @@
         >
           <template #cell-name="{ row: provider }">
             <div class="sp-provider-name-line">
-              <div
-                class="sp-entity sp-provider-name"
-                :class="providerNameTypeClass(provider.provider_type)"
-                :style="providerNameTypeStyle(provider.provider_type)"
-              >{{ provider.name }}</div>
               <button
                 class="sp-provider-home-button"
                 type="button"
@@ -304,6 +299,11 @@
               >
                 <Icon name="home" size="sm" />
               </button>
+              <div
+                class="sp-entity sp-provider-name"
+                :class="providerNameTypeClass(provider.provider_type)"
+                :style="providerNameTypeStyle(provider.provider_type)"
+              >{{ provider.name }}</div>
             </div>
             <div class="sp-sub">{{ provider.code }} · {{ provider.provider_type }} · {{ provider.base_url }}</div>
           </template>
