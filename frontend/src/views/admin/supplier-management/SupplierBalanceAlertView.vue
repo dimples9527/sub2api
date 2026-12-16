@@ -1,5 +1,10 @@
 <template>
   <SupplierModuleLayout>
+    <AdminSectionTabs
+      :tabs="supplierProviderTabs"
+      active="/admin/supplier-management/balance-alert"
+      aria-label="供应商视图切换"
+    />
     <header class="sp-page-head">
       <div>
         <div class="sp-eyebrow">供应商运营 / 余额预警</div>
@@ -237,7 +242,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
 import { SupplierModuleLayout } from '@/components/admin/supplier-management'
+import { supplierProviderTabs } from '@/components/admin/supplier-management/supplierSectionTabs'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Input from '@/components/common/Input.vue'

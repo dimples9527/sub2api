@@ -1,8 +1,13 @@
 <template>
   <AppLayout>
+    <AdminSectionTabs
+      :tabs="modelDegradationTabs"
+      active="/admin/model-degradation/schedules"
+      aria-label="模型降智检测视图切换"
+    />
     <div class="md-schedule-page">
       <header class="md-page-head">
-        <h1>定时鹈鹕测试</h1>
+        <h1>定时测试配置</h1>
         <div class="md-page-head-actions">
           <button type="button" class="md-btn" :disabled="loading" @click="reloadAll">
             <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
@@ -304,7 +309,7 @@
       <ConfirmDialog
         :show="pendingDelete !== null"
         title="删除定时配置"
-        :message="pendingDelete ? `确定删除分组「${pendingDelete.group_name}」的定时鹈鹕测试配置吗？已产生的定时结果会保留。` : ''"
+        :message="pendingDelete ? `确定删除分组「${pendingDelete.group_name}」的定时测试配置吗？已产生的定时结果会保留。` : ''"
         confirm-text="删除"
         :danger="true"
         @cancel="pendingDelete = null"
@@ -317,6 +322,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { modelDegradationTabs } from '@/features/model-monitor/sectionTabs'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTimeToMinute } from '@/utils/format'

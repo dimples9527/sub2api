@@ -1,5 +1,10 @@
 <template>
   <SupplierModuleLayout>
+    <AdminSectionTabs
+      :tabs="supplierAccountTabs"
+      active="/admin/supplier-management/monitor-bindings"
+      aria-label="账号视图切换"
+    />
     <!-- 筛选工具栏 -->
     <section class="sp-filter-toolbar">
       <header class="sp-filter-card-head">
@@ -301,6 +306,8 @@ import {
 } from '@/api/admin/supplierProviderData'
 import { customPlatformsAPI, type CustomPlatform } from '@/api/admin/customPlatforms'
 import supplierProvidersAPI, { type SupplierProvider } from '@/api/admin/supplierProviders'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { supplierAccountTabs } from '@/components/admin/supplier-management/supplierSectionTabs'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Input from '@/components/common/Input.vue'

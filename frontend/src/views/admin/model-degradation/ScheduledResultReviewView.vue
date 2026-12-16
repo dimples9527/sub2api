@@ -1,5 +1,10 @@
 <template>
   <AppLayout>
+    <AdminSectionTabs
+      :tabs="modelDegradationTabs"
+      active="/admin/model-degradation/scheduled-results"
+      aria-label="模型降智检测视图切换"
+    />
     <div class="md-result-page">
       <header class="md-page-head">
         <h1>定时测试结果</h1>
@@ -422,6 +427,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { modelDegradationTabs } from '@/features/model-monitor/sectionTabs'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTimeToMinute } from '@/utils/format'

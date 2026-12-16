@@ -1,5 +1,10 @@
 <template>
   <AppLayout>
+    <AdminSectionTabs
+      :tabs="modelPlatformTabs"
+      active="/admin/model-monitor/platform-overrides"
+      aria-label="平台配置视图切换"
+    />
     <TablePageLayout>
       <template #actions>
         <div class="po-actions-card">
@@ -258,6 +263,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { modelPlatformTabs } from '@/features/model-monitor/sectionTabs'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { platformBadgeClass } from '@/utils/platformColors'

@@ -1372,17 +1372,17 @@ describe('supplier local data views component usage', () => {
     expect(groupsSource).toContain('customPlatforms.value = await customPlatformsAPI.list(true)')
   })
 
-  it('supports supplier local group business platform overrides without using core group management', () => {
+  it('routes supplier group platform configuration to the unified model monitor platform page', () => {
     expect(supplierProviderDataSource).toContain('platform_override?: string')
     expect(supplierProviderDataSource).toContain('effective_platform?: string')
     expect(supplierProviderDataSource).toContain('setSupplierLocalGroupPlatformOverride')
     expect(supplierProviderDataSource).toContain('/admin/supplier-management/local-groups/${localGroupID}/platform-override')
-    expect(groupsSource).toContain('groupPlatformTarget = ref<SupplierProviderGroup | null>(null)')
-    expect(groupsSource).toContain('title="配置业务平台"')
+    expect(groupsSource).toContain('openMonitorPlatformConfig(group)')
+    expect(groupsSource).toContain("void router.push('/admin/model-monitor/platform-overrides')")
+    expect(groupsSource).toContain('模型监控平台配置')
     expect(groupsSource).toContain('groupEffectivePlatform(group)')
-    expect(groupsSource).toContain('openGroupPlatformDialog(group)')
-    expect(groupsSource).toContain('await setSupplierLocalGroupPlatformOverride(localGroupID, platform)')
-    expect(groupsSource).toContain('await clearSupplierLocalGroupPlatformOverride(localGroupID)')
+    expect(groupsSource).not.toContain('title="配置业务平台"')
+    expect(groupsSource).not.toContain('setSupplierLocalGroupPlatformOverride')
     expect(groupsSource).not.toContain('adminAPI.groups.update(localGroupID, { platform')
   })
 

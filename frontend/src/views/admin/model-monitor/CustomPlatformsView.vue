@@ -1,5 +1,10 @@
 <template>
   <AppLayout>
+    <AdminSectionTabs
+      :tabs="modelPlatformTabs"
+      active="/admin/model-monitor/custom-platforms"
+      aria-label="平台配置视图切换"
+    />
     <TablePageLayout>
       <template #actions>
         <div class="cp-actions-card">
@@ -288,6 +293,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { modelPlatformTabs } from '@/features/model-monitor/sectionTabs'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'

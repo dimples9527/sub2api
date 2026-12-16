@@ -887,7 +887,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: '定时鹈鹕测试'
+      title: '定时测试配置'
     }
   },
   {

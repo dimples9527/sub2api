@@ -1,5 +1,10 @@
 <template>
   <SupplierModuleLayout>
+    <AdminSectionTabs
+      :tabs="supplierAccountTabs"
+      active="/admin/supplier-management/accounts"
+      aria-label="账号视图切换"
+    />
     <section
       class="sp-account-toolbar"
       :class="{ 'is-filter-collapsed': !mobileFiltersExpanded }"
@@ -2230,6 +2235,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { supplierAccountTabs } from '@/components/admin/supplier-management/supplierSectionTabs'
 import { SupplierAccountRateGuardLogDialog, SupplierDrawer, SupplierGroupElectionChangeLogDialog, SupplierGroupElectionGroupsDialog, SupplierHealthGuardAccountsDialog, SupplierHealthGuardRunDialog, SupplierModuleLayout } from '@/components/admin/supplier-management'
 import { CreateAccountModal, EditAccountModal } from '@/components/account'
 import DataTable from '@/components/common/DataTable.vue'

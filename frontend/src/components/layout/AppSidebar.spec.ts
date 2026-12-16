@@ -153,8 +153,15 @@ describe('AppSidebar image generation visibility', () => {
 
     await supplierMenu!.trigger('click')
 
-    expect(wrapper.text()).toContain('供应商分组管理')
-    expect(wrapper.text()).toContain('供应商账号管理')
+    expect(wrapper.text()).toContain('上游分组映射与倍率')
+    expect(wrapper.text()).toContain('上游账号与监控绑定')
+    expect(wrapper.text()).toContain('上游成本分析')
+    expect(wrapper.text()).toContain('供应商通知配置')
+    expect(wrapper.text()).toContain('上游打码设置')
+    expect(wrapper.text()).not.toContain('上游成本核对')
+    expect(wrapper.text()).not.toContain('上游花费诊断')
+    expect(wrapper.text()).not.toContain('账号监控项绑定')
+    expect(wrapper.text()).not.toContain('供应商余额预警')
   })
 
   it('opens monitoring links and upstream ops in their separate menu groups', async () => {
@@ -179,10 +186,14 @@ describe('AppSidebar image generation visibility', () => {
     expect(localMonitorLink.exists()).toBe(true)
     expect(localMonitorLink.attributes('target')).toBe('_blank')
     expect(localMonitorLink.attributes('rel')).toContain('noopener')
-    expect(localMonitorLink.text()).toContain('本地模型监控')
+    expect(localMonitorLink.text()).toContain('监控看板')
 
     const overridesLink = wrapper.find('a[href="/admin/model-monitor/platform-overrides"]')
     expect(overridesLink.exists()).toBe(true)
-    expect(overridesLink.text()).toContain('分组平台配置')
+    expect(overridesLink.text()).toContain('平台配置')
+    expect(wrapper.find('a[href="/admin/model-monitor/custom-platforms"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/admin/model-degradation/schedules"]').exists()).toBe(true)
+    expect(wrapper.find('a[href="/admin/model-degradation/scheduled-results"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/admin/model-degradation/history-visibility"]').exists()).toBe(false)
   })
 })

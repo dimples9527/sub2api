@@ -1,5 +1,10 @@
 <template>
   <SupplierModuleLayout>
+    <AdminSectionTabs
+      :tabs="supplierCostTabs"
+      active="/admin/supplier-management/account-costs"
+      aria-label="成本分析视图切换"
+    />
     <header class="sp-page-head">
       <div>
         <div class="sp-eyebrow">供应商管理 / 账号成本</div>
@@ -250,6 +255,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import SupplierModuleLayout from '@/components/admin/supplier-management/SupplierModuleLayout.vue'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { supplierCostTabs } from '@/components/admin/supplier-management/supplierSectionTabs'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Input from '@/components/common/Input.vue'

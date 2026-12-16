@@ -1,5 +1,10 @@
 <template>
   <SupplierModuleLayout>
+    <AdminSectionTabs
+      :tabs="supplierProviderTabs"
+      active="/admin/supplier-management/providers"
+      aria-label="供应商视图切换"
+    />
     <section
       class="sp-provider-filter-card"
       :class="{ 'is-filter-collapsed': !mobileFiltersExpanded }"
@@ -1372,7 +1377,9 @@ import {
   type TooltipItem,
 } from 'chart.js'
 import { Bar, Line } from 'vue-chartjs'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
 import { SupplierDrawer, SupplierModuleLayout, SupplierRechargeHistoryDialog, SupplierSummaryDetailDialog } from '@/components/admin/supplier-management'
+import { supplierProviderTabs } from '@/components/admin/supplier-management/supplierSectionTabs'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'

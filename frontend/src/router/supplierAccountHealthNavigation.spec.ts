@@ -10,6 +10,6 @@ describe('\u4f9b\u5e94\u5546\u8d26\u53f7\u5065\u5eb7\u8d8b\u52bf\u5bfc\u822a', (
     expect(routerSource).toContain("path: '/admin/supplier-management/account-health'")
     expect(routerSource).toContain('SupplierAccountHealthView.vue')
     expect(sidebarSource).toContain("path: '/admin/supplier-management/account-health'")
-    expect(sidebarSource).toContain("label: '\u8d26\u53f7\u5065\u5eb7\u8d8b\u52bf'")
+    expect(sidebarSource).toContain("label: '\u4e0a\u6e38\u8d26\u53f7\u5065\u5eb7\u76d1\u6d4b'")
   })
 })

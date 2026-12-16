@@ -10,8 +10,8 @@ describe('分组健康趋势导航接入', () => {
     expect(source).toContain("import('@/views/admin/model-monitor/GroupHealthTrendView.vue')")
   })
 
-  it('把分组健康趋势放入模型监控子菜单', () => {
+  it('把分组健康监测放入模型监控子菜单', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/layout/AppSidebar.vue'), 'utf8')
-    expect(source).toContain("{ path: '/admin/model-monitor/group-health', label: '分组健康趋势'")
+    expect(source).toContain("{ path: '/admin/model-monitor/group-health', label: '分组健康监测'")
   })
 })

@@ -1,5 +1,10 @@
 <template>
   <AppLayout>
+    <AdminSectionTabs
+      :tabs="modelDegradationTabs"
+      active="/admin/model-degradation/history-visibility"
+      aria-label="模型降智检测视图切换"
+    />
     <TablePageLayout>
       <template #actions>
         <div class="hv-actions-card">
@@ -129,6 +134,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { modelDegradationTabs } from '@/features/model-monitor/sectionTabs'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'

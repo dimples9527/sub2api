@@ -646,47 +646,6 @@
       </template>
     </BaseDialog>
 
-    <BaseDialog :show="Boolean(groupPlatformTarget)" title="配置业务平台" width="narrow" @close="closeGroupPlatformDialog">
-      <template v-if="groupPlatformTarget">
-        <div class="sp-dialog-context platform">
-          <span>{{ groupPlatformTarget.local_group_name || `本地分组 #${groupPlatformTarget.local_group_id}` }}</span>
-          <strong>当前 {{ platformLabel(groupEffectivePlatform(groupPlatformTarget)) }}</strong>
-          <small>默认平台 {{ platformLabel(groupPlatformTarget.local_group_platform) }}</small>
-        </div>
-        <div class="sp-field">
-          <span>业务平台</span>
-          <Select
-            v-model="groupPlatformInput"
-            :options="platformOptions"
-            :searchable="true"
-            search-placeholder="搜索平台"
-            placeholder="请选择业务平台"
-          />
-        </div>
-        <div class="sp-rate-recommendation platform">
-          <span v-if="groupPlatformTarget.platform_override">已覆盖默认分组平台</span>
-          <span v-else>未配置时使用本地分组默认平台</span>
-          <strong>{{ platformLabel(groupPlatformInput) }}</strong>
-        </div>
-      </template>
-      <template #footer>
-        <div class="sp-dialog-actions">
-          <button
-            v-if="groupPlatformTarget?.platform_override"
-            type="button"
-            class="sp-button secondary"
-            :disabled="savingGroupPlatform"
-            @click="restoreGroupPlatformDefault"
-          >恢复默认</button>
-          <button type="button" class="sp-button secondary" :disabled="savingGroupPlatform" @click="closeGroupPlatformDialog">取消</button>
-          <button type="button" class="sp-button sp-dialog-primary platform" :disabled="savingGroupPlatform || !groupPlatformInput" @click="saveGroupPlatformOverride">
-            <Icon name="edit" size="sm" />
-            <span>{{ savingGroupPlatform ? '保存中' : '保存平台' }}</span>
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
-
     <BaseDialog :show="rateGuardChangeLogsVisible" title="分组倍率变更日志" width="extra-wide" @close="closeRateGuardChangeLogs">
       <div class="sp-change-log-dialog log">
         <div class="sp-table-region sp-change-log-table-region">
@@ -798,12 +757,10 @@
               <button
                 type="button"
                 class="sp-group-action-item"
-                :class="{ active: Boolean(actionMenu.group.platform_override) }"
-                :disabled="savingGroupPlatform && groupPlatformTarget?.id === actionMenu.group.id"
-                @click="runActionMenuAction((group) => openGroupPlatformDialog(group))"
+                @click="runActionMenuAction((group) => openMonitorPlatformConfig(group))"
               >
                 <Icon name="edit" size="sm" />
-                <span>{{ actionMenu.group.platform_override ? '改业务平台' : '业务平台' }}</span>
+                <span>模型监控平台配置</span>
               </button>
               <button type="button" class="sp-group-action-item" @click="runActionMenuAction((group) => openMappingDialog(group))">
                 <Icon name="refresh" size="sm" />
@@ -886,6 +843,7 @@
 
 <script setup lang="ts">
 import { computed, h, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { adminAPI } from '@/api/admin'
 import {
   listRateGuardChangeLogs,
@@ -894,13 +852,11 @@ import {
 } from '@/api/admin/supplierAutomation'
 import {
   autoMatchSupplierGroups,
-  clearSupplierLocalGroupPlatformOverride,
   deleteSupplierGroup,
   getLocalMonitorStatus,
   listSupplierGroupHealthTrends,
   listSupplierGroups,
   resolveSupplierGroupNameChange,
-  setSupplierLocalGroupPlatformOverride,
   updateSupplierGroupAutoMatchPolicy,
 	updateSupplierGroupRateGuard,
 	updateSupplierGroupRateGuardEnabled,
@@ -1013,6 +969,7 @@ const UnmatchedGroupsIcon = () => h(Icon, { name: 'exclamationCircle', size: 'lg
 const RateRiskIcon = () => h(Icon, { name: 'exclamationCircle', size: 'lg' })
 
 const appStore = useAppStore()
+const router = useRouter()
 const providers = ref<SupplierProvider[]>([])
 const customPlatforms = ref<CustomPlatform[]>([])
 const localGroups = ref<AdminGroup[]>([])
@@ -1022,7 +979,6 @@ const selected = ref<SupplierProviderGroup | null>(null)
 const mappingTarget = ref<SupplierProviderGroup | null>(null)
 const createTarget = ref<SupplierProviderGroup | null>(null)
 const rateTarget = ref<SupplierProviderGroup | null>(null)
-const groupPlatformTarget = ref<SupplierProviderGroup | null>(null)
 const unmatchTarget = ref<SupplierProviderGroup | null>(null)
 const deleteTarget = ref<SupplierProviderGroup | null>(null)
 const mappingLocalGroupID = ref<number | null>(null)
@@ -1030,7 +986,6 @@ const newGroupName = ref('')
 const newGroupPlatform = ref<string>('openai')
 const newGroupRate = ref('')
 const localRateInput = ref('')
-const groupPlatformInput = ref('')
 const total = ref(0)
 const loading = ref(false)
 const monitorTrendIndex = ref<Map<string, SupplierGroupMonitorTrendRow>>(new Map())
@@ -1041,7 +996,6 @@ const savingMapping = ref(false)
 const creatingLocalGroup = ref(false)
 const deletingGroupID = ref<number | null>(null)
 const savingLocalRate = ref(false)
-const savingGroupPlatform = ref(false)
 const autoMatching = ref(false)
 const policyUpdatingGroupID = ref<number | null>(null)
 const guardUpdatingGroupID = ref<number | null>(null)
@@ -1787,62 +1741,9 @@ async function saveLocalRate() {
   }
 }
 
-function openGroupPlatformDialog(group: SupplierProviderGroup) {
+function openMonitorPlatformConfig(group: SupplierProviderGroup) {
   if (!group.local_group_id) return
-  groupPlatformTarget.value = group
-  groupPlatformInput.value = groupEffectivePlatform(group) || group.local_group_platform || 'openai'
-}
-
-function closeGroupPlatformDialog() {
-  if (savingGroupPlatform.value) return
-  groupPlatformTarget.value = null
-  groupPlatformInput.value = ''
-}
-
-async function saveGroupPlatformOverride() {
-  const target = groupPlatformTarget.value
-  const localGroupID = Number(target?.local_group_id)
-  const platform = groupPlatformInput.value.trim()
-  if (!target || !Number.isInteger(localGroupID) || localGroupID <= 0) return
-  if (!platform) {
-    appStore.showError('请选择业务平台')
-    return
-  }
-  savingGroupPlatform.value = true
-  try {
-    if (platform === (target.local_group_platform || '').trim()) {
-      await clearSupplierLocalGroupPlatformOverride(localGroupID)
-      appStore.showSuccess('业务平台已恢复默认')
-    } else {
-      await setSupplierLocalGroupPlatformOverride(localGroupID, platform)
-      appStore.showSuccess('业务平台已保存')
-    }
-    groupPlatformTarget.value = null
-    groupPlatformInput.value = ''
-    await loadGroups()
-  } catch (err) {
-    appStore.showError(errorMessage(err, '保存业务平台失败'))
-  } finally {
-    savingGroupPlatform.value = false
-  }
-}
-
-async function restoreGroupPlatformDefault() {
-  const target = groupPlatformTarget.value
-  const localGroupID = Number(target?.local_group_id)
-  if (!target || !Number.isInteger(localGroupID) || localGroupID <= 0) return
-  savingGroupPlatform.value = true
-  try {
-    await clearSupplierLocalGroupPlatformOverride(localGroupID)
-    groupPlatformTarget.value = null
-    groupPlatformInput.value = ''
-    await loadGroups()
-    appStore.showSuccess('业务平台已恢复默认')
-  } catch (err) {
-    appStore.showError(errorMessage(err, '恢复默认业务平台失败'))
-  } finally {
-    savingGroupPlatform.value = false
-  }
+  void router.push('/admin/model-monitor/platform-overrides')
 }
 
 async function removeMapping() {

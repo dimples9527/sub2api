@@ -1,5 +1,10 @@
 <template>
   <SupplierModuleLayout>
+    <AdminSectionTabs
+      :tabs="supplierCostTabs"
+      active="/admin/supplier-management/cost-reviews"
+      aria-label="成本分析视图切换"
+    />
     <header class="sp-page-head cost-review-head">
       <div>
         <div class="sp-eyebrow">供应商管理 / 成本核对</div>
@@ -516,6 +521,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { SupplierDayPicker, SupplierModuleLayout } from '@/components/admin/supplier-management'
+import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
+import { supplierCostTabs } from '@/components/admin/supplier-management/supplierSectionTabs'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Input from '@/components/common/Input.vue'
