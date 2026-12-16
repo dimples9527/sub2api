@@ -172,6 +172,7 @@ export default {
     imageGeneration: 'Image Studio',
     redeem: 'Redeem',
     affiliate: 'Affiliate Rebates',
+    checkIn: 'Check-in Center',
     affiliateManagement: 'Affiliate Rebates',
     affiliateInviteRecords: 'Invite Records',
     affiliateRebateRecords: 'Rebate Records',

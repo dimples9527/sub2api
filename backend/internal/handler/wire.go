@@ -240,6 +240,7 @@ func ProvideSupplierAccountHealthHandler(svc *service.SupplierAccountHealthTrend
 func ProvideHandlers(
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
+	checkInHandler *CheckInHandler,
 	mcpOAuthHandler *MCPOAuthHandler,
 	apiKeyHandler *APIKeyHandler,
 	usageHandler *UsageHandler,
@@ -269,6 +270,7 @@ func ProvideHandlers(
 	return &Handlers{
 		Auth:             authHandler,
 		User:             userHandler,
+		CheckIn:          checkInHandler,
 		MCPOAuth:         mcpOAuthHandler,
 		APIKey:           apiKeyHandler,
 		Usage:            usageHandler,
@@ -299,6 +301,7 @@ var ProviderSet = wire.NewSet(
 	// Top-level handlers
 	NewAuthHandler,
 	NewUserHandler,
+	NewCheckInHandler,
 	NewMCPOAuthHandler,
 	NewAPIKeyHandler,
 	NewUsageHandler,

@@ -599,6 +599,9 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		// 节假日阶梯充值优惠（独立配置端点）
 		adminSettings.GET("/recharge-holiday-promo", h.Admin.Setting.GetRechargeHolidayPromo)
 		adminSettings.PUT("/recharge-holiday-promo", h.Admin.Setting.UpdateRechargeHolidayPromo)
+		// 签到中心奖励档位与文案配置
+		adminSettings.GET("/check-in", h.CheckIn.GetConfig)
+		adminSettings.PUT("/check-in", h.CheckIn.UpdateConfig)
 		adminSettings.POST("/test-smtp", h.Admin.Setting.TestSMTPConnection)
 		adminSettings.POST("/send-test-email", h.Admin.Setting.SendTestEmail)
 		adminSettings.GET("/email-templates", h.Admin.Setting.ListEmailTemplates)

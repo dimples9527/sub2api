@@ -5,6 +5,7 @@ import resources from './resources'
 import ops from './ops'
 import settings from './settings'
 import rechargePromo from './rechargePromo'
+import checkInConfig from './checkInConfig'
 import audit from './audit'
 import promptAudit from './promptAudit'
 import plugins from './plugins'
@@ -17,6 +18,7 @@ export default {
   ...ops,
   ...settings,
   ...rechargePromo,
+  ...checkInConfig,
   ...audit,
   ...promptAudit,
   ...plugins,

@@ -283,6 +283,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/check-in',
+    name: 'CheckIn',
+    component: () => import('@/views/user/CheckInView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Check-in Center',
+      titleKey: 'checkin.title',
+      descriptionKey: 'checkin.subtitle'
+    }
+  },
+  {
     path: '/available-channels',
     name: 'UserAvailableChannels',
     component: () => import('@/views/user/AvailableChannelsView.vue'),
@@ -1073,6 +1085,18 @@ const routes: RouteRecordRaw[] = [
       title: 'Holiday Recharge Promotion',
       titleKey: 'nav.rechargePromo',
       requiresPayment: true
+    }
+  },
+
+  {
+    path: '/admin/check-in-config',
+    name: 'AdminCheckInConfig',
+    component: () => import('@/views/admin/CheckInConfigView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Check-in Rewards',
+      titleKey: 'admin.checkInConfig.title'
     }
   },
 
