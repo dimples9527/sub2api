@@ -75,113 +75,8 @@
 
       <!-- 三栏主体 -->
       <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(240px,0.85fr)_minmax(420px,1.55fr)_minmax(260px,0.95fr)]">
-        <!-- 签到榜单 -->
-        <section class="ci-panel flex flex-col p-4">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <h2 class="flex items-center gap-2 text-sm font-semibold">
-                <Icon name="trophy" size="sm" class="tone-violet" />
-                {{ t('checkin.leaderboard.title') }}
-              </h2>
-              <p class="mt-1 text-[11px] opacity-55">{{ t('checkin.leaderboard.updateHint') }}</p>
-            </div>
-            <div class="tab-switch flex shrink-0 p-0.5">
-              <button
-                v-for="tab in (['total', 'month'] as const)"
-                :key="tab"
-                type="button"
-                class="tab-button"
-                :class="{ 'is-active': rankTab === tab }"
-                @click="rankTab = tab"
-              >
-                {{ t(`checkin.leaderboard.${tab}Tab`) }}
-              </button>
-            </div>
-          </div>
-
-          <div class="mt-4 grid grid-cols-[32px_1fr_46px_46px] gap-1 border-b pb-2 text-[10px] opacity-55 cell-divider">
-            <span>{{ t('checkin.leaderboard.rank') }}</span>
-            <span>{{ t('checkin.leaderboard.user') }}</span>
-            <span class="text-right">{{ t('checkin.leaderboard.streak') }}</span>
-            <span class="text-right">{{ t('checkin.leaderboard.total') }}</span>
-          </div>
-
-          <div class="mt-1 flex-1">
-            <div
-              v-for="entry in leaderboard"
-              :key="entry.name"
-              class="rank-row grid grid-cols-[32px_1fr_46px_46px] items-center gap-1 py-2 text-xs"
-              :class="{ 'is-me': entry.isMe }"
-            >
-              <span class="rank-badge" :class="`rank-${Math.min(entry.rank, 4)}`">{{ entry.rank }}</span>
-              <span class="min-w-0 truncate" :title="entry.name">{{ entry.name }}</span>
-              <span class="text-right tabular-nums">{{ entry.streak }}{{ t('checkin.unit.day') }}</span>
-              <span class="text-right font-semibold tabular-nums">{{ entry.total }}{{ t('checkin.unit.day') }}</span>
-            </div>
-            <p v-if="!leaderboard.length" class="py-8 text-center text-xs opacity-50">
-              {{ t('checkin.leaderboard.empty') }}
-            </p>
-          </div>
-
-          <div v-if="!leaderboard.some((entry) => entry.isMe)" class="my-rank mt-2 grid grid-cols-[32px_1fr_46px_46px] items-center gap-1 rounded-xl px-2 py-2 text-xs">
-            <span class="rank-badge rank-plain">{{ myRank }}</span>
-            <span class="min-w-0 truncate font-semibold">{{ t('checkin.leaderboard.me') }}</span>
-            <span class="text-right tabular-nums">{{ streak }}{{ t('checkin.unit.day') }}</span>
-            <span class="text-right font-semibold tabular-nums">{{ totalDays }}{{ t('checkin.unit.day') }}</span>
-          </div>
-        </section>
-
-        <!-- 本月打卡日历 -->
-        <section class="ci-panel p-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-              <button type="button" class="month-arrow" :aria-label="t('checkin.calendar.prevMonth')" @click="shiftMonth(-1)">
-                ‹
-              </button>
-              <h2 class="min-w-[92px] text-center text-sm font-semibold tabular-nums">{{ monthLabel }}</h2>
-              <button type="button" class="month-arrow" :aria-label="t('checkin.calendar.nextMonth')" @click="shiftMonth(1)">
-                ›
-              </button>
-            </div>
-            <div class="flex items-center gap-3">
-              <h2 class="text-sm font-semibold">{{ t('checkin.calendar.title') }}</h2>
-              <button type="button" class="today-button text-[11px]" @click="goToday">
-                {{ t('checkin.calendar.today') }}
-              </button>
-            </div>
-          </div>
-
-          <div class="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2">
-            <div v-for="i in 7" :key="i" class="pb-1 text-center text-[11px] font-medium opacity-55">
-              {{ t(`checkin.calendar.weekday${i}`) }}
-            </div>
-            <div
-              v-for="cell in calendarCells"
-              :key="cell.key"
-              class="cal-cell flex min-h-[50px] flex-col items-center justify-center text-xs sm:min-h-[62px] sm:text-sm"
-              :class="{
-                'is-checked': cell.checked,
-                'is-today': cell.isToday,
-                'is-outside': !cell.inMonth,
-                'is-future': cell.isFuture
-              }"
-              :title="cell.checked ? t('checkin.calendar.checked') : cell.isToday ? t('checkin.calendar.todayBadge') : t('checkin.calendar.missed')"
-            >
-              <Icon v-if="cell.checked" name="check" size="xs" class="mb-0.5" />
-              <span class="tabular-nums">{{ cell.day }}</span>
-              <span v-if="cell.isToday && !cell.checked" class="mt-0.5 h-1 w-1 rounded-full today-dot" aria-hidden="true"></span>
-            </div>
-          </div>
-
-          <div class="mt-4 flex flex-wrap items-center gap-4 text-[11px] opacity-65">
-            <span class="flex items-center gap-1.5"><i class="legend-dot legend-checked"></i>{{ t('checkin.calendar.checked') }}</span>
-            <span class="flex items-center gap-1.5"><i class="legend-dot legend-today"></i>{{ t('checkin.calendar.todayBadge') }}</span>
-            <span class="flex items-center gap-1.5"><i class="legend-dot legend-pending"></i>{{ t('checkin.calendar.missed') }}</span>
-          </div>
-        </section>
-
         <!-- 我的签到 -->
-        <aside class="ci-panel flex flex-col p-4">
+        <aside class="ci-panel flex flex-col p-4 xl:order-3">
           <h2 class="flex items-center gap-2 text-sm font-semibold">
             <Icon name="badge" size="sm" class="tone-teal" />
             {{ t('checkin.mine.title') }}
@@ -254,6 +149,113 @@
 
           <p v-if="isLocalMode" class="mt-3 text-[10px] leading-relaxed opacity-50">{{ t('checkin.localOnlyHint') }}</p>
         </aside>
+
+        <!-- 签到榜单 -->
+        <section class="ci-panel flex flex-col p-4 xl:order-1">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="flex items-center gap-2 text-sm font-semibold">
+                <Icon name="trophy" size="sm" class="tone-violet" />
+                {{ t('checkin.leaderboard.title') }}
+              </h2>
+              <p class="mt-1 text-[11px] opacity-55">{{ t('checkin.leaderboard.updateHint') }}</p>
+            </div>
+            <div class="tab-switch flex shrink-0 p-0.5">
+              <button
+                v-for="tab in (['total', 'month'] as const)"
+                :key="tab"
+                type="button"
+                class="tab-button"
+                :class="{ 'is-active': rankTab === tab }"
+                @click="rankTab = tab"
+              >
+                {{ t(`checkin.leaderboard.${tab}Tab`) }}
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-4 grid grid-cols-[32px_1fr_46px_46px] gap-1 border-b pb-2 text-[10px] opacity-55 cell-divider">
+            <span>{{ t('checkin.leaderboard.rank') }}</span>
+            <span>{{ t('checkin.leaderboard.user') }}</span>
+            <span class="text-right">{{ t('checkin.leaderboard.streak') }}</span>
+            <span class="text-right">{{ t('checkin.leaderboard.total') }}</span>
+          </div>
+
+          <div class="mt-1 flex-1">
+            <div
+              v-for="entry in leaderboard"
+              :key="entry.name"
+              class="rank-row grid grid-cols-[32px_1fr_46px_46px] items-center gap-1 py-2 text-xs"
+              :class="{ 'is-me': entry.isMe }"
+            >
+              <span class="rank-badge" :class="`rank-${Math.min(entry.rank, 4)}`">{{ entry.rank }}</span>
+              <span class="min-w-0 truncate" :title="entry.name">{{ entry.name }}</span>
+              <span class="text-right tabular-nums">{{ entry.streak }}{{ t('checkin.unit.day') }}</span>
+              <span class="text-right font-semibold tabular-nums">{{ entry.total }}{{ t('checkin.unit.day') }}</span>
+            </div>
+            <p v-if="!leaderboard.length" class="py-8 text-center text-xs opacity-50">
+              {{ t('checkin.leaderboard.empty') }}
+            </p>
+          </div>
+
+          <div v-if="!leaderboard.some((entry) => entry.isMe)" class="my-rank mt-2 grid grid-cols-[32px_1fr_46px_46px] items-center gap-1 rounded-xl px-2 py-2 text-xs">
+            <span class="rank-badge rank-plain">{{ myRank }}</span>
+            <span class="min-w-0 truncate font-semibold">{{ t('checkin.leaderboard.me') }}</span>
+            <span class="text-right tabular-nums">{{ streak }}{{ t('checkin.unit.day') }}</span>
+            <span class="text-right font-semibold tabular-nums">{{ totalDays }}{{ t('checkin.unit.day') }}</span>
+          </div>
+        </section>
+
+        <!-- 本月打卡日历 -->
+        <section class="ci-panel p-4 xl:order-2">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <button type="button" class="month-arrow" :aria-label="t('checkin.calendar.prevMonth')" @click="shiftMonth(-1)">
+                ‹
+              </button>
+              <h2 class="min-w-[92px] text-center text-sm font-semibold tabular-nums">{{ monthLabel }}</h2>
+              <button type="button" class="month-arrow" :aria-label="t('checkin.calendar.nextMonth')" @click="shiftMonth(1)">
+                ›
+              </button>
+            </div>
+            <div class="flex items-center gap-3">
+              <h2 class="text-sm font-semibold">{{ t('checkin.calendar.title') }}</h2>
+              <button type="button" class="today-button text-[11px]" @click="goToday">
+                {{ t('checkin.calendar.today') }}
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2">
+            <div v-for="i in 7" :key="i" class="pb-1 text-center text-[11px] font-medium opacity-55">
+              {{ t(`checkin.calendar.weekday${i}`) }}
+            </div>
+            <div
+              v-for="cell in calendarCells"
+              :key="cell.key"
+              class="cal-cell flex min-h-[50px] flex-col items-center justify-center text-xs sm:min-h-[62px] sm:text-sm"
+              :class="{
+                'is-checked': cell.checked,
+                'is-today': cell.isToday,
+                'is-outside': !cell.inMonth,
+                'is-future': cell.isFuture
+              }"
+              :title="cell.checked ? t('checkin.calendar.checked') : cell.isToday ? t('checkin.calendar.todayBadge') : t('checkin.calendar.missed')"
+            >
+              <Icon v-if="cell.checked" name="check" size="xs" class="mb-0.5" />
+              <span class="tabular-nums">{{ cell.day }}</span>
+              <span v-if="cell.isToday && !cell.checked" class="mt-0.5 h-1 w-1 rounded-full today-dot" aria-hidden="true"></span>
+            </div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap items-center gap-4 text-[11px] opacity-65">
+            <span class="flex items-center gap-1.5"><i class="legend-dot legend-checked"></i>{{ t('checkin.calendar.checked') }}</span>
+            <span class="flex items-center gap-1.5"><i class="legend-dot legend-today"></i>{{ t('checkin.calendar.todayBadge') }}</span>
+            <span class="flex items-center gap-1.5"><i class="legend-dot legend-pending"></i>{{ t('checkin.calendar.missed') }}</span>
+          </div>
+        </section>
+
+
       </div>
 
       <!-- 奖励档位 -->
