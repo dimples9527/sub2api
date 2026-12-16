@@ -339,6 +339,7 @@ SELECT g.id, g.name, g.platform, g.status,
        ) AS key_ready
 FROM groups g
 WHERE g.status = 'active'
+  AND g.deleted_at IS NULL
 ORDER BY g.sort_order ASC, g.id ASC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list model audit schedule groups: %w", err)
@@ -367,7 +368,7 @@ func (r *modelDegradationRepository) GetModelDegradationScheduleGroup(ctx contex
 	var group service.ModelDegradationScheduleGroup
 	err := r.db.QueryRowContext(ctx, `
 SELECT g.id, g.name, g.platform, g.status
-FROM groups g WHERE g.id = $1`, groupID).Scan(
+FROM groups g WHERE g.id = $1 AND g.deleted_at IS NULL`, groupID).Scan(
 		&group.GroupID, &group.GroupName, &group.Platform, &group.Status,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
