@@ -295,6 +295,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/theme',
+    name: 'ThemeWorkshop',
+    component: () => import('@/views/user/ThemeWorkshopView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Theme Workshop',
+      titleKey: 'theme.title',
+      descriptionKey: 'theme.subtitle'
+    }
+  },
+  {
     path: '/available-channels',
     name: 'UserAvailableChannels',
     component: () => import('@/views/user/AvailableChannelsView.vue'),

@@ -4,6 +4,7 @@ import landing from './landing'
 import common from './common'
 import dashboard from './dashboard'
 import checkin from './checkin'
+import theme from './theme'
 import channelMonitorV2 from './channelMonitorV2'
 import batchImage from './batchImage'
 import admin from './admin'
@@ -16,6 +17,7 @@ export default {
   ...common,
   ...dashboard,
   ...checkin,
+  ...theme,
   ...channelMonitorV2,
   ...batchImage,
   admin,

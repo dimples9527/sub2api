@@ -173,6 +173,7 @@ export default {
     redeem: 'Redeem',
     affiliate: 'Affiliate Rebates',
     checkIn: 'Check-in Center',
+    themeWorkshop: 'Theme Workshop',
     affiliateManagement: 'Affiliate Rebates',
     affiliateInviteRecords: 'Invite Records',
     affiliateRebateRecords: 'Rebate Records',

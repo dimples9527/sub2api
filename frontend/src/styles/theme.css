@@ -1,0 +1,51 @@
+/**
+ * 主题变量层
+ * ---------------------------------------------------------------------------
+ * 默认值与原 tailwind.config.js 的 teal 色板完全一致，保证无感升级。
+ * 切换主题时由 stores/theme.ts 在 <html> 上批量覆盖这些变量，
+ * 全站所有 primary-* 工具类（2149 处）随即生效，无需改动任何业务组件。
+ *
+ * 变量值为空格分隔的 RGB 通道（如 "20 184 166"），
+ * 以便 tailwind 的 rgb(var(--x) / <alpha-value>) 支持透明度。
+ */
+
+:root {
+  --color-primary-50: 240 253 250;
+  --color-primary-100: 204 251 241;
+  --color-primary-200: 153 246 228;
+  --color-primary-300: 94 234 212;
+  --color-primary-400: 45 212 191;
+  --color-primary-500: 20 184 166;
+  --color-primary-600: 13 148 136;
+  --color-primary-700: 15 118 110;
+  --color-primary-800: 17 94 89;
+  --color-primary-900: 19 78 74;
+  --color-primary-950: 4 47 46;
+
+  /* 字号缩放：覆盖 font-scale.css 的固定值，默认 13px 保持一致 */
+  --app-font-size: 13px;
+}
+
+/* 让字号变量生效。main.ts 中本文件在 font-scale.css 之后引入，故此处覆盖前者。 */
+html {
+  font-size: var(--app-font-size, 13px);
+}
+
+/* 主题切换时的平滑过渡（只作用于颜色，避免影响布局性能） */
+html.theme-transition,
+html.theme-transition body,
+html.theme-transition * {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.theme-transition,
+  html.theme-transition body,
+  html.theme-transition * {
+    transition: none !important;
+  }
+}
