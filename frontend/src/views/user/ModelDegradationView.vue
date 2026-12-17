@@ -553,50 +553,50 @@
               :searchable="false"
             />
           </div>
-          <!-- 分组多选标签：默认只展示最近活跃的组，其余折叠；勾选不限量，
-               但只有最近操作的 expandWindow 组铺开卡片，更早的收成折叠条。 -->
-          <div class="ma-group-bar">
-            <span class="ma-label">{{ t('modelDegradation.history.groupFilterLabel') }}</span>
-            <div class="ma-group-tags">
-              <button
-                v-for="opt in historyGroupOptions"
-                :key="opt.value"
-                type="button"
-                class="ma-group-tag"
-                :class="{ 'is-on': selectedGroupKeys.has(opt.value) }"
-                :aria-pressed="selectedGroupKeys.has(opt.value)"
-                @click="toggleGroupTag(opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-            <button type="button" class="ma-group-quick" @click="selectAllGroups">
-              {{ t('modelDegradation.history.selectAllGroups') }}
+        </div>
+        <!-- 分组多选标签：默认只展示最近活跃的组，其余折叠；勾选不限量，
+             但只有最近操作的 expandWindow 组铺开卡片，更早的收成折叠条。 -->
+        <div class="ma-group-bar">
+          <span class="ma-label">{{ t('modelDegradation.history.groupFilterLabel') }}</span>
+          <div class="ma-group-tags">
+            <button
+              v-for="opt in historyGroupOptions"
+              :key="opt.value"
+              type="button"
+              class="ma-group-tag"
+              :class="{ 'is-on': selectedGroupKeys.has(opt.value) }"
+              :aria-pressed="selectedGroupKeys.has(opt.value)"
+              @click="toggleGroupTag(opt.value)"
+            >
+              {{ opt.label }}
             </button>
-            <button type="button" class="ma-group-quick" @click="clearGroupTags">
-              {{ t('modelDegradation.history.clearGroups') }}
-            </button>
-            <span class="ma-expand-stepper">
-              <span class="ma-label">{{ t('modelDegradation.history.expandWindowLabel') }}</span>
-              <button
-                type="button"
-                :disabled="expandWindow <= EXPAND_WINDOW_MIN"
-                :aria-label="t('modelDegradation.history.expandDecrease')"
-                @click="setExpandWindow(expandWindow - 1)"
-              >
-                <span aria-hidden="true">−</span>
-              </button>
-              <b>{{ expandWindow }}</b>
-              <button
-                type="button"
-                :disabled="expandWindow >= EXPAND_WINDOW_MAX"
-                :aria-label="t('modelDegradation.history.expandIncrease')"
-                @click="setExpandWindow(expandWindow + 1)"
-              >
-                <span aria-hidden="true">+</span>
-              </button>
-            </span>
           </div>
+          <button type="button" class="ma-group-quick" @click="selectAllGroups">
+            {{ t('modelDegradation.history.selectAllGroups') }}
+          </button>
+          <button type="button" class="ma-group-quick" @click="clearGroupTags">
+            {{ t('modelDegradation.history.clearGroups') }}
+          </button>
+          <span class="ma-expand-stepper">
+            <span class="ma-label">{{ t('modelDegradation.history.expandWindowLabel') }}</span>
+            <button
+              type="button"
+              :disabled="expandWindow <= EXPAND_WINDOW_MIN"
+              :aria-label="t('modelDegradation.history.expandDecrease')"
+              @click="setExpandWindow(expandWindow - 1)"
+            >
+              <span aria-hidden="true">−</span>
+            </button>
+            <b>{{ expandWindow }}</b>
+            <button
+              type="button"
+              :disabled="expandWindow >= EXPAND_WINDOW_MAX"
+              :aria-label="t('modelDegradation.history.expandIncrease')"
+              @click="setExpandWindow(expandWindow + 1)"
+            >
+              <span aria-hidden="true">+</span>
+            </button>
+          </span>
         </div>
         <!-- 「一条记录都没有」和「筛掉了所有记录」是两件事，文案要分开：
              前者是还没跑过，后者点了筛选才出现，说「还没有记录」会让人以为没跑成功。 -->
@@ -607,12 +607,12 @@
           {{ t('modelDegradation.history.filterEmpty') }}
         </p>
         <div v-else class="ma-groups">
-          <!-- 分组归类：每组一块，节头是组名 + 条数，整块可点折叠。
-               组内卡片铺成自适应网格（auto-fill minmax），宽屏多列、窄屏少列，
-               不再横向滚动，也没有时间节点连线。展开的组由滑动窗口控制：
-               最近操作的 expandWindow 组铺开，更早的收成一条折叠条。 -->
+          <!-- 看板布局：每组一列，列内卡片纵向往下堆；列数超出屏宽时整块横向滚动。
+               列头是组名 + 条数，整块可点折叠。展开的组由滑动窗口控制：
+               最近操作的 expandWindow 组铺开卡片，更早的收成一条窄列头。 -->
           <template v-for="group in historyGroups" :key="group.key">
-            <div class="ma-group-head">
+            <div class="ma-group" :class="{ 'is-collapsed': !expandedGroupKeys.has(group.key) }">
+              <div class="ma-group-head">
               <button
                 type="button"
                 class="ma-group-toggle"
@@ -745,10 +745,9 @@
                     </div>
                   </div>
                 </div>
-
-
               </div>
             </div>
+          </div>
           </template>
         </div>
       </section>
@@ -4537,23 +4536,48 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* 分组墙：每组一节，节头整块可点折叠；组内卡片铺成自适应网格。 */
+/* 分组墙 = 看板：每组一列，列内卡片纵向往下堆；列数超出屏宽时整块横向滚动。
+   横向滚动交给这一层容器，列宽固定，所以卡片宽度稳定、预览不会被挤小。 */
 .ma-groups {
   --ma-wall-gap: 16px;
+  --ma-col-width: 340px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: flex-start;
   gap: var(--ma-wall-gap);
+  max-width: 100%;
+  padding-bottom: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ma-input-border) transparent;
+}
+
+/* 一列 = 一个分组：列头在上、卡片往下堆。折叠列收窄成一枚列头，
+   这样一列只占约 200px，横滑时能一眼扫过更多组名。 */
+.ma-group {
+  display: flex;
+  flex: 0 0 var(--ma-col-width);
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ma-group.is-collapsed {
+  flex-basis: 200px;
+}
+
+/* 折叠列只有 200px：组名不折行、超出省略，避免列头被撑高参差。 */
+.ma-group.is-collapsed .ma-group-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .ma-group-head {
   display: flex;
   align-items: center;
-  /* 换组时多留一点：上一组卡片与这一组节头之间的分节呼吸感。 */
-  margin-top: 6px;
-}
-
-.ma-group-head:first-child {
-  margin-top: 0;
 }
 
 /* 节头按钮：整块可点折叠，箭头指示开合。 */
@@ -4641,11 +4665,11 @@ onUnmounted(() => {
   text-decoration-color: rgba(228, 188, 80, 0.75);
 }
 
-/* 卡片网格：自动换行，宽屏多列、窄屏少列；不再横向滚动。
-   340px 下限让卡片（16:10 预览）在大屏上也不至于太小。 */
+/* 列内卡片：一张张纵向往下堆（看板的一列），不再网格换行。
+   列宽已经固定，卡片铺满列宽即可。 */
 .ma-group-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: var(--ma-wall-gap);
 }
 
@@ -4654,9 +4678,10 @@ onUnmounted(() => {
   min-width: 0;
 }
 
+/* 窄屏时把列宽收一点，避免一列就占满整屏、只能看到一组。 */
 @media (max-width: 720px) {
-  .ma-group-row {
-    grid-template-columns: 1fr;
+  .ma-groups {
+    --ma-col-width: 300px;
   }
 }
 
