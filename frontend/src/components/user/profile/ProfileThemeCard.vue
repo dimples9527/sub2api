@@ -14,7 +14,7 @@
           </p>
         </div>
       </div>
-      <router-link to="/theme" class="btn-secondary flex-shrink-0">
+      <router-link to="/theme" class="btn btn-secondary flex-shrink-0">
         {{ t('theme.profileCard.enter') }}
         <Icon name="arrowRight" size="sm" />
       </router-link>

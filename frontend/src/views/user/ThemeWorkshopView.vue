@@ -7,7 +7,7 @@
           <h1 class="page-title">{{ t('theme.title') }}</h1>
           <p class="page-description">{{ t('theme.subtitle') }}</p>
         </div>
-        <button type="button" class="btn-secondary" @click="confirmReset">
+        <button type="button" class="btn btn-secondary" @click="confirmReset">
           <Icon name="refresh" size="sm" />
           {{ t('theme.actions.reset') }}
         </button>
@@ -190,7 +190,7 @@
             <p class="mt-2 leading-relaxed text-gray-600 dark:text-gray-300">
               {{ t('theme.typography.previewText') }}
             </p>
-            <button type="button" class="btn-primary mt-4">{{ t('theme.tabs.appearance') }}</button>
+            <button type="button" class="btn btn-primary mt-4">{{ t('theme.tabs.appearance') }}</button>
           </div>
         </section>
       </div>
