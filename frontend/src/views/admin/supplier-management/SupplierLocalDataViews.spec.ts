@@ -2118,7 +2118,7 @@ describe('supplier local data views component usage', () => {
   it('keeps supplier group dialog theme variables after teleport', () => {
     expect(groupsSource).toContain(':global(.modal-content:has(.sp-dialog-context))')
     expect(groupsSource).toContain('--sp-panel: #ffffff')
-    expect(groupsSource).toContain('--sp-cyan: #3b82f6')
+    expect(groupsSource).toContain('--sp-cyan: rgb(var(--color-primary-500))')
     expect(groupsSource).toContain('--sp-amber: #d97706')
     expect(groupsSource).toContain(':global(.modal-content:has(.sp-dialog-context.match))')
     expect(groupsSource).toContain(':global(.modal-content:has(.sp-dialog-context.rate))')

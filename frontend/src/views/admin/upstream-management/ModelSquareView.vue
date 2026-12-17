@@ -1645,7 +1645,7 @@ onMounted(reload)
 */
 .price-box-teal {
   --pb-accent: var(--ms-brand-bright);
-  --pb-ink: #115e59;
+  --pb-ink: rgb(var(--color-primary-800));
 }
 
 .price-box-orange {
@@ -1671,7 +1671,7 @@ onMounted(reload)
   不直接取 accent —— 那样标签与数值会完全同色，层级只剩字号和字重。
 */
 .dark .price-box-teal {
-  --pb-ink: color-mix(in srgb, var(--ms-brand-bright) 60%, #99f6e4);
+  --pb-ink: color-mix(in srgb, var(--ms-brand-bright) 60%, rgb(var(--color-primary-200)));
 }
 
 .dark .price-box-orange {
@@ -2022,9 +2022,9 @@ button.group-chip:not(:disabled):hover {
   --ms-text: #111827;
   --ms-muted: #64748b;
   --ms-dim: #94a3b8;
-  --ms-brand: #0f766e;
-  --ms-brand-strong: #115e59;
-  --ms-glow: rgba(20, 184, 166, 0.3);
+  --ms-brand: rgb(var(--color-primary-700));
+  --ms-brand-strong: rgb(var(--color-primary-800));
+  --ms-glow: rgb(var(--color-primary-500) / 0.3);
   --ms-green: #047857;
   --ms-amber: #b45309;
   --ms-orange: #ea580c;
@@ -2060,7 +2060,7 @@ button.group-chip:not(:disabled):hover {
     先前的顶条与图标块直接拿文字档的深色（--ms-brand 是 #0f766e），
     3px 细条压在白底上几乎不发色，这是整页看着「闷」的主因。
   */
-  --ms-brand-bright: #14b8a6;
+  --ms-brand-bright: rgb(var(--color-primary-500));
   --ms-green-bright: #10b981;
   --ms-blue-bright: #3b82f6;
   --ms-violet-bright: #8b5cf6;
@@ -2076,9 +2076,9 @@ button.group-chip:not(:disabled):hover {
   --ms-text: #f9fafb;
   --ms-muted: #9ca3af;
   --ms-dim: #6b7280;
-  --ms-brand: #5eead4;
-  --ms-brand-strong: #2dd4bf;
-  --ms-glow: rgba(45, 212, 191, 0.32);
+  --ms-brand: rgb(var(--color-primary-300));
+  --ms-brand-strong: rgb(var(--color-primary-400));
+  --ms-glow: rgb(var(--color-primary-400) / 0.32);
   --ms-green: #34d399;
   --ms-amber: #fbbf24;
   --ms-orange: #fb923c;
@@ -2101,7 +2101,7 @@ button.group-chip:not(:disabled):hover {
   --ms-sheen: rgba(255, 255, 255, 0.08);
 
   /* 深色下再提一档：深色卡面上的装饰色要比浅色主题更亮才「跳」得出来 */
-  --ms-brand-bright: #2dd4bf;
+  --ms-brand-bright: rgb(var(--color-primary-400));
   --ms-green-bright: #34d399;
   --ms-blue-bright: #60a5fa;
   --ms-violet-bright: #a78bfa;

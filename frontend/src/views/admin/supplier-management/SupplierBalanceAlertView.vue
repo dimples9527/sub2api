@@ -711,7 +711,7 @@ onMounted(() => {
   --sp-text: #111827;
   --sp-muted: #64748b;
   --sp-dim: #94a3b8;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16a34a;
   --sp-amber: #d97706;
   --sp-orange: #ea580c;
@@ -743,8 +743,8 @@ onMounted(() => {
   color: #fff;
 }
 :global(.modal-content:has(.sp-balance-alert-config-dialog) .modal-footer .sp-button.primary:hover) {
-  border-color: #2563eb;
-  background: #2563eb;
+  border-color: rgb(var(--color-primary-600));
+  background: rgb(var(--color-primary-600));
   color: #fff;
 }
 

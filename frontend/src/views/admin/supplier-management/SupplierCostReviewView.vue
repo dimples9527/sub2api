@@ -1313,7 +1313,7 @@ onMounted(async () => { await Promise.all([loadProviders(), loadReviews(), loadC
   --sp-panel: #ffffff;
   --sp-line: #dbe4ee;
   --sp-blue: #2563eb;
-  --sp-cyan: #0891b2;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #059669;
   --sp-violet: #7c3aed;
   --sp-ink: #172033;
@@ -1325,7 +1325,7 @@ onMounted(async () => { await Promise.all([loadProviders(), loadReviews(), loadC
   --sp-panel: #ffffff;
   --sp-line: #dbe4ee;
   --sp-blue: #2563eb;
-  --sp-cyan: #0891b2;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #059669;
   --sp-amber: #d97706;
   --sp-violet: #7c3aed;
@@ -1538,7 +1538,7 @@ onMounted(async () => { await Promise.all([loadProviders(), loadReviews(), loadC
   --sp-panel: #ffffff;
   --sp-line: #dbe4ee;
   --sp-blue: #2563eb;
-  --sp-cyan: #0891b2;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #059669;
   --sp-violet: #7c3aed;
   --sp-ink: #172033;

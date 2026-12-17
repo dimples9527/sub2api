@@ -427,12 +427,12 @@ onMounted(loadData)
   --gh-line: #dce6ee;
   --gh-ink: #102a43;
   --gh-muted: #6b8296;
-  --gh-teal: #0f9f93;
+  --gh-teal: rgb(var(--color-primary-600));
   --gh-blue: #2684ff;
   --gh-amber: #e49a1b;
   --gh-rose: #ed6a7e;
   background:
-    radial-gradient(circle at 8% 0%, rgba(45, 212, 191, .10), transparent 25rem),
+    radial-gradient(circle at 8% 0%, rgb(var(--color-primary-400) / .10), transparent 25rem),
     radial-gradient(circle at 100% 17%, rgba(56, 189, 248, .11), transparent 24rem),
     var(--gh-bg);
   border-radius: 28px;
@@ -449,12 +449,12 @@ onMounted(loadData)
   --gh-line: #23364c;
   --gh-ink: #e5f1f6;
   --gh-muted: #8ba1b5;
-  --gh-teal: #2dd4bf;
+  --gh-teal: rgb(var(--color-primary-400));
   --gh-blue: #60a5fa;
   --gh-amber: #fbbf24;
   --gh-rose: #fb7185;
   background:
-    radial-gradient(circle at 8% 0%, rgba(20, 184, 166, .13), transparent 25rem),
+    radial-gradient(circle at 8% 0%, rgb(var(--color-primary-500) / .13), transparent 25rem),
     radial-gradient(circle at 100% 17%, rgba(37, 99, 235, .13), transparent 24rem),
     var(--gh-bg);
 }
@@ -511,7 +511,7 @@ onMounted(loadData)
 .gh-group-summary { align-items: center; background: transparent; border: 0; color: inherit; cursor: pointer; display: grid; gap: 14px; grid-template-columns: 92px minmax(170px, 1fr) 150px 90px 100px 130px 20px; padding: 16px 18px; text-align: left; width: 100%; }
 .gh-group-status { align-items: center; border-radius: 999px; display: inline-flex; font-size: 10px; font-weight: 800; gap: 6px; justify-self: start; padding: 6px 9px; white-space: nowrap; }
 .gh-group-status i { background: currentColor; border-radius: 50%; height: 6px; width: 6px; }
-.gh-status-healthy { background: rgba(20, 184, 166, .12); color: var(--gh-teal); }
+.gh-status-healthy { background: rgb(var(--color-primary-500) / .12); color: var(--gh-teal); }
 .gh-status-warning { background: rgba(245, 158, 11, .13); color: var(--gh-amber); }
 .gh-status-critical { background: rgba(244, 63, 94, .13); color: var(--gh-rose); }
 .gh-status-low-sample, .gh-status-no-data { background: color-mix(in srgb, var(--gh-muted) 13%, transparent); color: var(--gh-muted); }

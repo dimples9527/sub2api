@@ -2781,16 +2781,16 @@ onUnmounted(() => {
   --ma-muted: #8a938d;
   --ma-faint: #8a988f;
   --ma-control-fg: #486454;
-  --ma-primary: #154e43;
+  --ma-primary: rgb(var(--color-primary-700));
   --ma-primary-fg: #ffffff;
   --ma-pass: #54a77b;
   --ma-fail: #d8736b;
   --ma-warn: #e4bc50;
   --ma-bar-empty: #e5eae7;
   --ma-seg-bg: #edf2ee;
-  --ma-seg-on-bg: #dcebe2;
-  --ma-seg-on-border: #a3c8b5;
-  --ma-seg-on-fg: #154e43;
+  --ma-seg-on-bg: color-mix(in srgb, rgb(var(--color-primary-500)) 16%, #ffffff);
+  --ma-seg-on-border: color-mix(in srgb, rgb(var(--color-primary-500)) 40%, #ffffff);
+  --ma-seg-on-fg: rgb(var(--color-primary-700));
   --ma-seg-on-shadow: 0 1px 2px rgba(21, 78, 67, 0.16);
 
   display: flex;
@@ -2817,12 +2817,12 @@ onUnmounted(() => {
   --ma-muted: #8d9a93;
   --ma-faint: #7f8d86;
   --ma-control-fg: #b9cdc2;
-  --ma-primary: #2f7d69;
+  --ma-primary: rgb(var(--color-primary-600));
   --ma-bar-empty: #262e2b;
   --ma-seg-bg: #202724;
-  --ma-seg-on-bg: #2d4c3f;
-  --ma-seg-on-border: #45775f;
-  --ma-seg-on-fg: #d6ece0;
+  --ma-seg-on-bg: color-mix(in srgb, rgb(var(--color-primary-500)) 22%, #242b28);
+  --ma-seg-on-border: color-mix(in srgb, rgb(var(--color-primary-500)) 45%, #242b28);
+  --ma-seg-on-fg: rgb(var(--color-primary-200));
   --ma-seg-on-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 

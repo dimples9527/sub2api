@@ -879,11 +879,11 @@ onMounted(async () => {
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: #0d9488;
+  color: rgb(var(--color-primary-600));
 }
 
 .dark .md-kicker {
-  color: #5eead4;
+  color: rgb(var(--color-primary-300));
 }
 
 .md-page-head h1 {
@@ -953,14 +953,14 @@ onMounted(async () => {
 }
 
 .md-btn-primary {
-  border-color: #0d9488;
-  background: #0d9488;
+  border-color: rgb(var(--color-primary-600));
+  background: rgb(var(--color-primary-600));
   color: #ffffff;
 }
 
 .md-btn-primary:hover:not(:disabled) {
-  border-color: #0f766e;
-  background: #0f766e;
+  border-color: rgb(var(--color-primary-700));
+  background: rgb(var(--color-primary-700));
 }
 
 .md-btn-danger {
@@ -1237,12 +1237,12 @@ onMounted(async () => {
   border-radius: 0.35rem;
   background: #f3f4f6;
   font-size: 0.75rem;
-  color: #0f766e;
+  color: rgb(var(--color-primary-700));
 }
 
 .dark .md-code {
   background: #111827;
-  color: #5eead4;
+  color: rgb(var(--color-primary-300));
 }
 
 .md-card-block {
@@ -1268,14 +1268,14 @@ onMounted(async () => {
   gap: 0.25rem;
   padding: 0.15rem 0.45rem;
   border-radius: 0.4rem;
-  background: #f0fdfa;
-  color: #0f766e;
+  background: rgb(var(--color-primary-50));
+  color: rgb(var(--color-primary-700));
   font-size: 0.75rem;
 }
 
 .dark .md-tag {
-  background: rgba(20, 184, 166, 0.16);
-  color: #5eead4;
+  background: rgb(var(--color-primary-500) / 0.16);
+  color: rgb(var(--color-primary-300));
 }
 
 .md-tag-removable button {
@@ -1431,8 +1431,8 @@ onMounted(async () => {
 }
 
 .md-preset:hover {
-  border-color: #0d9488;
-  color: #0f766e;
+  border-color: rgb(var(--color-primary-600));
+  color: rgb(var(--color-primary-700));
 }
 
 .dark .md-preset {

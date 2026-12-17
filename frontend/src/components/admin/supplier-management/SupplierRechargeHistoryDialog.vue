@@ -227,7 +227,7 @@ watch(
   --sp-muted: #64748b;
   --sp-green: #16a34a;
   --sp-blue: #2563eb;
-  --sp-cyan: #0891b2;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-violet: #7c3aed;
   --sp-red: #dc2626;
   color: var(--sp-text);

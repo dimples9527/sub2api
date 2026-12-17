@@ -5272,7 +5272,7 @@ function errorMessage(err: unknown, fallback: string): string {
   --sp-soft: #e8eef5;
   --sp-text: #172033;
   --sp-muted: #607089;
-  --sp-cyan: #0284c7;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16835d;
   --sp-amber: #c56a0a;
   --sp-red: #d14343;
@@ -6378,7 +6378,7 @@ function errorMessage(err: unknown, fallback: string): string {
   --sp-text: #0f172a;
   --sp-muted: #64748b;
   --sp-dim: #94a3b8;
-  --sp-cyan: #2563eb;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16a34a;
   --sp-amber: #d97706;
   --sp-orange: #ea580c;
@@ -6781,7 +6781,7 @@ function errorMessage(err: unknown, fallback: string): string {
   --sp-line: #e5e7eb;
   --sp-text: #111827;
   --sp-muted: #64748b;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-blue: #2563eb;
   --sp-amber: #d97706;
   --sp-green: #16a34a;

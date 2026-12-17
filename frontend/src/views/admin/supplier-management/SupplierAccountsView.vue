@@ -7428,7 +7428,7 @@ button.sp-guard-failure-hint:hover {
   --sp-text: #111827;
   --sp-muted: #64748b;
   --sp-dim: #94a3b8;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16a34a;
   --sp-amber: #d97706;
   --sp-orange: #ea580c;
@@ -7653,7 +7653,7 @@ button.sp-guard-failure-hint:hover {
   --sp-soft: #f1f5f9;
   --sp-text: #111827;
   --sp-muted: #64748b;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-500));
 }
 
 :global(.dark .modal-content:has(.sp-account-remark-dialog)) {
@@ -7663,7 +7663,7 @@ button.sp-guard-failure-hint:hover {
   --sp-soft: #374151;
   --sp-text: #f9fafb;
   --sp-muted: #9ca3af;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-400));
 }
 
 .sp-account-remark-dialog {
@@ -7700,7 +7700,7 @@ button.sp-guard-failure-hint:hover {
   --sp-text: #152238;
   --sp-muted: #5f7088;
   --sp-dim: #8a99ad;
-  --sp-cyan: #2563eb;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16835d;
   --sp-amber: #c56a0a;
   --sp-orange: #ea580c;
@@ -7727,7 +7727,7 @@ button.sp-guard-failure-hint:hover {
   --sp-text: #edf3fb;
   --sp-muted: #a8b6ca;
   --sp-dim: #75849a;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-400));
   --sp-blue: #60a5fa;
   /* 语义色必须在这里重声明：弹窗 Teleport 到 body 后取不到 .supplier-management-page 上的值，
      而深色规则不会从浅色规则继承（是同一元素的两条规则，只有显式声明才生效）。
@@ -7911,7 +7911,7 @@ button.sp-guard-failure-hint:hover {
   --sp-text: #172033;
   --sp-muted: #607089;
   --sp-dim: #8a99ad;
-  --sp-cyan: #0284c7;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16835d;
   --sp-amber: #c56a0a;
   --sp-orange: #ea580c;
@@ -8219,7 +8219,7 @@ button.sp-guard-failure-hint:hover {
   --sp-text: #172033;
   --sp-muted: #607089;
   --sp-dim: #8a99ad;
-  --sp-cyan: #0284c7;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16835d;
   --sp-amber: #c56a0a;
   --sp-orange: #ea580c;
@@ -9670,7 +9670,7 @@ button.sp-guard-failure-hint:hover {
   --sp-text: #172033;
   --sp-muted: #607089;
   --sp-dim: #8a99ad;
-  --sp-cyan: #0284c7;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16835d;
   --sp-amber: #c56a0a;
   --sp-orange: #ea580c;
@@ -9715,7 +9715,7 @@ button.sp-guard-failure-hint:hover {
   --sp-text: #172033;
   --sp-muted: #607089;
   --sp-dim: #8a99ad;
-  --sp-cyan: #0284c7;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16835d;
   --sp-amber: #c56a0a;
   --sp-orange: #ea580c;

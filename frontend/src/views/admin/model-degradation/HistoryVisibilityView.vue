@@ -483,17 +483,17 @@ onMounted(reload)
 }
 
 .hv-kpi-default {
-  background: linear-gradient(180deg, #f0fdfa 0%, #f9fafb 55%);
-  border-color: #ccfbf1;
+  background: linear-gradient(180deg, rgb(var(--color-primary-50)) 0%, #f9fafb 55%);
+  border-color: rgb(var(--color-primary-100));
 }
 
 .hv-kpi-default::before {
-  background: linear-gradient(90deg, #0d9488, #2dd4bf);
+  background: linear-gradient(90deg, rgb(var(--color-primary-600)), rgb(var(--color-primary-400)));
 }
 
 .dark .hv-kpi-default {
-  background: linear-gradient(180deg, rgba(20, 184, 166, 0.12) 0%, #1f2937 55%);
-  border-color: rgba(20, 184, 166, 0.3);
+  background: linear-gradient(180deg, rgb(var(--color-primary-500) / 0.12) 0%, #1f2937 55%);
+  border-color: rgb(var(--color-primary-500) / 0.3);
 }
 
 .hv-kpi-warning {
@@ -535,12 +535,12 @@ onMounted(reload)
 }
 
 .hv-kpi-icon-default {
-  background: linear-gradient(135deg, #0d9488, #14b8a6);
+  background: linear-gradient(135deg, rgb(var(--color-primary-600)), rgb(var(--color-primary-500)));
   color: #fff;
 }
 
 .dark .hv-kpi-icon-default {
-  background: linear-gradient(135deg, #14b8a6, #2dd4bf);
+  background: linear-gradient(135deg, rgb(var(--color-primary-500)), rgb(var(--color-primary-400)));
 }
 
 .hv-kpi-icon-warning {
@@ -572,11 +572,11 @@ onMounted(reload)
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: #0f766e;
+  color: rgb(var(--color-primary-700));
 }
 
 .dark .hv-kpi-label {
-  color: #5eead4;
+  color: rgb(var(--color-primary-300));
 }
 
 .hv-kpi-warning .hv-kpi-label {
@@ -733,15 +733,15 @@ onMounted(reload)
 }
 
 .hv-kind-group {
-  color: #0f766e;
-  background: #ccfbf1;
-  border: 1px solid #99f6e4;
+  color: rgb(var(--color-primary-700));
+  background: rgb(var(--color-primary-100));
+  border: 1px solid rgb(var(--color-primary-200));
 }
 
 .dark .hv-kind-group {
-  color: #5eead4;
-  background: rgba(20, 184, 166, 0.12);
-  border-color: rgba(20, 184, 166, 0.3);
+  color: rgb(var(--color-primary-300));
+  background: rgb(var(--color-primary-500) / 0.12);
+  border-color: rgb(var(--color-primary-500) / 0.3);
 }
 
 .hv-kind-host {

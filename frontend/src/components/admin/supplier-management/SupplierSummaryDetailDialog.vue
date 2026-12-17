@@ -97,7 +97,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
   --sp-text: #0f172a;
   --sp-muted: #64748b;
   --sp-blue: #3b82f6;
-  --sp-cyan: #0891b2;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-red: #dc2626;
   --sp-amber: #d97706;
   --sp-green: #16a34a;
@@ -114,7 +114,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
   --sp-line: #374151;
   --sp-text: #f1f5f9;
   --sp-muted: #94a3b8;
-  --sp-cyan: #22d3ee;
+  --sp-cyan: rgb(var(--color-primary-400));
 }
 
 .sp-summary-detail-subtitle {

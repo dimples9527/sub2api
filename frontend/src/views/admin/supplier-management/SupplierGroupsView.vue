@@ -3057,7 +3057,7 @@ function errorMessage(err: unknown, fallback: string): string {
   --sp-text: #111827;
   --sp-muted: #64748b;
   --sp-dim: #94a3b8;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16a34a;
   --sp-amber: #d97706;
   --sp-orange: #ea580c;
@@ -3262,7 +3262,7 @@ function errorMessage(err: unknown, fallback: string): string {
   --sp-text: #111827;
   --sp-muted: #64748b;
   --sp-dim: #94a3b8;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16a34a;
   --sp-amber: #d97706;
   --sp-orange: #ea580c;

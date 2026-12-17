@@ -2090,8 +2090,8 @@ onUnmounted(() => {
   --pc-text: #111827;
   --pc-muted: #64748b;
   --pc-dim: #94a3b8;
-  --pc-teal: #0f766e;
-  --pc-teal-strong: #115e59;
+  --pc-teal: rgb(var(--color-primary-700));
+  --pc-teal-strong: rgb(var(--color-primary-800));
   --pc-orange: #ea580c;
   --pc-blue: #1d4ed8;
   --pc-violet: #6d28d9;
@@ -2113,8 +2113,8 @@ onUnmounted(() => {
   --pc-text: #f9fafb;
   --pc-muted: #9ca3af;
   --pc-dim: #6b7280;
-  --pc-teal: #5eead4;
-  --pc-teal-strong: #2dd4bf;
+  --pc-teal: rgb(var(--color-primary-300));
+  --pc-teal-strong: rgb(var(--color-primary-400));
   --pc-orange: #fb923c;
   --pc-blue: #60a5fa;
   --pc-violet: #a78bfa;

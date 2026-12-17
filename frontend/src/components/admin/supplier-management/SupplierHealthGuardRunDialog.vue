@@ -134,7 +134,7 @@ function formatTime(value?: string): string {
   --sp-soft: #e8eef5;
   --sp-text: #172033;
   --sp-muted: #607089;
-  --sp-cyan: #0284c7;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16835d;
   --sp-amber: #c56a0a;
   --sp-orange: #dd5f16;

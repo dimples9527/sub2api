@@ -426,7 +426,7 @@ function schedulableText(value?: boolean): string {
   --sp-soft: #f1f5f9;
   --sp-text: #111827;
   --sp-muted: #64748b;
-  --sp-cyan: #3b82f6;
+  --sp-cyan: rgb(var(--color-primary-500));
   --sp-green: #16a34a;
   --sp-amber: #d97706;
   --sp-red: #dc2626;

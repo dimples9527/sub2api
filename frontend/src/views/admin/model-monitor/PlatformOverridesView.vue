@@ -549,17 +549,17 @@ onMounted(() => {
 }
 
 .po-kpi-default {
-  background: linear-gradient(180deg, #f0fdfa 0%, #f9fafb 55%);
-  border-color: #ccfbf1;
+  background: linear-gradient(180deg, rgb(var(--color-primary-50)) 0%, #f9fafb 55%);
+  border-color: rgb(var(--color-primary-100));
 }
 
 .po-kpi-default::before {
-  background: linear-gradient(90deg, #0d9488, #2dd4bf);
+  background: linear-gradient(90deg, rgb(var(--color-primary-600)), rgb(var(--color-primary-400)));
 }
 
 .dark .po-kpi-default {
-  background: linear-gradient(180deg, rgba(20, 184, 166, 0.12) 0%, #1f2937 55%);
-  border-color: rgba(20, 184, 166, 0.3);
+  background: linear-gradient(180deg, rgb(var(--color-primary-500) / 0.12) 0%, #1f2937 55%);
+  border-color: rgb(var(--color-primary-500) / 0.3);
 }
 
 .po-kpi-warning {
@@ -601,12 +601,12 @@ onMounted(() => {
 }
 
 .po-kpi-icon-default {
-  background: linear-gradient(135deg, #0d9488, #14b8a6);
+  background: linear-gradient(135deg, rgb(var(--color-primary-600)), rgb(var(--color-primary-500)));
   color: #fff;
 }
 
 .dark .po-kpi-icon-default {
-  background: linear-gradient(135deg, #14b8a6, #2dd4bf);
+  background: linear-gradient(135deg, rgb(var(--color-primary-500)), rgb(var(--color-primary-400)));
 }
 
 .po-kpi-icon-warning {
@@ -647,11 +647,11 @@ onMounted(() => {
 }
 
 .po-kpi-default .po-kpi-label {
-  color: #0f766e;
+  color: rgb(var(--color-primary-700));
 }
 
 .dark .po-kpi-default .po-kpi-label {
-  color: #5eead4;
+  color: rgb(var(--color-primary-300));
 }
 
 .po-kpi-warning .po-kpi-label {
@@ -744,7 +744,7 @@ onMounted(() => {
 
 .po-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.5);
+  box-shadow: 0 0 0 2px rgb(var(--color-primary-500) / 0.5);
 }
 
 .po-btn-sm {
@@ -754,19 +754,19 @@ onMounted(() => {
 }
 
 .po-btn-edit {
-  color: #0d9488;
-  border-color: #99f6e4;
-  background: #f0fdfa;
+  color: rgb(var(--color-primary-600));
+  border-color: rgb(var(--color-primary-200));
+  background: rgb(var(--color-primary-50));
 }
 
 .dark .po-btn-edit {
-  color: #5eead4;
-  border-color: rgba(20, 184, 166, 0.3);
-  background: rgba(20, 184, 166, 0.1);
+  color: rgb(var(--color-primary-300));
+  border-color: rgb(var(--color-primary-500) / 0.3);
+  background: rgb(var(--color-primary-500) / 0.1);
 }
 
 .po-btn-edit:hover {
-  background: #ccfbf1;
+  background: rgb(var(--color-primary-100));
 }
 
 .po-btn-clear {
@@ -787,13 +787,13 @@ onMounted(() => {
 
 .po-btn-primary {
   color: #fff;
-  border-color: #0d9488;
-  background: #0d9488;
+  border-color: rgb(var(--color-primary-600));
+  background: rgb(var(--color-primary-600));
 }
 
 .po-btn-primary:hover {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: rgb(var(--color-primary-700));
+  border-color: rgb(var(--color-primary-700));
 }
 
 .po-btn-cancel {
