@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="checkin-page mx-auto max-w-[1500px]">
+    <div class="checkin-page mx-auto max-w-[1680px]">
       <!-- 顶部概览 -->
       <section class="ci-hero relative overflow-hidden px-5 py-5 sm:px-7">
         <div class="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
@@ -74,7 +74,7 @@
       </section>
 
       <!-- 三栏主体 -->
-      <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(220px,0.8fr)_minmax(420px,1.5fr)_minmax(290px,1fr)]">
+      <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(330px,1fr)_minmax(440px,1.45fr)_minmax(300px,1fr)]">
         <!-- 我的签到 -->
         <aside class="ci-panel flex flex-col p-4 xl:order-3">
           <h2 class="flex items-center gap-2 text-sm font-semibold">
@@ -281,35 +281,40 @@
             </div>
           </div>
 
-          <div class="mt-4 grid grid-cols-[32px_1fr_46px_46px] gap-1 border-b pb-2 text-[10px] opacity-55 cell-divider">
+          <div class="mt-4 grid grid-cols-[30px_minmax(0,1fr)_42px_42px_58px] gap-1 border-b pb-2 text-[10px] opacity-55 cell-divider">
             <span>{{ t('checkin.leaderboard.rank') }}</span>
             <span>{{ t('checkin.leaderboard.user') }}</span>
             <span class="text-right">{{ t('checkin.leaderboard.streak') }}</span>
             <span class="text-right">{{ t('checkin.leaderboard.total') }}</span>
+            <span class="text-right">
+              {{ rankTab === 'total' ? t('checkin.leaderboard.totalPoints') : t('checkin.leaderboard.monthPoints') }}
+            </span>
           </div>
 
           <div class="mt-1 flex-1">
             <div
               v-for="entry in leaderboard"
               :key="entry.name"
-              class="rank-row grid grid-cols-[32px_1fr_46px_46px] items-center gap-1 py-2 text-xs"
+              class="rank-row grid grid-cols-[30px_minmax(0,1fr)_42px_42px_58px] items-center gap-1 py-2 text-xs"
               :class="{ 'is-me': entry.isMe }"
             >
               <span class="rank-badge" :class="`rank-${Math.min(entry.rank, 4)}`">{{ entry.rank }}</span>
               <span class="min-w-0 truncate" :title="entry.name">{{ entry.name }}</span>
               <span class="text-right tabular-nums">{{ entry.streak }}{{ t('checkin.unit.day') }}</span>
               <span class="text-right font-semibold tabular-nums">{{ entry.total }}{{ t('checkin.unit.day') }}</span>
+              <span class="text-right font-semibold tabular-nums tone-violet">{{ entry.points }}</span>
             </div>
             <p v-if="!leaderboard.length" class="py-8 text-center text-xs opacity-50">
               {{ t('checkin.leaderboard.empty') }}
             </p>
           </div>
 
-          <div v-if="!leaderboard.some((entry) => entry.isMe)" class="my-rank mt-2 grid grid-cols-[32px_1fr_46px_46px] items-center gap-1 rounded-xl px-2 py-2 text-xs">
+          <div v-if="!leaderboard.some((entry) => entry.isMe)" class="my-rank mt-2 grid grid-cols-[30px_minmax(0,1fr)_42px_42px_58px] items-center gap-1 rounded-xl px-2 py-2 text-xs">
             <span class="rank-badge rank-plain">{{ myRank }}</span>
             <span class="min-w-0 truncate font-semibold">{{ t('checkin.leaderboard.me') }}</span>
             <span class="text-right tabular-nums">{{ streak }}{{ t('checkin.unit.day') }}</span>
             <span class="text-right font-semibold tabular-nums">{{ totalDays }}{{ t('checkin.unit.day') }}</span>
+            <span class="text-right font-semibold tabular-nums tone-violet">{{ rankTab === 'total' ? pointsEarned : monthPoints }}</span>
           </div>
         </section>
 
@@ -454,6 +459,7 @@ const {
   totalDays,
   pointsBalance,
   pointsEarned,
+  monthPoints,
   todayPoints,
   dailyPointsMin,
   dailyPointsMax,

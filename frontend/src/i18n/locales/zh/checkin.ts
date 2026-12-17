@@ -29,6 +29,8 @@ export default {
       user: '用户',
       streak: '连续',
       total: '累计',
+      totalPoints: '总积分',
+      monthPoints: '月积分',
       me: '我',
       updateHint: '榜单每日更新',
       empty: '暂无排行数据'

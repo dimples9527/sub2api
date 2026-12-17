@@ -42,6 +42,7 @@ export interface LeaderboardEntry {
   name: string
   total: number
   month: number
+  points: number
   streak: number
   isMe: boolean
 }
@@ -131,18 +132,18 @@ function loadRecords(userId: number): string[] {
 
 // 服务端不可用时使用的脱敏示例榜单
 const SAMPLE_LEADERS: Array<Omit<LeaderboardEntry, 'rank' | 'isMe'>> = [
-  { name: '3185****208@qq.com', total: 47, month: 18, streak: 3 },
-  { name: '1056****790@qq.com', total: 45, month: 17, streak: 3 },
-  { name: '1394****505@qq.com', total: 44, month: 16, streak: 3 },
-  { name: '1238****808@qq.com', total: 41, month: 15, streak: 3 },
-  { name: '3390****784@qq.com', total: 38, month: 14, streak: 3 },
-  { name: 'jesse.****@qq.com', total: 35, month: 13, streak: 3 },
-  { name: 'mia.h****@qq.com', total: 33, month: 12, streak: 2 },
-  { name: '1389****963@qq.com', total: 31, month: 11, streak: 2 },
-  { name: 'john.s****@gmail.com', total: 28, month: 10, streak: 2 },
-  { name: '159****6789', total: 25, month: 9, streak: 1 },
-  { name: '186****0246', total: 22, month: 8, streak: 1 },
-  { name: '133****9012', total: 19, month: 7, streak: 1 }
+  { name: '3185****208@qq.com', total: 47, month: 18, points: 4820, streak: 3 },
+  { name: '1056****790@qq.com', total: 45, month: 17, points: 4510, streak: 3 },
+  { name: '1394****505@qq.com', total: 44, month: 16, points: 4320, streak: 3 },
+  { name: '1238****808@qq.com', total: 41, month: 15, points: 3980, streak: 3 },
+  { name: '3390****784@qq.com', total: 38, month: 14, points: 3610, streak: 3 },
+  { name: 'jesse.****@qq.com', total: 35, month: 13, points: 3250, streak: 3 },
+  { name: 'mia.h****@qq.com', total: 33, month: 12, points: 3050, streak: 2 },
+  { name: '1389****963@qq.com', total: 31, month: 11, points: 2840, streak: 2 },
+  { name: 'john.s****@gmail.com', total: 28, month: 10, points: 2520, streak: 2 },
+  { name: '159****6789', total: 25, month: 9, points: 2200, streak: 1 },
+  { name: '186****0246', total: 22, month: 8, points: 1870, streak: 1 },
+  { name: '133****9012', total: 19, month: 7, points: 1540, streak: 1 }
 ]
 
 export function useCheckIn() {
@@ -185,6 +186,7 @@ export function useCheckIn() {
   const monthDays = computed(() => serverStatus.value?.month_days ?? localMonthDays.value)
   const pointsBalance = computed(() => serverStatus.value?.points_balance ?? 0)
   const pointsEarned = computed(() => serverStatus.value?.points_earned ?? localEarned.value)
+  const monthPoints = computed(() => serverStatus.value?.month_points ?? 0)
   const pointsByDate = computed<Record<string, number>>(() => serverStatus.value?.points_by_date ?? {})
   const todayPoints = computed(() => pointsByDate.value[todayKey.value] ?? 0)
   const dailyPointsMin = computed(() => serverStatus.value?.daily_points_min ?? DEFAULT_DAILY_POINTS_MIN)
@@ -245,6 +247,7 @@ export function useCheckIn() {
       name: userLabel.value,
       total: totalDays.value,
       month: monthDays.value,
+      points: rankTab.value === 'total' ? pointsEarned.value : monthPoints.value,
       streak: streak.value,
       isMe: true
     }
@@ -266,6 +269,7 @@ export function useCheckIn() {
         name: entry.name,
         total: entry.total,
         month: entry.month,
+        points: entry.points ?? 0,
         streak: entry.streak,
         isMe: entry.is_me
       }))
@@ -376,6 +380,7 @@ export function useCheckIn() {
     monthDays,
     pointsBalance,
     pointsEarned,
+    monthPoints,
     pointsByDate,
     todayPoints,
     dailyPointsMin,

@@ -8,16 +8,19 @@ import (
 )
 
 type stubCheckInRepo struct {
-	records  map[int64][]CheckInRecord
-	points   map[int64]int64
-	balances map[int64]float64
+	records    map[int64][]CheckInRecord
+	points     map[int64]int64
+	balances   map[int64]float64
+	identities map[int64]CheckInUserIdentity
+	rankRows   []CheckInRankRow
 }
 
 func newStubCheckInRepo() *stubCheckInRepo {
 	return &stubCheckInRepo{
-		records:  make(map[int64][]CheckInRecord),
-		points:   make(map[int64]int64),
-		balances: make(map[int64]float64),
+		records:    make(map[int64][]CheckInRecord),
+		points:     make(map[int64]int64),
+		balances:   make(map[int64]float64),
+		identities: make(map[int64]CheckInUserIdentity),
 	}
 }
 
@@ -60,8 +63,21 @@ func (r *stubCheckInRepo) RedeemPoints(_ context.Context, userID int64, points i
 	return r.points[userID], amount, r.balances[userID], nil
 }
 
-func (r *stubCheckInRepo) Rank(_ context.Context, _ string, _ int) ([]CheckInRankRow, error) {
-	return nil, nil
+func (r *stubCheckInRepo) ListUserIdentities(_ context.Context, userIDs []int64) (map[int64]CheckInUserIdentity, error) {
+	result := make(map[int64]CheckInUserIdentity, len(userIDs))
+	for _, id := range userIDs {
+		if identity, ok := r.identities[id]; ok {
+			result[id] = identity
+		}
+	}
+	return result, nil
+}
+
+func (r *stubCheckInRepo) Rank(_ context.Context, period string, _ int) ([]CheckInRankRow, error) {
+	if period == "month" || period == "total" {
+		return append([]CheckInRankRow(nil), r.rankRows...), nil
+	}
+	return append([]CheckInRankRow(nil), r.rankRows...), nil
 }
 
 func (r *stubCheckInRepo) RankOfUser(_ context.Context, _ int64, _ string) (int, error) {
@@ -248,5 +264,70 @@ func TestCheckInServiceRedeemPoints(t *testing.T) {
 	// 未开积分账户（无账户）也按积分不足处理
 	if _, err := svc.RedeemPoints(ctx, 99, 100); !errors.Is(err, ErrCheckInPointsInsufficient) {
 		t.Fatalf("expected insufficient points for new account, got %v", err)
+	}
+}
+
+func TestCheckInLeaderboardMasksUserAndShowsPoints(t *testing.T) {
+	repo := newStubCheckInRepo()
+	repo.identities = map[int64]CheckInUserIdentity{
+		1: {Email: "31851233208@qq.com"},
+		2: {Username: "zhongyijun"},
+		3: {},
+	}
+	repo.rankRows = []CheckInRankRow{
+		{UserID: 1, Total: 12, Month: 12, TotalPoints: 980, MonthPoints: 980},
+		{UserID: 2, Total: 8, Month: 5, TotalPoints: 600, MonthPoints: 350},
+		{UserID: 3, Total: 2, Month: 0, TotalPoints: 140, MonthPoints: 0},
+	}
+	svc := NewCheckInService(repo, nil, nil, nil)
+	ctx := context.Background()
+
+	board, err := svc.GetLeaderboard(ctx, 1, "total")
+	if err != nil {
+		t.Fatalf("GetLeaderboard total: %v", err)
+	}
+	if len(board.Entries) != 3 {
+		t.Fatalf("entries = %d, want 3", len(board.Entries))
+	}
+	if board.Entries[0].Name != "3185****208@qq.com" || board.Entries[0].Points != 980 || !board.Entries[0].IsMe {
+		t.Fatalf("unexpected first entry: %+v", board.Entries[0])
+	}
+	if board.Entries[1].Name != "zh****un" || board.Entries[1].Points != 600 {
+		t.Fatalf("unexpected username masked entry: %+v", board.Entries[1])
+	}
+	if board.Entries[2].Name != "用户 3" || board.Entries[2].Points != 140 {
+		t.Fatalf("unexpected fallback entry: %+v", board.Entries[2])
+	}
+
+	monthBoard, err := svc.GetLeaderboard(ctx, 1, "month")
+	if err != nil {
+		t.Fatalf("GetLeaderboard month: %v", err)
+	}
+	if monthBoard.Period != "month" || monthBoard.Entries[0].Points != 980 || monthBoard.Entries[1].Points != 350 {
+		t.Fatalf("month points not period-scoped: %+v", monthBoard.Entries)
+	}
+}
+
+func TestMaskCheckInEmailAndIdentifier(t *testing.T) {
+	if got := maskCheckInEmail("31851233208@qq.com"); got != "3185****208@qq.com" {
+		t.Fatalf("mask email = %q", got)
+	}
+	if got := maskCheckInEmail("ab@example.com"); got != "a****b@example.com" {
+		t.Fatalf("mask short email = %q", got)
+	}
+	if got := maskCheckInEmail("not-an-email"); got != "" && got == "not-an-email" {
+		t.Fatalf("invalid email should be masked: %q", got)
+	}
+	if got := maskCheckInEmail(""); got != "" {
+		t.Fatalf("empty email = %q", got)
+	}
+	if got := maskCheckInIdentifier("zhongyijun"); got != "zh****un" {
+		t.Fatalf("mask username = %q", got)
+	}
+	if got := maskCheckInIdentifier("bob"); got != "b****b" {
+		t.Fatalf("mask short username = %q", got)
+	}
+	if got := maskCheckInIdentifier("x"); got != "x****" {
+		t.Fatalf("mask single username = %q", got)
 	}
 }

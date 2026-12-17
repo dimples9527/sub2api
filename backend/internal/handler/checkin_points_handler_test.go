@@ -51,6 +51,9 @@ func (r *handlerCheckInRepo) RedeemPoints(_ context.Context, userID int64, point
 	r.balances[userID] += amount
 	return r.points[userID], amount, r.balances[userID], nil
 }
+func (r *handlerCheckInRepo) ListUserIdentities(context.Context, []int64) (map[int64]service.CheckInUserIdentity, error) {
+	return map[int64]service.CheckInUserIdentity{}, nil
+}
 func (r *handlerCheckInRepo) Rank(context.Context, string, int) ([]service.CheckInRankRow, error) {
 	return nil, nil
 }

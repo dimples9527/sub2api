@@ -29,6 +29,8 @@ export default {
       user: 'User',
       streak: 'Streak',
       total: 'Total',
+      totalPoints: 'Points',
+      monthPoints: 'Month pts',
       me: 'Me',
       updateHint: 'Updated daily',
       empty: 'No ranking data yet'

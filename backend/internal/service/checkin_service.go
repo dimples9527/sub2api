@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -26,6 +27,12 @@ type CheckInRecord struct {
 	PointsAwarded int64
 }
 
+// CheckInUserIdentity 是榜单展示用的用户脱敏来源（邮箱 / 用户名，均可能为空）。
+type CheckInUserIdentity struct {
+	Email    string
+	Username string
+}
+
 // CheckInRepository 抽象签到数据与积分发放/兑换的持久化操作。
 type CheckInRepository interface {
 	ListRecords(ctx context.Context, userID int64) ([]CheckInRecord, error)
@@ -36,15 +43,18 @@ type CheckInRepository interface {
 	GetPointsBalance(ctx context.Context, userID int64) (int64, error)
 	// RedeemPoints 在同一事务内扣减积分、把兑换金额加到 users.balance 并写兑换流水。
 	RedeemPoints(ctx context.Context, userID int64, points int64, pointsPerUnit int64, ref string) (pointsBalance int64, amountAdded float64, balance float64, err error)
+	ListUserIdentities(ctx context.Context, userIDs []int64) (map[int64]CheckInUserIdentity, error)
 	Rank(ctx context.Context, period string, limit int) ([]CheckInRankRow, error)
 	RankOfUser(ctx context.Context, userID int64, period string) (int, error)
 }
 
 // CheckInRankRow 是榜单聚合结果。
 type CheckInRankRow struct {
-	UserID int64
-	Total  int
-	Month  int
+	UserID      int64
+	Total       int
+	Month       int
+	TotalPoints int64
+	MonthPoints int64
 }
 
 // CheckInStatus 是签到页面的当前状态（积分口径）。
@@ -77,6 +87,7 @@ type CheckInRankEntry struct {
 	Name   string `json:"name"`
 	Total  int    `json:"total"`
 	Month  int    `json:"month"`
+	Points int64  `json:"points"`
 	Streak int    `json:"streak"`
 	IsMe   bool   `json:"is_me"`
 }
@@ -312,15 +323,24 @@ func (s *CheckInService) GetLeaderboard(ctx context.Context, userID int64, perio
 	if err != nil {
 		return nil, err
 	}
+	identities, err := s.repo.ListUserIdentities(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
 
 	entries := make([]CheckInRankEntry, 0, len(rows))
 	for index, row := range rows {
+		points := row.TotalPoints
+		if period == "month" {
+			points = row.MonthPoints
+		}
 		entries = append(entries, CheckInRankEntry{
 			Rank:   index + 1,
 			UserID: row.UserID,
-			Name:   formatCheckInUserName(row.UserID),
+			Name:   maskCheckInUserName(identities[row.UserID], row.UserID),
 			Total:  row.Total,
 			Month:  row.Month,
+			Points: points,
 			Streak: streakFromDates(recent[row.UserID], now),
 			IsMe:   row.UserID == userID,
 		})
@@ -336,6 +356,58 @@ func (s *CheckInService) GetLeaderboard(ctx context.Context, userID int64, perio
 
 func formatCheckInUserName(userID int64) string {
 	return fmt.Sprintf("用户 %d", userID)
+}
+
+// maskCheckInUserName 生成榜单展示名：优先脱敏邮箱，其次脱敏用户名，都为空时回退「用户 ID」。
+func maskCheckInUserName(identity CheckInUserIdentity, userID int64) string {
+	if masked := maskCheckInEmail(identity.Email); masked != "" {
+		return masked
+	}
+	if masked := maskCheckInIdentifier(identity.Username); masked != "" {
+		return masked
+	}
+	return formatCheckInUserName(userID)
+}
+
+func maskCheckInEmail(raw string) string {
+	email := strings.TrimSpace(raw)
+	if email == "" {
+		return ""
+	}
+	at := strings.IndexByte(email, '@')
+	if at <= 0 {
+		return maskCheckInIdentifier(email)
+	}
+	local := []rune(email[:at])
+	domain := email[at:]
+	var masked string
+	switch {
+	case len(local) >= 8:
+		masked = string(local[:4]) + "****" + string(local[len(local)-3:])
+	case len(local) >= 4:
+		masked = string(local[:2]) + "****" + string(local[len(local)-1:])
+	case len(local) >= 2:
+		masked = string(local[:1]) + "****" + string(local[len(local)-1:])
+	default:
+		masked = "*"
+	}
+	return masked + domain
+}
+
+func maskCheckInIdentifier(raw string) string {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return ""
+	}
+	runes := []rune(name)
+	switch {
+	case len(runes) >= 6:
+		return string(runes[:2]) + "****" + string(runes[len(runes)-2:])
+	case len(runes) >= 3:
+		return string(runes[:1]) + "****" + string(runes[len(runes)-1:])
+	default:
+		return string(runes[:1]) + "****"
+	}
 }
 
 // recordCheckInAudit 记录签到发积分审计；审计服务不可用时静默跳过。

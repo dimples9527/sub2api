@@ -62,6 +62,7 @@ export interface CheckInRankEntry {
   name: string
   total: number
   month: number
+  points: number
   streak: number
   is_me: boolean
 }

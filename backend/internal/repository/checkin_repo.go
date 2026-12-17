@@ -84,15 +84,17 @@ func (r *checkInRepository) Rank(ctx context.Context, period string, limit int) 
 		orderColumn = "month"
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT user_id, total, month
+		SELECT user_id, total, month, total_points, month_points
 		FROM (
 			SELECT user_id,
 			       COUNT(*)::int AS total,
-			       COUNT(*) FILTER (WHERE checkin_date >= date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'))::date)::int AS month
+			       COUNT(*) FILTER (WHERE checkin_date >= date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'))::date)::int AS month,
+			       COALESCE(SUM(points_awarded), 0)::bigint AS total_points,
+			       COALESCE(SUM(points_awarded) FILTER (WHERE checkin_date >= date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'))::date), 0)::bigint AS month_points
 			FROM checkin_records
 			GROUP BY user_id
 		) aggregated
-		ORDER BY `+orderColumn+` DESC, total DESC, user_id ASC
+		ORDER BY `+orderColumn+` DESC, total DESC, total_points DESC, user_id ASC
 		LIMIT $1
 	`, limit)
 	if err != nil {
@@ -103,7 +105,7 @@ func (r *checkInRepository) Rank(ctx context.Context, period string, limit int) 
 	result := make([]service.CheckInRankRow, 0)
 	for rows.Next() {
 		var row service.CheckInRankRow
-		if err := rows.Scan(&row.UserID, &row.Total, &row.Month); err != nil {
+		if err := rows.Scan(&row.UserID, &row.Total, &row.Month, &row.TotalPoints, &row.MonthPoints); err != nil {
 			return nil, err
 		}
 		result = append(result, row)
