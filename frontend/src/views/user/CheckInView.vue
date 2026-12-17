@@ -28,8 +28,8 @@
               <span class="hero-stat-value">{{ pointsText(pointsEarned) }}</span>
             </div>
             <div class="hero-stat hero-stat-accent">
-              <span class="hero-stat-label">{{ t('checkin.stats.todayReward') }}</span>
-              <span class="hero-stat-value">{{ checkedToday ? pointsText(0) : dailyRangeText }}</span>
+              <span class="hero-stat-label">{{ t(checkedToday ? 'checkin.stats.todayEarned' : 'checkin.stats.todayReward') }}</span>
+              <span class="hero-stat-value">{{ todayStatusText }}</span>
             </div>
           </div>
         </div>
@@ -74,7 +74,7 @@
       </section>
 
       <!-- 三栏主体 -->
-      <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(240px,0.85fr)_minmax(420px,1.55fr)_minmax(260px,0.95fr)]">
+      <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(220px,0.8fr)_minmax(420px,1.5fr)_minmax(290px,1fr)]">
         <!-- 我的签到 -->
         <aside class="ci-panel flex flex-col p-4 xl:order-3">
           <h2 class="flex items-center gap-2 text-sm font-semibold">
@@ -92,7 +92,7 @@
                 {{ t(checkedToday ? 'checkin.mine.checked' : 'checkin.mine.unchecked') }}
               </p>
             </div>
-            <span class="ml-auto text-base font-bold tabular-nums tone-teal">{{ checkedToday ? pointsText(0) : dailyRangeText }}</span>
+            <span class="ml-auto text-base font-bold tabular-nums tone-teal">{{ todayStatusText }}</span>
           </div>
 
           <div class="mt-3 grid grid-cols-2 gap-2">
@@ -325,8 +325,18 @@
                 ›
               </button>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-2">
               <h2 class="text-sm font-semibold">{{ t('checkin.calendar.title') }}</h2>
+              <button
+                type="button"
+                class="today-button refresh-button flex items-center gap-1 text-[11px]"
+                :disabled="refreshing"
+                :aria-label="t('checkin.calendar.refresh')"
+                @click="handleRefresh"
+              >
+                <Icon name="refresh" size="xs" :class="{ 'is-spinning': refreshing }" />
+                {{ t('checkin.calendar.refresh') }}
+              </button>
               <button type="button" class="today-button text-[11px]" @click="goToday">
                 {{ t('checkin.calendar.today') }}
               </button>
@@ -347,11 +357,16 @@
                 'is-outside': !cell.inMonth,
                 'is-future': cell.isFuture
               }"
-              :title="cell.checked ? t('checkin.calendar.checked') : cell.isToday ? t('checkin.calendar.todayBadge') : t('checkin.calendar.missed')"
+              :title="cell.checked
+                ? (cell.points > 0 ? `${t('checkin.calendar.checked')} +${pointsText(cell.points)}` : t('checkin.calendar.checked'))
+                : cell.isToday ? t('checkin.calendar.todayBadge') : t('checkin.calendar.missed')"
             >
               <Icon v-if="cell.checked" name="check" size="xs" class="mb-0.5" />
               <span class="tabular-nums">{{ cell.day }}</span>
-              <span v-if="cell.isToday && !cell.checked" class="mt-0.5 h-1 w-1 rounded-full today-dot" aria-hidden="true"></span>
+              <span v-if="cell.checked && cell.points > 0" class="cal-points mt-0.5 text-[9px] font-semibold tabular-nums sm:text-[10px]">
+                +{{ cell.points }}
+              </span>
+              <span v-else-if="cell.isToday && !cell.checked" class="mt-0.5 h-1 w-1 rounded-full today-dot" aria-hidden="true"></span>
             </div>
           </div>
 
@@ -359,6 +374,7 @@
             <span class="flex items-center gap-1.5"><i class="legend-dot legend-checked"></i>{{ t('checkin.calendar.checked') }}</span>
             <span class="flex items-center gap-1.5"><i class="legend-dot legend-today"></i>{{ t('checkin.calendar.todayBadge') }}</span>
             <span class="flex items-center gap-1.5"><i class="legend-dot legend-pending"></i>{{ t('checkin.calendar.missed') }}</span>
+            <span class="ml-auto opacity-55">{{ t('checkin.calendar.pointsHint') }}</span>
           </div>
         </section>
 
@@ -372,12 +388,27 @@
           <h2 class="text-sm font-semibold">{{ t('checkin.rewards.title') }}</h2>
           <span class="text-[11px] opacity-55">{{ t('checkin.rewards.subtitle') }}</span>
         </div>
-        <div class="mt-4 grid gap-3 md:grid-cols-2">
+        <div class="mt-4 grid gap-3 md:grid-cols-3">
+          <div class="reward-card reward-tier-1 rounded-2xl px-4 py-4">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <p class="text-[11px] font-medium opacity-70">{{ t('checkin.rewards.daily') }}</p>
+                <p class="mt-1 text-2xl font-bold tabular-nums">{{ dailyRangeText }}</p>
+              </div>
+              <span class="reward-badge rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                {{ t('checkin.rewards.random') }}
+              </span>
+            </div>
+            <div class="mt-3 flex items-center gap-1.5 text-[11px] opacity-70">
+              <Icon name="calendar" size="xs" />
+              {{ t('checkin.rewards.dailyCondition', { range: dailyRangeText }) }}
+            </div>
+          </div>
           <div
             v-for="(item, index) in milestones"
             :key="item.day"
             class="reward-card rounded-2xl px-4 py-4"
-            :class="`reward-tier-${index + 1}`"
+            :class="`reward-tier-${index + 2}`"
           >
             <div class="flex items-start justify-between gap-2">
               <div>
@@ -416,12 +447,14 @@ const {
   isLocalMode,
   loading,
   redeeming,
+  refreshing,
   checkedToday,
   streak,
   milestones,
   totalDays,
   pointsBalance,
   pointsEarned,
+  todayPoints,
   dailyPointsMin,
   dailyPointsMax,
   exchangePointsPerUnit,
@@ -437,6 +470,7 @@ const {
   myRank,
   checkIn,
   redeemPoints,
+  refresh,
   goToday,
   shiftMonth
 } = useCheckIn()
@@ -449,6 +483,11 @@ const dailyRangeText = computed(() =>
     ? pointsText(dailyPointsMin.value)
     : `${dailyPointsMin.value}-${dailyPointsMax.value} ${t('checkin.unit.points')}`
 )
+
+const todayStatusText = computed(() => {
+  if (!checkedToday.value) return dailyRangeText.value
+  return todayPoints.value > 0 ? `+${pointsText(todayPoints.value)}` : pointsText(0)
+})
 
 const accountBalance = computed(() => Number(authStore.user?.balance ?? 0))
 
@@ -519,6 +558,13 @@ const rewardLabel = (item: { day: number; label_zh?: string; label_en?: string }
   if (item.day === 7) return t('checkin.rewards.day7')
   if (item.day === 30) return t('checkin.rewards.day30')
   return `${item.day}${t('checkin.unit.day')}`
+}
+
+async function handleRefresh(): Promise<void> {
+  if (refreshing.value) return
+  await refresh()
+  await loadQQBinding()
+  void authStore.refreshUser()
 }
 
 async function handleCheckIn(): Promise<void> {
@@ -940,6 +986,30 @@ onUnmounted(stopQQTimer)
 
 .cal-cell.is-future:not(.is-today) {
   opacity: 0.7;
+}
+
+.cal-points {
+  color: var(--ci-accent);
+  line-height: 1;
+}
+
+.cal-cell.is-outside .cal-points {
+  opacity: 0.7;
+}
+
+.refresh-button .is-spinning {
+  animation: ci-spin 0.9s linear infinite;
+}
+
+.refresh-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@keyframes ci-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .today-dot {

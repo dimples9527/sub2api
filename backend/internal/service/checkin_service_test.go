@@ -110,6 +110,9 @@ func TestCheckInServiceStatusAndCheckIn(t *testing.T) {
 	if repo.records[1][0].PointsAwarded != 50 || repo.records[1][0].Reward != 0 {
 		t.Fatalf("record = %+v, want points_awarded=50 reward=0", repo.records[1][0])
 	}
+	if got := status.PointsByDate[status.Today]; got != 50 {
+		t.Fatalf("points_by_date[today] = %d, want 50", got)
+	}
 
 	// 重复签到不重新随机、不重复加分。
 	svc.rng = func(int64) (int64, error) { return 50, nil }

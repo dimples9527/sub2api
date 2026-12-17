@@ -17,6 +17,7 @@ export interface CheckInStatus {
   points_earned: number
   month_points: number
   points_awarded: number
+  points_by_date: Record<string, number>
   daily_points_min: number
   daily_points_max: number
   exchange_points_per_unit: number

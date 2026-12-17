@@ -31,6 +31,8 @@ export interface CalendarCell {
   day: number
   inMonth: boolean
   checked: boolean
+  /** 当天签到获得的积分（仅已签到且新积分体系记录有值时为 >0） */
+  points: number
   isToday: boolean
   isFuture: boolean
 }
@@ -166,6 +168,7 @@ export function useCheckIn() {
   const isLocalMode = ref(false)
   const loading = ref(false)
   const redeeming = ref(false)
+  const refreshing = ref(false)
 
   const todayKey = computed(() => serverStatus.value?.today || toDateKey(new Date()))
   const localStreak = computed(() => calculateStreak(records.value))
@@ -182,6 +185,8 @@ export function useCheckIn() {
   const monthDays = computed(() => serverStatus.value?.month_days ?? localMonthDays.value)
   const pointsBalance = computed(() => serverStatus.value?.points_balance ?? 0)
   const pointsEarned = computed(() => serverStatus.value?.points_earned ?? localEarned.value)
+  const pointsByDate = computed<Record<string, number>>(() => serverStatus.value?.points_by_date ?? {})
+  const todayPoints = computed(() => pointsByDate.value[todayKey.value] ?? 0)
   const dailyPointsMin = computed(() => serverStatus.value?.daily_points_min ?? DEFAULT_DAILY_POINTS_MIN)
   const dailyPointsMax = computed(() => serverStatus.value?.daily_points_max ?? DEFAULT_DAILY_POINTS_MAX)
   const exchangePointsPerUnit = computed(() => serverStatus.value?.exchange_points_per_unit ?? DEFAULT_EXCHANGE_POINTS_PER_UNIT)
@@ -226,6 +231,7 @@ export function useCheckIn() {
         day: date.getDate(),
         inMonth: date.getMonth() === month,
         checked: checkedSet.has(key),
+        points: checkedSet.has(key) ? (pointsByDate.value[key] ?? 0) : 0,
         isToday: key === todayKey.value,
         isFuture: key > todayKey.value
       }
@@ -282,6 +288,16 @@ export function useCheckIn() {
       serverBoard.value = await getCheckInLeaderboard(rankTab.value)
     } catch {
       serverBoard.value = null
+    }
+  }
+
+  async function refresh(): Promise<void> {
+    if (refreshing.value) return
+    refreshing.value = true
+    try {
+      await Promise.all([loadStatus(), loadLeaderboard()])
+    } finally {
+      refreshing.value = false
     }
   }
 
@@ -352,6 +368,7 @@ export function useCheckIn() {
     isLocalMode,
     loading,
     redeeming,
+    refreshing,
     todayKey,
     checkedToday,
     streak,
@@ -359,6 +376,8 @@ export function useCheckIn() {
     monthDays,
     pointsBalance,
     pointsEarned,
+    pointsByDate,
+    todayPoints,
     dailyPointsMin,
     dailyPointsMax,
     exchangePointsPerUnit,
@@ -376,6 +395,7 @@ export function useCheckIn() {
     myRank,
     checkIn,
     redeemPoints,
+    refresh,
     goToday,
     shiftMonth
   }

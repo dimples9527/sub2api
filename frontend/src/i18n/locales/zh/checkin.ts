@@ -7,7 +7,8 @@ export default {
       streak: '连续签到',
       total: '累计签到',
       earned: '累计签到积分',
-      todayReward: '今日可领'
+      todayReward: '今日可领',
+      todayEarned: '今日已领'
     },
     unit: {
       day: '天',
@@ -35,6 +36,8 @@ export default {
     calendar: {
       title: '本月打卡',
       today: '回到今天',
+      refresh: '刷新',
+      pointsHint: '已签到日期下方 +数字为当日获得积分',
       prevMonth: '上个月',
       nextMonth: '下个月',
       weekday1: '一',
@@ -70,6 +73,9 @@ export default {
       day1: '首次签到',
       day7: '连续 7 天',
       day30: '连续 30 天',
+      daily: '每日签到',
+      random: '随机',
+      dailyCondition: '普通日 {range}，随机获得',
       unlocked: '已解锁',
       pending: '待解锁',
       condition: '解锁条件'

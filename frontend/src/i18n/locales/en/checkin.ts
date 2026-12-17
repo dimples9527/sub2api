@@ -7,7 +7,8 @@ export default {
       streak: 'Current streak',
       total: 'Total check-ins',
       earned: 'Points earned',
-      todayReward: 'Today’s reward'
+      todayReward: 'Today’s reward',
+      todayEarned: 'Earned today'
     },
     unit: {
       day: 'days',
@@ -35,6 +36,8 @@ export default {
     calendar: {
       title: 'This month',
       today: 'Back to today',
+      refresh: 'Refresh',
+      pointsHint: '+N under a checked day is the points earned that day',
       prevMonth: 'Previous month',
       nextMonth: 'Next month',
       weekday1: 'Mon',
@@ -70,6 +73,9 @@ export default {
       day1: 'First check-in',
       day7: '7-day streak',
       day30: '30-day streak',
+      daily: 'Daily check-in',
+      random: 'Random',
+      dailyCondition: 'Regular days: {range}, randomly granted',
       unlocked: 'Unlocked',
       pending: 'Locked',
       condition: 'Requirement'

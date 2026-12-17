@@ -58,6 +58,7 @@ type CheckInStatus struct {
 	PointsEarned          int64              `json:"points_earned"`
 	MonthPoints           int64              `json:"month_points"`
 	PointsAwarded         int64              `json:"points_awarded"`
+	PointsByDate          map[string]int64   `json:"points_by_date"`
 	DailyPointsMin        int64              `json:"daily_points_min"`
 	DailyPointsMax        int64              `json:"daily_points_max"`
 	ExchangePointsPerUnit int64              `json:"exchange_points_per_unit"`
@@ -168,6 +169,7 @@ func (s *CheckInService) GetStatus(ctx context.Context, userID int64) (*CheckInS
 	keys := make([]string, 0, len(records))
 	pointsEarned := int64(0)
 	monthPoints := int64(0)
+	pointsByDate := make(map[string]int64, len(records))
 	monthPrefix := now.In(checkInLocation).Format("2006-01")
 	today := checkInDateKey(now)
 	checkedToday := false
@@ -175,6 +177,9 @@ func (s *CheckInService) GetStatus(ctx context.Context, userID int64) (*CheckInS
 	for _, record := range records {
 		keys = append(keys, record.Date)
 		pointsEarned += record.PointsAwarded
+		if record.PointsAwarded > 0 {
+			pointsByDate[record.Date] = record.PointsAwarded
+		}
 		if len(record.Date) >= 7 && record.Date[:7] == monthPrefix {
 			monthDays++
 			monthPoints += record.PointsAwarded
@@ -205,6 +210,7 @@ func (s *CheckInService) GetStatus(ctx context.Context, userID int64) (*CheckInS
 		PointsBalance:         pointsBalance,
 		PointsEarned:          pointsEarned,
 		MonthPoints:           monthPoints,
+		PointsByDate:          pointsByDate,
 		DailyPointsMin:        cfg.DailyPointsMin,
 		DailyPointsMax:        cfg.DailyPointsMax,
 		ExchangePointsPerUnit: cfg.Exchange.PointsPerUnit,
