@@ -1552,6 +1552,8 @@ const isHiddenHistoryBucket = (runs: ModelDegradationRun[]) => {
   )
 }
 
+// 未命中分组的第三方上游记录（用户自己填别人地址测的）由后端按查看者过滤：
+// 普通用户只会收到自己发起的那些，管理员能收到全部。这里直接用接口返回的列表。
 // 分组多选：选项从已加载的历史现算，按记录条数倒序（最常测的排最上面）。
 // 与原来的单选相比，勾选决定「哪些组上墙」，展开窗口决定「哪些组的卡片铺开」，
 // 两者分开：勾选不限量，但只有最近操作的若干组展开，页面不会被撑爆。
@@ -1682,7 +1684,14 @@ const initGroupSelectionIfNeeded = () => {
   } catch {
     /* 存储不可用时按默认处理 */
   }
-  if (saved) return
+  if (saved) {
+    // 旧偏好里可能存过「未命中分组的上游主机桶」key（现在历史墙不再展示这类记录），
+    // 清掉当前选项里不存在的 key，避免勾选集与标签栏对不上导致历史墙被滤空。
+    const valid = new Set(historyGroupOptions.value.map((opt) => opt.value))
+    selectedGroupKeys.value = new Set([...selectedGroupKeys.value].filter((key) => valid.has(key)))
+    expandedOrder.value = expandedOrder.value.filter((key) => valid.has(key))
+    return
+  }
   const topKeys = historyGroupOptions.value.slice(0, expandWindow.value).map((o) => o.value)
   selectedGroupKeys.value = new Set(topKeys)
   expandedOrder.value = topKeys

@@ -81,8 +81,24 @@
 
             <template #cell-title="{ row }">
               <div class="hv-cell-title">
-                <strong :class="{ 'is-unavailable': row.unavailable }">{{ row.title }}</strong>
+                <div class="hv-title-line">
+                  <strong :class="{ 'is-unavailable': row.unavailable }">{{ row.title }}</strong>
+                  <span v-if="row.inactive" class="hv-badge hv-badge-inactive">已停用</span>
+                  <span v-if="row.unavailable" class="hv-badge hv-badge-deleted">已删除</span>
+                </div>
                 <span v-if="row.unavailable" class="hv-cell-note">分组已不存在，历史记录仍按此配置隐藏</span>
+                <ol
+                  v-if="row.timeline && row.timeline.length > 1"
+                  class="hv-timeline"
+                  title="按历史检测记录里的分组名快照推断"
+                >
+                  <li v-for="(segment, index) in row.timeline" :key="index" class="hv-timeline-item">
+                    <span class="hv-timeline-dot" aria-hidden="true"></span>
+                    <span class="hv-timeline-name">{{ segment.name }}</span>
+                    <span class="hv-timeline-range">{{ segment.range }}</span>
+                    <span class="hv-timeline-count">{{ segment.runCount }} 条</span>
+                  </li>
+                </ol>
               </div>
             </template>
 
@@ -139,7 +155,12 @@ import { modelDegradationTabs } from '@/features/model-monitor/sectionTabs'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
+import type {
+  ModelDegradationHistoryGroupNameSpan,
+  ModelDegradationHistoryGroupStat,
+} from '@/api/admin/modelDegradation'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { formatDateOnly } from '@/utils/format'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -164,6 +185,13 @@ import Pagination from '@/components/common/Pagination.vue'
 
 type VisibilityKind = 'group' | 'host'
 
+interface VisibilityTimelineSegment {
+  name: string
+  range: string
+  runCount: number
+  current: boolean
+}
+
 interface VisibilityRow {
   key: string
   kind: VisibilityKind
@@ -174,10 +202,42 @@ interface VisibilityRow {
   groupId?: number
   /** 主机行：小写主机名。 */
   host?: string
-  /** 分组已不存在（只剩历史记录被隐藏）。 */
+  /** 分组已不存在（已删除，或只剩历史记录被隐藏）。 */
   unavailable?: boolean
+  /** 分组仍存在但已停用（status !== 'active'）。 */
+  inactive?: boolean
+  /** 分组名称变更时间线（仅改名过的分组展示）。 */
+  timeline?: VisibilityTimelineSegment[]
   /** 主机行排序用：未命中分组的记录数。 */
   runCount?: number
+}
+
+// 把后端的历史名称快照拼成时间线：按首次出现时间排序，当前分组名若不在快照里
+// （改名后还没跑过检测）补一段「当前名称」。只有一段时说明没改过名，不展示时间线。
+function buildNameTimeline(
+  stat: ModelDegradationHistoryGroupStat | undefined,
+  currentName?: string
+): VisibilityTimelineSegment[] {
+  if (!stat || !stat.names?.length) return []
+  const spans = [...stat.names].sort(
+    (a, b) => new Date(a.first_seen_at).getTime() - new Date(b.first_seen_at).getTime()
+  )
+  const segments: VisibilityTimelineSegment[] = spans.map((span: ModelDegradationHistoryGroupNameSpan) => {
+    const isCurrent = !!currentName && span.name === currentName
+    const start = formatDateOnly(span.first_seen_at)
+    const end = formatDateOnly(span.last_seen_at)
+    const range = start === end ? start : `${start} ~ ${end}`
+    return {
+      name: span.name,
+      range: isCurrent ? `${range}（至今）` : range,
+      runCount: span.run_count,
+      current: isCurrent,
+    }
+  })
+  if (currentName && !segments.some((segment) => segment.name === currentName)) {
+    segments.push({ name: currentName, range: '当前名称 · 暂无检测记录', runCount: 0, current: true })
+  }
+  return segments
 }
 
 const appStore = useAppStore()
@@ -212,7 +272,8 @@ const filteredRows = computed(() => {
   return rows.value.filter((row) => {
     if (kindFilter.value !== 'all' && row.kind !== kindFilter.value) return false
     if (!keyword) return true
-    return `${row.title} ${row.meta}`.toLowerCase().includes(keyword)
+    const timelineNames = (row.timeline ?? []).map((segment) => segment.name).join(' ')
+    return `${row.title} ${row.meta} ${timelineNames}`.toLowerCase().includes(keyword)
   })
 })
 
@@ -247,10 +308,14 @@ async function reload() {
     const hiddenHosts = new Set(visibility.hidden_hosts)
     const next: VisibilityRow[] = []
 
+    const groupStatsById = new Map<number, ModelDegradationHistoryGroupStat>()
+    for (const stat of visibility.groups ?? []) groupStatsById.set(stat.group_id, stat)
+
     const knownGroupIds = new Set<number>()
     const sortedGroups = [...groups].sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN'))
     for (const group of sortedGroups) {
       knownGroupIds.add(group.id)
+      const timeline = buildNameTimeline(groupStatsById.get(group.id), group.name)
       next.push({
         key: `g:${group.id}`,
         kind: 'group',
@@ -258,12 +323,35 @@ async function reload() {
         meta: `分组 ID：${group.id}`,
         hidden: hiddenGroupIds.has(group.id),
         groupId: group.id,
+        inactive: group.status !== 'active',
+        timeline: timeline.length > 1 ? timeline : undefined,
       })
     }
-    // 分组被删除后隐藏配置仍然保留（历史记录里的 group_id 是发起时的快照），
-    // 补一行失效入口，让管理员可以手动取消隐藏。
+    // 分组被删除后历史记录还在（group_id / group_name 都是发起时快照）：按历史里
+    // 实际出现过的分组补行，带上最近一次的名称快照与改名时间线，仍可隐藏 / 恢复。
+    const historyGroupIds = new Set<number>()
+    for (const stat of visibility.groups ?? []) {
+      if (knownGroupIds.has(stat.group_id)) continue
+      historyGroupIds.add(stat.group_id)
+      const timeline = buildNameTimeline(stat)
+      const sortedSpans = [...stat.names].sort(
+        (a, b) => new Date(a.last_seen_at).getTime() - new Date(b.last_seen_at).getTime()
+      )
+      const latestSpan = sortedSpans[sortedSpans.length - 1]
+      next.push({
+        key: `g:${stat.group_id}`,
+        kind: 'group',
+        title: latestSpan?.name || `分组 #${stat.group_id}`,
+        meta: `分组 ID：${stat.group_id} · 已删除 · 历史记录 ${stat.run_count} 条`,
+        hidden: hiddenGroupIds.has(stat.group_id),
+        groupId: stat.group_id,
+        unavailable: true,
+        timeline: timeline.length > 1 ? timeline : undefined,
+      })
+    }
+    // 分组被删除、历史记录也被清理，但隐藏配置仍然保留：补一行失效入口，方便取消隐藏。
     for (const groupId of visibility.hidden_group_ids) {
-      if (knownGroupIds.has(groupId)) continue
+      if (knownGroupIds.has(groupId) || historyGroupIds.has(groupId)) continue
       next.push({
         key: `g:${groupId}`,
         kind: 'group',
@@ -675,6 +763,14 @@ onMounted(reload)
   min-width: 0;
 }
 
+.hv-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
 .hv-cell-title strong {
   color: #111827;
   font-weight: 600;
@@ -693,6 +789,42 @@ onMounted(reload)
   color: #6b7280;
 }
 
+.hv-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.05rem 0.45rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.hv-badge-inactive {
+  color: #92400e;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+}
+
+.dark .hv-badge-inactive {
+  color: #fcd34d;
+  background: rgba(217, 119, 6, 0.16);
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+.hv-badge-deleted {
+  color: #6b7280;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+}
+
+.dark .hv-badge-deleted {
+  color: #9ca3af;
+  background: rgba(107, 114, 128, 0.18);
+  border-color: rgba(107, 114, 128, 0.35);
+}
+
 .hv-cell-note {
   font-size: 0.6875rem;
   color: #b45309;
@@ -700,6 +832,64 @@ onMounted(reload)
 
 .dark .hv-cell-note {
   color: #fbbf24;
+}
+
+/* 名称变更时间线：按历史记录里的分组名快照还原（旧名 → 新名 + 时间区间）。 */
+.hv-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hv-timeline-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.6875rem;
+  color: #6b7280;
+  line-height: 1.5;
+}
+
+.dark .hv-timeline-item {
+  color: #9ca3af;
+}
+
+.hv-timeline-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: #9ca3af;
+}
+
+.dark .hv-timeline-dot {
+  background: #6b7280;
+}
+
+.hv-timeline-name {
+  color: #374151;
+  font-weight: 500;
+  word-break: break-all;
+}
+
+.dark .hv-timeline-name {
+  color: #e5e7eb;
+}
+
+.hv-timeline-range {
+  font-variant-numeric: tabular-nums;
+}
+
+.hv-timeline-count {
+  color: #9ca3af;
+}
+
+.dark .hv-timeline-count {
+  color: #6b7280;
 }
 
 .hv-cell-meta {

@@ -21,11 +21,27 @@ export interface ModelDegradationHistoryHostStat {
   run_count: number
 }
 
+/** 历史记录里某分组一度出现过的名称快照（改名时间线的一段）。 */
+export interface ModelDegradationHistoryGroupNameSpan {
+  name: string
+  run_count: number
+  first_seen_at: string
+  last_seen_at: string
+}
+
+/** 历史里实际出现过的分组统计（含已删除分组）：名称快照按首次出现时间升序。 */
+export interface ModelDegradationHistoryGroupStat {
+  group_id: number
+  run_count: number
+  names: ModelDegradationHistoryGroupNameSpan[]
+}
+
 /** 检测历史可见性配置。 */
 export interface ModelDegradationHistoryVisibility {
   hidden_group_ids: number[]
   hidden_hosts: string[]
   hosts: ModelDegradationHistoryHostStat[]
+  groups: ModelDegradationHistoryGroupStat[]
 }
 
 export interface ModelDegradationHistoryVisibilityUpdateResult {

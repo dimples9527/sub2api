@@ -443,9 +443,10 @@ type ModelDegradationRepository interface {
 	// 读取放开、写入不放开 —— 中止仍由 MarkRunCancelled 的 user_id 过滤拦着。
 	//
 	// ListRuns 的 includeHidden=false 表示「普通用户视图」：按管理端配置屏蔽
-	// 隐藏的分组 / 第三方上游记录；true 表示管理端视图，返回全量数据。
+	// 隐藏的分组 / 第三方上游记录，且未命中分组的记录只保留 viewerUserID 自己的；
+	// true 表示管理端视图，返回全量数据。
 	GetRun(ctx context.Context, runID int64) (*ModelDegradationRun, error)
-	ListRuns(ctx context.Context, limit int, includeHidden bool) ([]ModelDegradationRun, error)
+	ListRuns(ctx context.Context, limit int, includeHidden bool, viewerUserID int64) ([]ModelDegradationRun, error)
 	// CountSourceHash 统计该源码指纹在历史记录中已出现的次数，用于识别
 	// 「多次检测返回同一份源码」。返回 0 表示这是首次出现。
 	CountSourceHash(ctx context.Context, hash string) (int, error)
@@ -484,6 +485,9 @@ type ModelDegradationRepository interface {
 	// ListHistoryHostStats 按主机统计没命中分组的记录数（历史墙的「上游主机」桶
 	// 清单），供管理端挑选要隐藏的第三方上游。
 	ListHistoryHostStats(ctx context.Context, limit int) ([]ModelDegradationHistoryHostStat, error)
+	// ListHistoryGroupStats 按分组归集历史里出现过的名称快照与时间范围，
+	// 供管理端可见性页补出已删除分组、展示名称变更时间线。
+	ListHistoryGroupStats(ctx context.Context) ([]ModelDegradationHistoryGroupStat, error)
 
 	// ---------- 定时鹈鹕测试配置 ----------
 	ListModelDegradationSchedules(ctx context.Context) ([]ModelDegradationSchedule, error)
@@ -563,6 +567,23 @@ type ModelDegradationHistoryHostStat struct {
 	RunCount int64
 }
 
+// ModelDegradationHistoryGroupNameSpan 是某个分组在历史记录里出现过的一段名称快照。
+// 分组改名不会回写历史记录（group_name 是发起时快照），按快照区间能还原名称变更时间线。
+type ModelDegradationHistoryGroupNameSpan struct {
+	Name        string
+	RunCount    int64
+	FirstSeenAt time.Time
+	LastSeenAt  time.Time
+}
+
+// ModelDegradationHistoryGroupStat 是历史里实际出现过的分组统计（含已删除分组）。
+type ModelDegradationHistoryGroupStat struct {
+	GroupID  int64
+	RunCount int64
+	// Names 按首次出现时间升序，同名快照合并成一段。
+	Names []ModelDegradationHistoryGroupNameSpan
+}
+
 // ModelDegradationHistoryVisibility 是检测历史的可见性配置（管理端使用）。
 //
 // 只影响普通用户读取历史时的列表结果；管理员不受影响，仍能看到全量数据。
@@ -572,6 +593,8 @@ type ModelDegradationHistoryVisibility struct {
 	HiddenHosts    []string
 	// Hosts 历史里实际出现过的、按主机归桶的上游（含记录数），供管理端挑选。
 	Hosts []ModelDegradationHistoryHostStat
+	// Groups 历史里实际出现过的分组（含已删除分组）及名称快照时间线。
+	Groups []ModelDegradationHistoryGroupStat
 }
 
 // ModelDegradationHistoryMaintainer 是每日运维清理任务需要的检测历史清理能力。

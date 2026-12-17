@@ -212,8 +212,9 @@ func (r *modelDegradationRepository) GetRun(ctx context.Context, runID int64) (*
 // 没命中分组时按上游主机名归桶。
 //
 // includeHidden=false 时按管理端配置过滤掉隐藏的分组 / 第三方上游记录（普通用户视图），
+// 未命中分组的第三方上游记录只保留 viewerUserID 自己发起的（不是本人看不到），
 // 过滤放在 SQL 里而不是读出来再筛：LIMIT 的口径要保持一致，隐藏记录不能白占名额。
-func (r *modelDegradationRepository) ListRuns(ctx context.Context, limit int, includeHidden bool) ([]service.ModelDegradationRun, error) {
+func (r *modelDegradationRepository) ListRuns(ctx context.Context, limit int, includeHidden bool, viewerUserID int64) ([]service.ModelDegradationRun, error) {
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("model audit repository database is not initialized")
 	}
@@ -224,8 +225,11 @@ func (r *modelDegradationRepository) ListRuns(ctx context.Context, limit int, in
 	// 检测历史墙只展示审核通过的记录：手动轮次默认 approved，
 	// 定时轮次在管理端审核通过前（pending / rejected）对所有人都不出现。
 	visibilityFilter := ` WHERE r.review_status = 'approved'`
+	args := []any{limit}
 	if !includeHidden {
 		visibilityFilter = modelAuditHistoryVisibilityFilter
+		// $2 = 当前查看者 ID：未命中分组的记录只有发起者本人可见。
+		args = append(args, viewerUserID)
 	}
 
 	rows, err := r.db.QueryContext(ctx,
@@ -245,7 +249,7 @@ picked AS (
 `+modelDegradationRunSelect+`
 JOIN picked p ON p.id = r.id
 ORDER BY r.created_at DESC, r.id DESC`,
-		limit,
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list model audit runs: %w", err)

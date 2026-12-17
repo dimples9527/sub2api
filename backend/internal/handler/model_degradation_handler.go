@@ -253,6 +253,14 @@ func (h *ModelDegradationHandler) Get(c *gin.Context) {
 		response.NotFound(c, "检测记录不存在")
 		return
 	}
+	// 未命中分组的第三方上游记录（用户自己填的别人地址测的）：只有发起者本人
+	// 和管理员能看，别人即使猜到记录 ID 也不让看。
+	if run.GroupName == "" &&
+		run.UserID != subject.UserID &&
+		!modelDegradationViewerIsAdmin(c) {
+		response.NotFound(c, "检测记录不存在")
+		return
+	}
 	// 定时轮次在管理端审核通过前只供管理员在定时结果页查看；
 	// 普通用户即使猜到记录 ID 也不能读到待审核/已驳回的结果。
 	if run.TriggerSource == service.ModelDegradationTriggerScheduled &&
@@ -313,7 +321,7 @@ func (h *ModelDegradationHandler) List(c *gin.Context) {
 		}
 	}
 
-	runs, err := h.auditService.List(c.Request.Context(), limit, modelDegradationViewerIsAdmin(c))
+	runs, err := h.auditService.List(c.Request.Context(), limit, modelDegradationViewerIsAdmin(c), subject.UserID)
 	if err != nil {
 		response.InternalError(c, "读取检测历史失败")
 		return
@@ -339,11 +347,27 @@ type modelDegradationHistoryHostStatResponse struct {
 	RunCount int64  `json:"run_count"`
 }
 
+// modelDegradationHistoryGroupNameSpanResponse 一段名称快照（改名时间线的一段）。
+type modelDegradationHistoryGroupNameSpanResponse struct {
+	Name        string    `json:"name"`
+	RunCount    int64     `json:"run_count"`
+	FirstSeenAt time.Time `json:"first_seen_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+}
+
+// modelDegradationHistoryGroupStatResponse 历史里出现过的分组统计（含名称快照时间线）。
+type modelDegradationHistoryGroupStatResponse struct {
+	GroupID  int64                                          `json:"group_id"`
+	RunCount int64                                          `json:"run_count"`
+	Names    []modelDegradationHistoryGroupNameSpanResponse `json:"names"`
+}
+
 // modelDegradationHistoryVisibilityResponse 检测历史可见性配置（管理端）。
 type modelDegradationHistoryVisibilityResponse struct {
-	HiddenGroupIDs []int64                                   `json:"hidden_group_ids"`
-	HiddenHosts    []string                                  `json:"hidden_hosts"`
-	Hosts          []modelDegradationHistoryHostStatResponse `json:"hosts"`
+	HiddenGroupIDs []int64                                    `json:"hidden_group_ids"`
+	HiddenHosts    []string                                   `json:"hidden_hosts"`
+	Hosts          []modelDegradationHistoryHostStatResponse  `json:"hosts"`
+	Groups         []modelDegradationHistoryGroupStatResponse `json:"groups"`
 }
 
 // AdminGetHistoryVisibility 读取检测历史可见性配置（管理端）。
@@ -359,12 +383,29 @@ func (h *ModelDegradationHandler) AdminGetHistoryVisibility(c *gin.Context) {
 		HiddenGroupIDs: config.HiddenGroupIDs,
 		HiddenHosts:    config.HiddenHosts,
 		Hosts:          make([]modelDegradationHistoryHostStatResponse, 0, len(config.Hosts)),
+		Groups:         make([]modelDegradationHistoryGroupStatResponse, 0, len(config.Groups)),
 	}
 	for _, stat := range config.Hosts {
 		resp.Hosts = append(resp.Hosts, modelDegradationHistoryHostStatResponse{
 			Host:     stat.Host,
 			RunCount: stat.RunCount,
 		})
+	}
+	for _, stat := range config.Groups {
+		groupResp := modelDegradationHistoryGroupStatResponse{
+			GroupID:  stat.GroupID,
+			RunCount: stat.RunCount,
+			Names:    make([]modelDegradationHistoryGroupNameSpanResponse, 0, len(stat.Names)),
+		}
+		for _, span := range stat.Names {
+			groupResp.Names = append(groupResp.Names, modelDegradationHistoryGroupNameSpanResponse{
+				Name:        span.Name,
+				RunCount:    span.RunCount,
+				FirstSeenAt: span.FirstSeenAt,
+				LastSeenAt:  span.LastSeenAt,
+			})
+		}
+		resp.Groups = append(resp.Groups, groupResp)
 	}
 	response.Success(c, resp)
 }

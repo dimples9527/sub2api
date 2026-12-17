@@ -543,16 +543,17 @@ func (s *ModelDegradationService) Get(ctx context.Context, runID int64) (*ModelD
 
 // List 读取共享的检测历史（所有人的记录）。
 //
-// includeHidden=false 是普通用户视图：按管理端配置隐藏指定分组 / 第三方上游的记录；
-// true 是管理端视图，返回全量数据（配置只约束普通用户）。
-func (s *ModelDegradationService) List(ctx context.Context, limit int, includeHidden bool) ([]ModelDegradationRun, error) {
+// includeHidden=false 是普通用户视图：按管理端配置隐藏指定分组 / 第三方上游的记录，
+// 未命中分组的记录只保留 viewerUserID 自己的；true 是管理端视图，返回全量数据
+// （配置只约束普通用户）。
+func (s *ModelDegradationService) List(ctx context.Context, limit int, includeHidden bool, viewerUserID int64) ([]ModelDegradationRun, error) {
 	if limit <= 0 {
 		limit = modelDegradationDefaultListLimit
 	}
 	if limit > modelDegradationMaxListLimit {
 		limit = modelDegradationMaxListLimit
 	}
-	return s.repo.ListRuns(ctx, limit, includeHidden)
+	return s.repo.ListRuns(ctx, limit, includeHidden, viewerUserID)
 }
 
 // HistoryVisibility 读取管理端「检测历史可见性」配置：
@@ -567,6 +568,10 @@ func (s *ModelDegradationService) HistoryVisibility(ctx context.Context) (*Model
 	if err != nil {
 		return nil, err
 	}
+	groupStats, err := s.repo.ListHistoryGroupStats(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if groupIDs == nil {
 		groupIDs = []int64{}
 	}
@@ -576,10 +581,14 @@ func (s *ModelDegradationService) HistoryVisibility(ctx context.Context) (*Model
 	if stats == nil {
 		stats = []ModelDegradationHistoryHostStat{}
 	}
+	if groupStats == nil {
+		groupStats = []ModelDegradationHistoryGroupStat{}
+	}
 	return &ModelDegradationHistoryVisibility{
 		HiddenGroupIDs: groupIDs,
 		HiddenHosts:    hosts,
 		Hosts:          stats,
+		Groups:         groupStats,
 	}, nil
 }
 

@@ -42,11 +42,17 @@ function createVisibility(overrides: Partial<{
   hidden_group_ids: number[]
   hidden_hosts: string[]
   hosts: Array<{ host: string; run_count: number }>
+  groups: Array<{
+    group_id: number
+    run_count: number
+    names: Array<{ name: string; run_count: number; first_seen_at: string; last_seen_at: string }>
+  }>
 }> = {}) {
   return {
     hidden_group_ids: [],
     hidden_hosts: [],
     hosts: [],
+    groups: [],
     ...overrides,
   }
 }
@@ -194,6 +200,30 @@ describe('HistoryVisibilityView 列表与开关', () => {
 
     expect(appStoreMock.showError).toHaveBeenCalledWith('boom')
     expect(wrapper.find('.row .toggle').attributes('data-checked')).toBe('true')
+  })
+
+  it('历史里出现过但分组列表中已不存在的分组仍补一行，并展示名称快照', async () => {
+    const wrapper = mountView(
+      [],
+      createVisibility({
+        groups: [
+          {
+            group_id: 180,
+            run_count: 3,
+            names: [{ name: '测试', run_count: 3, first_seen_at: '2026-12-01T00:00:00Z', last_seen_at: '2026-12-10T00:00:00Z' }],
+          },
+        ],
+      })
+    )
+    await flushPromises()
+
+    const rows = wrapper.findAll('.row')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].find('.row-title').text()).toBe('测试')
+
+    await rows[0].find('.toggle').trigger('click')
+    await flushPromises()
+    expect(adminAPIMock.modelDegradation.setModelDegradationHistoryGroupHidden).toHaveBeenCalledWith(180, true)
   })
 
   it('关键词搜索只保留匹配的行', async () => {

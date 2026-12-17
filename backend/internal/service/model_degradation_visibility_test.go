@@ -14,11 +14,16 @@ type historyVisibilityRepoStub struct {
 	hiddenGroups []int64
 	hiddenHosts  []string
 	hostStats    []ModelDegradationHistoryHostStat
+	groupStats   []ModelDegradationHistoryGroupStat
 
 	lastGroupID     int64
 	lastGroupHidden bool
 	lastHost        string
 	lastHostHidden  bool
+}
+
+func (s *historyVisibilityRepoStub) ListHistoryGroupStats(context.Context) ([]ModelDegradationHistoryGroupStat, error) {
+	return s.groupStats, nil
 }
 
 func (s *historyVisibilityRepoStub) ListHiddenHistoryTargets(context.Context) ([]int64, []string, error) {
@@ -103,4 +108,5 @@ func TestHistoryVisibilityReturnsEmptySlices(t *testing.T) {
 	require.Equal(t, []int64{}, config.HiddenGroupIDs)
 	require.Equal(t, []string{}, config.HiddenHosts)
 	require.Equal(t, []ModelDegradationHistoryHostStat{}, config.Hosts)
+	require.Equal(t, []ModelDegradationHistoryGroupStat{}, config.Groups)
 }

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -22,7 +23,9 @@ const modelAuditHistoryHostOfR = `lower(split_part(split_part(split_part(r.base_
 //   - 分组桶：命中的分组在隐藏清单里 → 不下发；
 //   - 主机桶：只有没命中分组的记录才按主机归桶（group_id IS NULL），
 //     所以主机隐藏只作用于这类记录 —— 命中分组的记录仍归在它的分组下，
-//     不会被主机配置误伤（同一个主机可能是平台自身地址，同时也是第三方上游地址）。
+//     不会被主机配置误伤（同一个主机可能是平台自身地址，同时也是第三方上游地址）；
+//   - 未命中分组的第三方上游记录（group_name 为空）：只有发起者本人能看到（$2 是当前查看者 ID）。
+//     这类记录本就是用户自己填别人的地址测出来的，共享给别人没有意义，也不该被别人看到。
 const modelAuditHistoryVisibilityFilter = `
 WHERE r.review_status = 'approved'
 AND NOT EXISTS (
@@ -35,6 +38,10 @@ AND NOT (
         SELECT 1 FROM model_audit_history_hidden_hosts hh
         WHERE hh.host = ` + modelAuditHistoryHostOfR + `
     )
+)
+AND (
+    COALESCE(NULLIF(r.group_name, ''), '') <> ''
+    OR r.user_id = $2
 )`
 
 // ListHiddenHistoryTargets 读取隐藏配置：分组 ID 与上游主机两张清单。
@@ -164,6 +171,62 @@ LIMIT $1`, limit)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate model audit history host stats: %w", err)
+	}
+	return stats, nil
+}
+
+// ListHistoryGroupStats 按分组归集历史里出现过的名称快照：同一分组可能因为改名
+// 留下多段 group_name 快照，每段带首末出现时间与记录数。包含已删除分组 ——
+// 历史记录里的 group_id 是发起时快照，不随分组表删除而消失。
+func (r *modelDegradationRepository) ListHistoryGroupStats(ctx context.Context) ([]service.ModelDegradationHistoryGroupStat, error) {
+	if r == nil || r.db == nil {
+		return nil, fmt.Errorf("model audit repository database is not initialized")
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+SELECT r.group_id,
+       r.group_name,
+       COUNT(*) AS run_count,
+       MIN(r.created_at) AS first_seen_at,
+       MAX(r.created_at) AS last_seen_at
+FROM model_audit_runs r
+WHERE r.review_status = 'approved' AND r.group_id IS NOT NULL AND r.group_name <> ''
+GROUP BY r.group_id, r.group_name
+ORDER BY r.group_id ASC, MIN(r.created_at) ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("list model audit history group stats: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	stats := make([]service.ModelDegradationHistoryGroupStat, 0, 16)
+	indexByGroup := make(map[int64]int)
+	for rows.Next() {
+		var (
+			groupID  int64
+			name     string
+			runCount int64
+			firstAt  time.Time
+			lastAt   time.Time
+		)
+		if err := rows.Scan(&groupID, &name, &runCount, &firstAt, &lastAt); err != nil {
+			return nil, fmt.Errorf("scan model audit history group stat: %w", err)
+		}
+		pos, ok := indexByGroup[groupID]
+		if !ok {
+			pos = len(stats)
+			indexByGroup[groupID] = pos
+			stats = append(stats, service.ModelDegradationHistoryGroupStat{GroupID: groupID})
+		}
+		stats[pos].RunCount += runCount
+		stats[pos].Names = append(stats[pos].Names, service.ModelDegradationHistoryGroupNameSpan{
+			Name:        name,
+			RunCount:    runCount,
+			FirstSeenAt: firstAt,
+			LastSeenAt:  lastAt,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate model audit history group stats: %w", err)
 	}
 	return stats, nil
 }
