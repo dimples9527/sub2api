@@ -31,6 +31,7 @@ export default {
       total: '累计',
       totalPoints: '总积分',
       monthPoints: '月积分',
+      topThree: '第 {rank} 名',
       me: '我',
       updateHint: '榜单每日更新',
       empty: '暂无排行数据'

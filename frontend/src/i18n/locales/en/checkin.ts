@@ -31,6 +31,7 @@ export default {
       total: 'Total',
       totalPoints: 'Points',
       monthPoints: 'Month pts',
+      topThree: 'Rank {rank}',
       me: 'Me',
       updateHint: 'Updated daily',
       empty: 'No ranking data yet'

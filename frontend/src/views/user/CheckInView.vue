@@ -281,7 +281,37 @@
             </div>
           </div>
 
-          <div class="mt-4 grid grid-cols-[30px_minmax(0,1fr)_42px_42px_58px] gap-1 border-b pb-2 text-[10px] opacity-55 cell-divider">
+          <!-- 前三名领奖台（单独置顶展示） -->
+          <div v-if="leaderboard.length" class="podium mt-4 grid grid-cols-3 items-end gap-2">
+            <template v-for="slot in podiumSlots" :key="slot.rank">
+              <div
+                v-if="slot.entry"
+                class="podium-card relative rounded-2xl px-2 pb-3 pt-2.5 text-center"
+                :class="[`podium-${slot.rank}`, { 'is-me': slot.entry.isMe }]"
+                :aria-label="t('checkin.leaderboard.topThree', { rank: slot.rank })"
+              >
+                <span
+                  class="podium-medal mx-auto flex items-center justify-center rounded-full font-bold"
+                  :class="`rank-${slot.rank}`"
+                >
+                  {{ slot.rank }}
+                </span>
+                <p class="mt-1.5 min-w-0 truncate text-[11px] font-semibold" :title="slot.entry.name">
+                  {{ slot.entry.name }}
+                </p>
+                <p class="mt-1 text-base font-bold tabular-nums tone-violet">{{ slot.entry.points }}</p>
+                <p class="text-[10px] opacity-60">
+                  {{ rankTab === 'total' ? t('checkin.leaderboard.totalPoints') : t('checkin.leaderboard.monthPoints') }}
+                </p>
+              </div>
+              <div v-else class="podium-empty" aria-hidden="true"></div>
+            </template>
+          </div>
+
+          <div
+            v-if="restEntries.length"
+            class="mt-4 grid grid-cols-[30px_minmax(0,1fr)_42px_42px_58px] gap-1 border-b pb-2 text-[10px] opacity-55 cell-divider"
+          >
             <span>{{ t('checkin.leaderboard.rank') }}</span>
             <span>{{ t('checkin.leaderboard.user') }}</span>
             <span class="text-right">{{ t('checkin.leaderboard.streak') }}</span>
@@ -293,12 +323,12 @@
 
           <div class="mt-1 flex-1">
             <div
-              v-for="entry in leaderboard"
-              :key="entry.name"
+              v-for="entry in restEntries"
+              :key="entry.rank"
               class="rank-row grid grid-cols-[30px_minmax(0,1fr)_42px_42px_58px] items-center gap-1 py-2 text-xs"
               :class="{ 'is-me': entry.isMe }"
             >
-              <span class="rank-badge" :class="`rank-${Math.min(entry.rank, 4)}`">{{ entry.rank }}</span>
+              <span class="rank-badge rank-plain">{{ entry.rank }}</span>
               <span class="min-w-0 truncate" :title="entry.name">{{ entry.name }}</span>
               <span class="text-right tabular-nums">{{ entry.streak }}{{ t('checkin.unit.day') }}</span>
               <span class="text-right font-semibold tabular-nums">{{ entry.total }}{{ t('checkin.unit.day') }}</span>
@@ -494,6 +524,15 @@ const todayStatusText = computed(() => {
   if (!checkedToday.value) return dailyRangeText.value
   return todayPoints.value > 0 ? `+${pointsText(todayPoints.value)}` : pointsText(0)
 })
+
+// 领奖台按「第 2 名 · 第 1 名 · 第 3 名」排列，第 1 名居中置顶；不足三人时空位留白。
+const podiumSlots = computed(() => [
+  { rank: 2, entry: leaderboard.value.find((entry) => entry.rank === 2) ?? null },
+  { rank: 1, entry: leaderboard.value.find((entry) => entry.rank === 1) ?? null },
+  { rank: 3, entry: leaderboard.value.find((entry) => entry.rank === 3) ?? null }
+])
+
+const restEntries = computed(() => leaderboard.value.filter((entry) => entry.rank > 3))
 
 const accountBalance = computed(() => Number(authStore.user?.balance ?? 0))
 
@@ -929,6 +968,53 @@ onUnmounted(stopQQTimer)
 .rank-2 { color: #fff; background: linear-gradient(135deg, #b8bed0, #8e98ae); }
 .rank-3 { color: #fff; background: linear-gradient(135deg, #d9a37a, #bb7f57); }
 .rank-plain { color: var(--ci-accent); background: var(--ci-accent-soft); }
+
+.podium-card {
+  border: 1px solid var(--ci-line);
+  background: rgba(255, 255, 255, 0.55);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease;
+}
+
+:global(.dark) .podium-card {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.podium-card:hover {
+  transform: translateY(-2px);
+}
+
+.podium-card.is-me {
+  border-color: var(--ci-accent);
+  box-shadow: 0 0 0 3px var(--ci-accent-ring);
+}
+
+.podium-1 {
+  padding-top: 0.85rem;
+  padding-bottom: 0.95rem;
+  border-color: var(--ci-accent-border);
+  background: linear-gradient(180deg, var(--ci-accent-soft), rgba(255, 255, 255, 0.22));
+}
+
+:global(.dark) .podium-1 {
+  background: linear-gradient(180deg, var(--ci-accent-tint-strong), rgba(255, 255, 255, 0.04));
+}
+
+.podium-medal {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+}
+
+.podium-1 .podium-medal {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.podium-empty {
+  min-height: 1px;
+}
 
 .my-rank {
   border: 1px dashed var(--ci-accent-border);
