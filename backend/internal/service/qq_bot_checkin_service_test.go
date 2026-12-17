@@ -224,6 +224,7 @@ func TestQQBotAuthorize(t *testing.T) {
 func TestQQBotBindCodeAndBindFlow(t *testing.T) {
 	ctx := context.Background()
 	svc, repo, _, audit := newQQBotTestFixture()
+	repo.identities[42] = CheckInUserIdentity{Username: "zhongyijun"}
 
 	code, err := svc.CreateBindCode(ctx, 42)
 	if err != nil {
@@ -256,7 +257,7 @@ func TestQQBotBindCodeAndBindFlow(t *testing.T) {
 		t.Fatalf("wrong code reply=%q err=%v", reply, err)
 	}
 	// 正确绑定。
-	if reply, err := svc.HandleBind(ctx, ev, second.Code); err != nil || reply != qqBotBindSuccessReply {
+	if reply, err := svc.HandleBind(ctx, ev, second.Code); err != nil || reply != "【zh****un】"+qqBotBindSuccessReply {
 		t.Fatalf("bind reply=%q err=%v", reply, err)
 	}
 	binding, err := repo.GetBindingByOpenID(ctx, QQBotPlatformOfficial, "OPENID_A")
@@ -274,7 +275,7 @@ func TestQQBotBindCodeAndBindFlow(t *testing.T) {
 	}
 
 	// 群内解绑。
-	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != qqBotUnbindSuccessReply {
+	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != "【zh****un】"+qqBotUnbindSuccessReply {
 		t.Fatalf("unbind reply=%q err=%v", reply, err)
 	}
 	if binding, _ := repo.GetBindingByOpenID(ctx, QQBotPlatformOfficial, "OPENID_A"); binding != nil {
@@ -322,6 +323,7 @@ func TestQQBotCheckInFlow(t *testing.T) {
 	ctx := context.Background()
 	svc, repo, _, audit := newQQBotTestFixture()
 	repo.bindUser("OPENID_C", 55, "GROUP_1")
+	repo.identities[55] = CheckInUserIdentity{Username: "alice_wang"}
 	drainQQBotAudit(audit)
 
 	ev := QQBotEvent{OpenID: "OPENID_C", GroupOpenID: "GROUP_1"}
@@ -329,7 +331,7 @@ func TestQQBotCheckInFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandleCheckIn: %v", err)
 	}
-	if !strings.Contains(reply, "签到成功 +50 积分") || !strings.Contains(reply, "已连续 1 天") || !strings.Contains(reply, "累计获得 50 积分") || !strings.Contains(reply, "再签 6 天可领 600 积分") {
+	if !strings.HasPrefix(reply, "【al****ng】") || !strings.Contains(reply, "签到成功 +50 积分") || !strings.Contains(reply, "已连续 1 天") || !strings.Contains(reply, "累计获得 50 积分") || !strings.Contains(reply, "再签 6 天可领 600 积分") {
 		t.Fatalf("unexpected check-in reply: %q", reply)
 	}
 
@@ -344,7 +346,7 @@ func TestQQBotCheckInFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandleCheckIn repeat: %v", err)
 	}
-	if !strings.Contains(reply, "今天已经签过啦") || !strings.Contains(reply, "已连续 1 天") {
+	if !strings.HasPrefix(reply, "【al****ng】") || !strings.Contains(reply, "今天已经签过啦") || !strings.Contains(reply, "已连续 1 天") {
 		t.Fatalf("unexpected already-checked reply: %q", reply)
 	}
 	if len(drainQQBotAudit(audit)) != 0 {
@@ -363,6 +365,7 @@ func TestQQBotStatusAndBalanceFlow(t *testing.T) {
 	svc, repo, _, _ := newQQBotTestFixture()
 	repo.bindUser("OPENID_D", 88, "GROUP_1")
 	repo.balances[88] = 12.34
+	repo.identities[88] = CheckInUserIdentity{Email: "31851233208@qq.com"}
 
 	unbound := QQBotEvent{OpenID: "OPENID_NONE", GroupOpenID: "GROUP_1"}
 	if reply, err := svc.HandleBalance(ctx, unbound); err != nil || reply != formatQQBotBindGuide("绑定") {
@@ -377,7 +380,7 @@ func TestQQBotStatusAndBalanceFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandleBalance: %v", err)
 	}
-	if reply != "当前账户余额：$12.34" {
+	if reply != "【3185****208@qq.com】当前账户余额：$12.34" {
 		t.Fatalf("unexpected balance reply: %q", reply)
 	}
 	if repo.balanceQueries != 1 {
@@ -387,6 +390,9 @@ func TestQQBotStatusAndBalanceFlow(t *testing.T) {
 	reply, err = svc.HandleStatus(ctx, ev)
 	if err != nil {
 		t.Fatalf("HandleStatus: %v", err)
+	}
+	if !strings.HasPrefix(reply, "【3185****208@qq.com】") {
+		t.Fatalf("status reply %q missing account prefix", reply)
 	}
 	for _, expect := range []string{"今日未签到", "连续 0 天", "累计 0 天", "本月 0 天", "余额 $12.34", "可领"} {
 		if !strings.Contains(reply, expect) {
@@ -538,6 +544,7 @@ type stubQQBotRepo struct {
 	bindingsByUser   map[int64]*QQBotBinding
 	codes            map[string]*stubQQBotBindCode
 	balances         map[int64]float64
+	identities       map[int64]CheckInUserIdentity
 	balanceQueries   int
 	collideNext      bool
 	collisions       int
@@ -550,6 +557,7 @@ func newStubQQBotRepo() *stubQQBotRepo {
 		bindingsByUser:   make(map[int64]*QQBotBinding),
 		codes:            make(map[string]*stubQQBotBindCode),
 		balances:         make(map[int64]float64),
+		identities:       make(map[int64]CheckInUserIdentity),
 	}
 }
 
@@ -637,6 +645,10 @@ func (r *stubQQBotRepo) BindByCode(_ context.Context, platform, code, openID, gr
 	return entry.userID, true, nil
 }
 
+func (r *stubQQBotRepo) GetUserIdentity(_ context.Context, userID int64) (CheckInUserIdentity, error) {
+	return r.identities[userID], nil
+}
+
 func (r *stubQQBotRepo) GetUserBalance(_ context.Context, userID int64) (float64, error) {
 	r.balanceQueries++
 	balance, ok := r.balances[userID]
@@ -644,4 +656,16 @@ func (r *stubQQBotRepo) GetUserBalance(_ context.Context, userID int64) (float64
 		return 0, nil
 	}
 	return balance, nil
+}
+
+func TestQQBotReplyNameFallback(t *testing.T) {
+	if got := qqBotReplyName(CheckInUserIdentity{Username: "zhongyijun", Email: "31851233208@qq.com"}, 7); got != "zh****un" {
+		t.Fatalf("username priority = %q", got)
+	}
+	if got := qqBotReplyName(CheckInUserIdentity{Email: "31851233208@qq.com"}, 7); got != "3185****208@qq.com" {
+		t.Fatalf("email fallback = %q", got)
+	}
+	if got := qqBotReplyName(CheckInUserIdentity{}, 7); got != "用户 7" {
+		t.Fatalf("id fallback = %q", got)
+	}
 }

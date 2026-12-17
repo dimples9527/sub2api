@@ -173,6 +173,24 @@ func (r *qqBotCheckInRepository) GetUserBalance(ctx context.Context, userID int6
 	return balance, nil
 }
 
+// GetUserIdentity 读取账号邮箱/用户名用于群回复前缀展示（只读，不改用户表结构）。
+func (r *qqBotCheckInRepository) GetUserIdentity(ctx context.Context, userID int64) (service.CheckInUserIdentity, error) {
+	var identity service.CheckInUserIdentity
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(email, ''), COALESCE(username, '')
+		FROM users
+		WHERE id = $1 AND deleted_at IS NULL
+		LIMIT 1
+	`, userID).Scan(&identity.Email, &identity.Username)
+	if errors.Is(err, sql.ErrNoRows) {
+		return service.CheckInUserIdentity{}, nil
+	}
+	if err != nil {
+		return service.CheckInUserIdentity{}, err
+	}
+	return identity, nil
+}
+
 func isQQBotUniqueViolation(err error) bool {
 	var pqErr *pq.Error
 	return errors.As(err, &pqErr) && pqErr.Code == "23505"

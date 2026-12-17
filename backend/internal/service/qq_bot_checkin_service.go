@@ -98,6 +98,8 @@ type QQBotCheckInRepository interface {
 	BindByCode(ctx context.Context, platform, code, openID, groupOpenID string, now time.Time) (int64, bool, error)
 	CreateBindCode(ctx context.Context, userID int64, code string, now, expiresAt time.Time) error
 	GetUserBalance(ctx context.Context, userID int64) (float64, error)
+	// GetUserIdentity 返回绑定账号的邮箱/用户名，用于群回复前缀展示。
+	GetUserIdentity(ctx context.Context, userID int64) (CheckInUserIdentity, error)
 }
 
 // QQBotCheckInService 处理 QQ 官方机器人签到、余额查询、绑定与访问控制。
@@ -343,7 +345,7 @@ func (s *QQBotCheckInService) HandleBind(ctx context.Context, event QQBotEvent, 
 		return formatQQBotBindInvalid(bindPrefix), nil
 	}
 	s.recordAudit(userID, "user.qq_bind", ev)
-	return qqBotBindSuccessReply, nil
+	return s.replyPrefix(ctx, userID) + qqBotBindSuccessReply, nil
 }
 
 // HandleCheckIn 处理群内「签到」：为绑定账号执行当日签到并复用现有发奖/防重逻辑。
@@ -363,18 +365,19 @@ func (s *QQBotCheckInService) HandleCheckIn(ctx context.Context, event QQBotEven
 	if binding == nil {
 		return formatQQBotBindGuide(qqBotBindPrefixFor(cfg)), nil
 	}
+	prefix := s.replyPrefix(ctx, binding.UserID)
 	status, points, err := s.checkIn.CheckInByBot(ctx, binding.UserID, ev.OpenID, ev.GroupOpenID)
 	if errors.Is(err, ErrAlreadyCheckedIn) {
 		status, err = s.checkIn.GetStatus(ctx, binding.UserID)
 		if err != nil {
 			return "", err
 		}
-		return formatQQBotAlreadyCheckedIn(status), nil
+		return prefix + formatQQBotAlreadyCheckedIn(status), nil
 	}
 	if err != nil {
 		return "", err
 	}
-	return formatQQBotCheckInSuccess(status, points), nil
+	return prefix + formatQQBotCheckInSuccess(status, points), nil
 }
 
 // HandleStatus 处理群内「查询 / 我的签到」：返回签到状态摘要与余额。
@@ -402,7 +405,7 @@ func (s *QQBotCheckInService) HandleStatus(ctx context.Context, event QQBotEvent
 	if err != nil {
 		return "", err
 	}
-	return formatQQBotStatus(status, balance), nil
+	return s.replyPrefix(ctx, binding.UserID) + formatQQBotStatus(status, balance), nil
 }
 
 // HandleBalance 处理群内「余额 / 查询余额」：严格只读，仅返回绑定账号的余额文案。
@@ -426,7 +429,7 @@ func (s *QQBotCheckInService) HandleBalance(ctx context.Context, event QQBotEven
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("当前账户余额：$%.2f", balance), nil
+	return s.replyPrefix(ctx, binding.UserID) + fmt.Sprintf("当前账户余额：$%.2f", balance), nil
 }
 
 // HandleUnbind 处理群内「解绑」：仅删除当前 openid 的绑定关系。
@@ -454,7 +457,27 @@ func (s *QQBotCheckInService) HandleUnbind(ctx context.Context, event QQBotEvent
 		return qqBotUnbindNotFoundReply, nil
 	}
 	s.recordAudit(binding.UserID, "user.qq_unbind", ev)
-	return qqBotUnbindSuccessReply, nil
+	return s.replyPrefix(ctx, binding.UserID) + qqBotUnbindSuccessReply, nil
+}
+
+// replyPrefix 生成群回复前缀「【脱敏账号】」，身份查询失败时省略前缀以免影响主流程。
+func (s *QQBotCheckInService) replyPrefix(ctx context.Context, userID int64) string {
+	identity, err := s.repo.GetUserIdentity(ctx, userID)
+	if err != nil {
+		return ""
+	}
+	return "【" + qqBotReplyName(identity, userID) + "】"
+}
+
+// qqBotReplyName 优先展示脱敏用户名，其次脱敏邮箱，都为空时回退「用户 ID」。
+func qqBotReplyName(identity CheckInUserIdentity, userID int64) string {
+	if masked := maskCheckInIdentifier(identity.Username); masked != "" {
+		return masked
+	}
+	if masked := maskCheckInEmail(identity.Email); masked != "" {
+		return masked
+	}
+	return formatCheckInUserName(userID)
 }
 
 func isQQBotBindCode(code string) bool {

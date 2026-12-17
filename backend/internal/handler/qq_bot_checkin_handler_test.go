@@ -94,6 +94,9 @@ func (r *handlerQQBotRepo) CreateBindCode(context.Context, int64, string, time.T
 func (r *handlerQQBotRepo) GetUserBalance(context.Context, int64) (float64, error) {
 	return 0, nil
 }
+func (r *handlerQQBotRepo) GetUserIdentity(context.Context, int64) (service.CheckInUserIdentity, error) {
+	return service.CheckInUserIdentity{}, nil
+}
 
 func newQQBotHandlerFixture(t *testing.T, configure func(cfg *service.QQBotCheckInConfig)) (*QQBotCheckInHandler, *handlerSettingRepo) {
 	t.Helper()
