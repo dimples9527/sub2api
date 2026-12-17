@@ -149,6 +149,25 @@
                 {{ t(m.labelKey) }}
               </button>
             </div>
+
+            <div class="mt-5 border-t border-gray-100 pt-5 dark:border-dark-700/50">
+              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                {{ t('theme.appearance.intensityTitle') }}
+              </h3>
+              <p class="input-hint mt-1">{{ t('theme.appearance.intensityHint') }}</p>
+              <div class="tabs mt-3">
+                <button
+                  v-for="item in intensities"
+                  :key="item.value"
+                  type="button"
+                  class="tab flex-1"
+                  :class="{ 'tab-active': themeStore.intensity === item.value }"
+                  @click="themeStore.setIntensity(item.value)"
+                >
+                  {{ t(item.labelKey) }}
+                </button>
+              </div>
+            </div>
           </section>
         </div>
       </div>
@@ -222,6 +241,7 @@ import {
   useThemeStore,
   resolvePalette,
   type ThemeMode,
+  type ThemeIntensity,
   type ThemePreset
 } from '@/stores/theme'
 
@@ -253,6 +273,12 @@ const modes: { value: ThemeMode; labelKey: string }[] = [
   { value: 'system', labelKey: 'theme.appearance.system' },
   { value: 'light', labelKey: 'theme.appearance.light' },
   { value: 'dark', labelKey: 'theme.appearance.dark' }
+]
+
+const intensities: { value: ThemeIntensity; labelKey: string }[] = [
+  { value: 'standard', labelKey: 'theme.appearance.standard' },
+  { value: 'tint', labelKey: 'theme.appearance.tint' },
+  { value: 'vivid', labelKey: 'theme.appearance.vivid' }
 ]
 
 const quickColors = [

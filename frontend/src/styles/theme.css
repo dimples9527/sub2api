@@ -49,3 +49,98 @@ html.theme-transition * {
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+ * 表面染色（surface tint）
+ * --------------------------------------------------------------------------
+ * 让大面积表面（页面 / 侧边栏 / 顶栏 / 卡片）也跟随主题，而不仅是 primary 点缀色。
+ * 由 stores/theme.ts 在 <html> 上设置 data-surface 属性并按强度写入下列变量：
+ *   - 无属性 / standard：以下规则不生效，页面保持原始中性配色（升级零变化）
+ *   - tint：表面淡染主题色，文字保持原色
+ *   - vivid：侧边栏整条深主题渐变 + 白字，页面/顶栏/卡片带主题色调
+ * 变量值为空格分隔的 RGB 通道，便于与 rgb(var(--x) / alpha) 配合。
+ * 本文件在 main.ts 中最后引入且这些规则不在任何 @layer 内，
+ * 因此优先级高于 style.css 中 @layer 的组件样式。
+ * ========================================================================== */
+
+:root {
+  /* 默认值均为中性色，data-surface 未启用时即使被读取也不改变外观 */
+  --surface-page: 249 250 251;
+  --surface-card: 255 255 255;
+  --surface-sidebar: 255 255 255;
+  --surface-sidebar-from: 255 255 255;
+  --surface-sidebar-to: 255 255 255;
+  --surface-header: 255 255 255;
+  --surface-card-border: 243 244 246;
+  --surface-sidebar-fg: 255 255 255;
+}
+
+/* ---- 页面底色（AppLayout 根节点带 .app-surface）---- */
+html[data-surface='tint'] .app-surface,
+html[data-surface='vivid'] .app-surface,
+html[data-surface='tint'] body,
+html[data-surface='vivid'] body {
+  background-color: rgb(var(--surface-page)) !important;
+}
+
+/* ---- 卡片 ---- */
+html[data-surface='tint'] .card,
+html[data-surface='vivid'] .card,
+html[data-surface='tint'] .glass-card,
+html[data-surface='vivid'] .glass-card,
+html[data-surface='tint'] .card-glass,
+html[data-surface='vivid'] .card-glass {
+  background-color: rgb(var(--surface-card)) !important;
+  border-color: rgb(var(--surface-card-border)) !important;
+}
+
+/* ---- 顶栏（保留毛玻璃）---- */
+html[data-surface='tint'] header.glass,
+html[data-surface='vivid'] header.glass {
+  background-color: rgb(var(--surface-header) / 0.9) !important;
+}
+
+/* ---- tint：侧边栏淡染，文字保持原色 ---- */
+html[data-surface='tint'] .sidebar {
+  background-color: rgb(var(--surface-sidebar)) !important;
+}
+
+/* ---- vivid：侧边栏整条深主题渐变 + 浅色文字 ---- */
+html[data-surface='vivid'] .sidebar {
+  background-image: linear-gradient(
+    165deg,
+    rgb(var(--surface-sidebar-from)) 0%,
+    rgb(var(--surface-sidebar-to)) 100%
+  ) !important;
+  background-color: transparent !important;
+  border-right-color: rgb(255 255 255 / 0.12) !important;
+}
+html[data-surface='vivid'] .sidebar-header {
+  border-bottom-color: rgb(255 255 255 / 0.12) !important;
+}
+html[data-surface='vivid'] .sidebar .sidebar-link,
+html[data-surface='vivid'] .sidebar .sidebar-brand-title,
+html[data-surface='vivid'] .sidebar .sidebar-section-title,
+html[data-surface='vivid'] .sidebar .sidebar-section-title-text {
+  color: rgb(var(--surface-sidebar-fg) / 0.88) !important;
+}
+html[data-surface='vivid'] .sidebar .sidebar-brand-title,
+html[data-surface='vivid'] .sidebar .sidebar-brand-title:hover {
+  color: rgb(255 255 255) !important;
+}
+html[data-surface='vivid'] .sidebar .sidebar-link:hover {
+  color: rgb(255 255 255) !important;
+  background-color: rgb(255 255 255 / 0.12) !important;
+}
+html[data-surface='vivid'] .sidebar .sidebar-link-active,
+html[data-surface='vivid'] .sidebar .sidebar-link-active:hover {
+  color: rgb(255 255 255) !important;
+  background-color: rgb(255 255 255 / 0.18) !important;
+}
+html[data-surface='vivid'] .sidebar .sidebar-section-title::after {
+  background: rgb(255 255 255 / 0.18) !important;
+}
+/* 折叠按钮：深底上改为半透明白，避免沿用灰色边框 */
+html[data-surface='vivid'] .sidebar button {
+  border-color: rgb(255 255 255 / 0.18) !important;
+}

@@ -45,7 +45,12 @@ export default {
       darkModeHint: 'Follow your system or stick to light or dark.',
       system: 'System',
       light: 'Light',
-      dark: 'Dark'
+      dark: 'Dark',
+      intensityTitle: 'Tint intensity',
+      intensityHint: 'Control how much the theme color affects pages, sidebar and cards.',
+      standard: 'Standard',
+      tint: 'Soft',
+      vivid: 'Vivid'
     },
     typography: {
       title: 'Text size',

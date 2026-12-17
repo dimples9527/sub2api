@@ -17,6 +17,7 @@ const STORAGE = {
   customColor: 'theme-custom-color',
   mode: 'theme-mode',
   fontSize: 'theme-font-size',
+  intensity: 'theme-intensity',
   legacyTheme: 'theme'
 } as const
 
@@ -25,6 +26,9 @@ type ScaleStep = (typeof SCALE_STEPS)[number]
 type Palette = Record<ScaleStep, string> // 每级为空格分隔的 RGB 通道，如 "20 184 166"
 
 export type ThemeMode = 'system' | 'light' | 'dark'
+
+/** 表面染色强度：standard=仅点缀色 / tint=表面淡染 / vivid=侧边栏整条主题渐变 */
+export type ThemeIntensity = 'standard' | 'tint' | 'vivid'
 
 export interface ThemePreset {
   id: string
@@ -204,6 +208,112 @@ function isValidHex(value: string): boolean {
   return /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value)
 }
 
+// ---------------------------------------------------------------------------
+// 表面色：让大面积表面跟随主题。所有返回值均为空格分隔的 RGB 通道。
+// 对比度策略：
+// - vivid 侧边栏用色板的深阶（800→950），白字在其上对比度充足；
+// - 浅色模式的页面/卡片用极浅阶（50）与白/浅灰混合，深字阅读不受影响；
+// - 深色模式用极深阶（950/900）与深灰混合，浅字阅读不受影响。
+// ---------------------------------------------------------------------------
+
+type Rgb = [number, number, number]
+
+function tripletToRgb(triplet: string): Rgb {
+  const [r, g, b] = triplet.trim().split(/\s+/).map(Number)
+  return [r, g, b]
+}
+
+function rgbToTriplet(rgb: Rgb): string {
+  return rgb.map((n) => Math.round(Math.min(255, Math.max(0, n)))).join(' ')
+}
+
+/** 按比例混合两个 RGB 通道值，weight 为 b 的占比（0~1） */
+function mixTriplets(a: string, b: string, weight: number): string {
+  const [r1, g1, b1] = tripletToRgb(a)
+  const [r2, g2, b2] = tripletToRgb(b)
+  return rgbToTriplet([
+    r1 + (r2 - r1) * weight,
+    g1 + (g2 - g1) * weight,
+    b1 + (b2 - b1) * weight
+  ])
+}
+
+/** 中性色锚点（取自 tailwind 配置，避免硬编码相位偏差） */
+const NEUTRAL = {
+  white: '255 255 255',
+  gray50: '249 250 251',
+  gray100: '243 244 246',
+  dark950: '2 6 23',
+  dark900: '15 23 42',
+  dark700: '30 41 59'
+} as const
+
+export interface SurfaceColors {
+  page: string
+  card: string
+  cardBorder: string
+  header: string
+  sidebar: string
+  sidebarFrom: string
+  sidebarTo: string
+  sidebarFg: string
+}
+
+/**
+ * 按强度与明暗生成表面色。standard 返回 null，表示不启用任何覆盖（升级零变化）。
+ */
+export function generateSurfaces(
+  palette: Palette,
+  dark: boolean,
+  intensity: ThemeIntensity
+): SurfaceColors | null {
+  if (intensity === 'standard') return null
+
+  const p = palette
+  const n = NEUTRAL
+
+  if (dark) {
+    return {
+      page: mixTriplets(n.dark950, p[950], 0.55),
+      card: mixTriplets(n.dark900, p[900], 0.28),
+      cardBorder: mixTriplets(n.dark700, p[800], 0.35),
+      header: mixTriplets(n.dark900, p[950], 0.4),
+      sidebar: mixTriplets(n.dark900, p[950], 0.5),
+      // 深阶渐变 + 白字：vivid 侧边栏在深色下同样清晰
+      sidebarFrom: mixTriplets(p[800], n.dark950, 0.25),
+      sidebarTo: mixTriplets(p[950], n.dark950, 0.35),
+      sidebarFg: n.white
+    }
+  }
+
+  if (intensity === 'tint') {
+    // 柔和：用浅阶（100）透出明确的主题色，但仍保持浅底深字；
+    // 卡片比页面/侧边栏更淡一档，维持层次感。深字对比度不受影响。
+    return {
+      page: mixTriplets(n.gray50, p[100], 0.55),
+      card: mixTriplets(n.white, p[50], 0.72),
+      cardBorder: mixTriplets(n.gray100, p[200], 0.5),
+      header: mixTriplets(n.white, p[100], 0.45),
+      sidebar: mixTriplets(n.white, p[100], 0.55),
+      sidebarFrom: n.white,
+      sidebarTo: n.white,
+      sidebarFg: '55 65 81'
+    }
+  }
+
+  // vivid 浅色：页面/卡片带浅主题色，侧边栏用深阶渐变 + 白字
+  return {
+    page: mixTriplets(n.white, p[50], 0.7),
+    card: mixTriplets(n.white, p[50], 0.32),
+    cardBorder: mixTriplets(n.gray100, p[200], 0.5),
+    header: mixTriplets(n.white, p[50], 0.55),
+    sidebar: mixTriplets(n.white, p[50], 0.5),
+    sidebarFrom: mixTriplets(p[700], p[800], 0.5),
+    sidebarTo: mixTriplets(p[900], p[950], 0.5),
+    sidebarFg: n.white
+  }
+}
+
 function readStored(key: string): string | null {
   try {
     return localStorage.getItem(key)
@@ -233,6 +343,8 @@ export const useThemeStore = defineStore('theme', () => {
   const customColor = ref<string>('')
   const mode = ref<ThemeMode>('system')
   const fontSizeLevel = ref<FontSizeLevel>(0)
+  // 默认 vivid：让主题切换效果明显；用户可在主题工坊切回 standard/tint
+  const intensity = ref<ThemeIntensity>('vivid')
   const initialized = ref(false)
 
   // 避免 MutationObserver 把 store 自己触发的 class 变化误判为外部切换
@@ -251,6 +363,8 @@ export const useThemeStore = defineStore('theme', () => {
 
   const fontSize = computed(() => FONT_SIZES[fontSizeLevel.value])
 
+  const surfaces = computed(() => generateSurfaces(palette.value, resolveDark(), intensity.value))
+
   function systemPrefersDark(): boolean {
     return (
       typeof window !== 'undefined' &&
@@ -265,7 +379,7 @@ export const useThemeStore = defineStore('theme', () => {
     return systemPrefersDark()
   }
 
-  /** 把当前状态写入 DOM（CSS 变量 + dark class + 字号） */
+  /** 把当前状态写入 DOM（CSS 变量 + dark class + 字号 + 表面色） */
   function applyToDom(): void {
     if (typeof document === 'undefined') return
     applying = true
@@ -278,6 +392,23 @@ export const useThemeStore = defineStore('theme', () => {
 
     const dark = resolveDark()
     root.classList.toggle('dark', dark)
+
+    // 表面染色：standard 移除属性使覆盖规则完全不生效；tint/vivid 写入对应变量
+    const surface = generateSurfaces(p, dark, intensity.value)
+    if (surface) {
+      root.setAttribute('data-surface', intensity.value)
+      root.style.setProperty('--surface-page', surface.page)
+      root.style.setProperty('--surface-card', surface.card)
+      root.style.setProperty('--surface-card-border', surface.cardBorder)
+      root.style.setProperty('--surface-header', surface.header)
+      root.style.setProperty('--surface-sidebar', surface.sidebar)
+      root.style.setProperty('--surface-sidebar-from', surface.sidebarFrom)
+      root.style.setProperty('--surface-sidebar-to', surface.sidebarTo)
+      root.style.setProperty('--surface-sidebar-fg', surface.sidebarFg)
+    } else {
+      root.removeAttribute('data-surface')
+    }
+
     // 与旧逻辑共用同一个 key，保证散落在各页面的旧切换读到一致状态
     writeStored(STORAGE.legacyTheme, dark ? 'dark' : 'light')
     // 下一帧释放标记，避免覆盖同步触发的 MutationObserver
@@ -295,6 +426,7 @@ export const useThemeStore = defineStore('theme', () => {
     }
     writeStored(STORAGE.mode, mode.value)
     writeStored(STORAGE.fontSize, String(fontSizeLevel.value))
+    writeStored(STORAGE.intensity, intensity.value)
   }
 
   function applyAndPersist(): void {
@@ -331,11 +463,17 @@ export const useThemeStore = defineStore('theme', () => {
     applyAndPersist()
   }
 
+  function setIntensity(next: ThemeIntensity): void {
+    intensity.value = next
+    applyAndPersist()
+  }
+
   function reset(): void {
     presetId.value = 'default'
     customColor.value = ''
     mode.value = 'system'
     fontSizeLevel.value = 0
+    intensity.value = 'vivid'
     applyAndPersist()
   }
 
@@ -366,6 +504,15 @@ export const useThemeStore = defineStore('theme', () => {
     const storedSize = Number(readStored(STORAGE.fontSize))
     if (Number.isInteger(storedSize) && storedSize >= 0 && storedSize < FONT_SIZES.length) {
       fontSizeLevel.value = storedSize as FontSizeLevel
+    }
+
+    const storedIntensity = readStored(STORAGE.intensity)
+    if (
+      storedIntensity === 'standard' ||
+      storedIntensity === 'tint' ||
+      storedIntensity === 'vivid'
+    ) {
+      intensity.value = storedIntensity
     }
 
     applyToDom()
@@ -413,10 +560,12 @@ export const useThemeStore = defineStore('theme', () => {
     customColor,
     mode,
     fontSizeLevel,
+    intensity,
     initialized,
     currentPreset,
     palette,
     fontSize,
+    surfaces,
     presets: PRESETS,
     fontSizes: FONT_SIZES,
     setPreset,
@@ -424,6 +573,7 @@ export const useThemeStore = defineStore('theme', () => {
     setMode,
     toggleDark,
     setFontSize,
+    setIntensity,
     reset,
     initTheme
   }

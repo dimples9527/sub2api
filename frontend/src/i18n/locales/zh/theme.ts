@@ -45,7 +45,12 @@ export default {
       darkModeHint: '可跟随系统，也可固定使用浅色或深色。',
       system: '跟随系统',
       light: '浅色',
-      dark: '深色'
+      dark: '深色',
+      intensityTitle: '染色强度',
+      intensityHint: '控制主题色对页面、侧边栏和卡片的影响范围。',
+      standard: '标准',
+      tint: '柔和',
+      vivid: '强烈'
     },
     typography: {
       title: '文字大小',
