@@ -40,9 +40,11 @@
 2. 重新构建镜像并重启（以你们实际使用的 compose 文件为准）：
 
    ```bash
-   docker build -t weishaw/sub2api:latest .     # 或你们的构建脚本/CI
+   docker build -t sub2api-custom:local .   # 以你们实际镜像 tag 为准，必须与 sub2api 服务 image 一致
    docker compose -f docker-compose.yml up -d   # local / standalone 同理
    ```
+
+   - 镜像 tag 不要照抄文档/仓库 compose 的 `weishaw/sub2api:latest`；以服务器 `docker images` 与 sub2api 服务的 `image:` 为准（当前为 `sub2api-custom:local`）。
 
    - 如果服务器上的 compose 文件是旧副本，把仓库 `deploy/docker-compose*.yml` 里的
      `qq-bot-gateway` 服务整段同步过去再执行。

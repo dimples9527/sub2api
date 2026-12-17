@@ -2,6 +2,9 @@
 
 > 适用：服务器运行时目录为 `/opt/sub2api/runtime`，使用 Docker Compose 部署，源码由 git 拉取后构建镜像。
 > 功能说明与验收细节见同目录 `QQ_BOT_CHECKIN_CN.md`。
+>
+> **镜像名以服务器实际为准**：当前服务器为 `sub2api-custom:local`（见 `docker images` 与 sub2api 服务的 `image:`）。
+> 仓库 `deploy/docker-compose*.yml` 中的 `weishaw/sub2api:latest` 是仓库自带 compose 的默认标签，不要照抄到你的 runtime compose。
 
 ---
 
@@ -16,7 +19,7 @@
 | QQ 开放平台（q.qq.com） | 必改 | 机器人「开发设置」事件接入方式选 **WebSocket**；已拿到 AppID/AppSecret |
 | 测试群（群主手机 QQ） | 必改 | 机器人可获取**全部群消息** + 允许主动发言（不开也只能 `@机器人 签到`） |
 | sub2api 管理端「签到管理 → QQ 机器人签到」 | 必改（一次性） | 启用、Bot 调用令牌、群白名单、触发词（默认即可） |
-| sub2api `config.yaml` / 手工迁移 / nginx | 不用改 | 迁移 270 随服务启动自动执行；网关走容器内网访问 sub2api，不占公网端口 |
+| sub2api `config.yaml` / 手工迁移 / nginx | 不用改 | 迁移 270/271 随服务启动自动执行；网关走容器内网访问 sub2api，不占公网端口 |
 
 ---
 
@@ -73,7 +76,7 @@ QQBOT_LOG_LEVEL=info
 
 ```yaml
   qq-bot-gateway:
-    image: weishaw/sub2api:latest   # 必须与 sub2api 服务的 image 完全一致
+    image: ${SUB2API_IMAGE:-weishaw/sub2api:latest}   # 与 sub2api 服务共用镜像；runtime/.env 设 SUB2API_IMAGE=sub2api-custom:local
     container_name: sub2api-qq-bot-gateway
     restart: unless-stopped
     security_opt:
@@ -95,18 +98,33 @@ QQBOT_LOG_LEVEL=info
 先确认原文件中 sub2api 的 image 与网络名：
 
 ```bash
-grep -nE '^  sub2api:|image:|networks:' /opt/sub2api/runtime/docker-compose.yml | head -20
+cd /opt/sub2api/runtime
+grep -nE '^  sub2api:|image:|networks:' docker-compose.yml | head -20
+docker images | grep sub2api
 ```
 
-不一致时按实际值替换。
+- 建议直接用仓库最新的 `deploy/docker-compose.local.yml` 覆盖 `/opt/sub2api/runtime/docker-compose.yml`（覆盖前先备份），这样网关服务段不会丢；该文件里 sub2api 与 qq-bot-gateway 的 image 都是 `${SUB2API_IMAGE:-weishaw/sub2api:latest}`，在 runtime `.env` 增加一行：
+  ```ini
+  SUB2API_IMAGE=sub2api-custom:local
+  ```
+  即可让两个服务都使用本服务器的 `sub2api-custom:local` 镜像（`docker-compose.build.yml` 里的 sub2api 覆盖保持原样即可）。
+
+- `image:` 必须与 sub2api 服务里写的完全一致（本服务器列表显示 `sub2api-custom:local`）；如果你不用变量而是手写镜像名，两处都写成 `sub2api-custom:local`。
+- `networks:` 必须与 sub2api 服务所在的网络一致；如果原 sub2api 服务没有写 `networks:`（使用默认网络），网关的 `networks:` 整段也删除，两边留在默认网络即可。
 
 ### 4. 重新构建镜像并重建容器
 
 在源码目录构建镜像（新 `Dockerfile` 已在镜像内同时产出 `/app/qq-bot-gateway`，无需单独构建第二镜像）：
 
 ```bash
-docker build -t weishaw/sub2api:latest .
-# 或使用你们平时的构建脚本/命令
+docker build -t sub2api-custom:local .
+# 或使用你们平时的构建脚本/命令（最终 tag 必须与 sub2api 服务 image 一致）
+```
+
+确认新镜像里确实有网关二进制（应输出 `/app/qq-bot-gateway`）：
+
+```bash
+docker run --rm --entrypoint sh sub2api-custom:local -c 'ls -l /app/qq-bot-gateway'
 ```
 
 到运行时目录重建启动（**必须 `up -d`；`docker compose restart` 不会加载 `.env` 新变量**）：
@@ -116,7 +134,7 @@ cd /opt/sub2api/runtime
 docker compose up -d
 ```
 
-- sub2api 启动时自动执行迁移 `270_create_checkin_qq_bot_tables.sql`（新建 `checkin_qq_bindings`、`checkin_qq_bind_codes`），无需手工建表。
+- sub2api 启动时自动执行迁移 `270_create_checkin_qq_bot_tables.sql`、`271_create_checkin_point_tables.sql`，无需手工建表。
 - 检查：
 
 ```bash

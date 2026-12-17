@@ -16,7 +16,7 @@ services:
   # Sub2API Application
   # ===========================================================================
   sub2api:
-    image: weishaw/sub2api:latest
+    image: ${SUB2API_IMAGE:-weishaw/sub2api:latest}
     container_name: sub2api
     restart: unless-stopped
     security_opt:
@@ -240,7 +240,7 @@ services:
   # 未配置时容器进入待命状态，不影响 sub2api 启动。
   # ===========================================================================
   qq-bot-gateway:
-    image: weishaw/sub2api:latest
+    image: ${SUB2API_IMAGE:-weishaw/sub2api:latest}
     container_name: sub2api-qq-bot-gateway
     restart: unless-stopped
     security_opt:
