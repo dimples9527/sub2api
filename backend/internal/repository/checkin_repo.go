@@ -79,9 +79,10 @@ func (r *checkInRepository) ListRecentDatesByUsers(ctx context.Context, userIDs 
 }
 
 func (r *checkInRepository) Rank(ctx context.Context, period string, limit int) ([]service.CheckInRankRow, error) {
-	orderColumn := "total"
+	// 榜单按积分倒序：总榜按累计总积分、月榜按本月积分；并列时看对应周期签到天数，再按用户 ID 稳定排序。
+	orderBy := "total_points DESC, total DESC, user_id ASC"
 	if period == "month" {
-		orderColumn = "month"
+		orderBy = "month_points DESC, month DESC, user_id ASC"
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT user_id, total, month, total_points, month_points
@@ -94,7 +95,7 @@ func (r *checkInRepository) Rank(ctx context.Context, period string, limit int) 
 			FROM checkin_records
 			GROUP BY user_id
 		) aggregated
-		ORDER BY `+orderColumn+` DESC, total DESC, total_points DESC, user_id ASC
+		ORDER BY `+orderBy+`
 		LIMIT $1
 	`, limit)
 	if err != nil {
@@ -114,18 +115,20 @@ func (r *checkInRepository) Rank(ctx context.Context, period string, limit int) 
 }
 
 func (r *checkInRepository) RankOfUser(ctx context.Context, userID int64, period string) (int, error) {
-	orderColumn := "total"
+	orderBy := "total_points DESC, total DESC, user_id ASC"
 	if period == "month" {
-		orderColumn = "month"
+		orderBy = "month_points DESC, month DESC, user_id ASC"
 	}
 	var rank int
 	err := r.db.QueryRowContext(ctx, `
 		SELECT COALESCE(MAX(rank), 0) FROM (
-			SELECT user_id, ROW_NUMBER() OVER (ORDER BY `+orderColumn+` DESC, total DESC, user_id ASC) AS rank
+			SELECT user_id, ROW_NUMBER() OVER (ORDER BY `+orderBy+`) AS rank
 			FROM (
 				SELECT user_id,
 				       COUNT(*)::int AS total,
-				       COUNT(*) FILTER (WHERE checkin_date >= date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'))::date)::int AS month
+				       COUNT(*) FILTER (WHERE checkin_date >= date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'))::date)::int AS month,
+				       COALESCE(SUM(points_awarded), 0)::bigint AS total_points,
+				       COALESCE(SUM(points_awarded) FILTER (WHERE checkin_date >= date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'))::date), 0)::bigint AS month_points
 				FROM checkin_records
 				GROUP BY user_id
 			) aggregated
