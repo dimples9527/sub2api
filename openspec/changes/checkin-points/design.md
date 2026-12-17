@@ -187,6 +187,17 @@ COMMIT
 - 前端：typecheck、eslint、i18n 完整性、useCheckIn 单测、构建；
 - QQ 网关：回复文案更新相关单测（若在服务层拼装则只改服务单测）。
 
+## 8.1 积分流水查询接口（追加）
+
+- 表 `checkin_point_ledger` 在签到（`kind='checkin'`，delta>0）与兑换（`kind='redeem'`，delta<0，`amount` 为到账金额）时写入，含 `balance_after`、`created_at`；唯一索引 `checkin_point_ledger_checkin_day_key` 防重复签到。
+- 新增 `GET /api/v1/check-in/points/ledger`，查询参数 `page`（默认 1）、`page_size`（默认 20，钳制 1–100）；返回：
+  - `items`：`id/delta/balance_after/kind/ref/amount/created_at`（`created_at` 已转 Asia/Shanghai `YYYY-MM-DD HH:MM:SS`）；
+  - `total/page/page_size`；
+  - `points_balance`（账户余额）、`points_earned`（`SUM(delta) WHERE kind=checkin`）、`points_redeemed`（`SUM(-delta) WHERE kind=redeem`）。
+- 查询按 `created_at DESC, id DESC` 排序，`LIMIT/OFFSET` 参数化；汇总与账户余额分别取，账户不存在返回 0。
+- 前端在弹窗内按 `kind` 做当前页筛选（全部/签到获得/兑换消耗）、按日期分组展示；后端不提供服务端筛选（数据量小、仅当前页）。
+- 榜单展示数量：后端 `GetLeaderboard` 固定 `Rank(ctx, period, 20)` 只取 Top 20；前端渲染返回条目，自己不在榜时底部单列「我的排名」；副标题提示「仅显示前 20 名」。避免全员榜单随用户数增长无限拉长。
+
 ## 9. 风险与对策
 
 | 风险 | 对策 |

@@ -20,7 +20,7 @@ func NewCheckInRepository(db *sql.DB) service.CheckInRepository {
 
 func (r *checkInRepository) ListRecords(ctx context.Context, userID int64) ([]service.CheckInRecord, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT user_id, to_char(checkin_date, 'YYYY-MM-DD'), reward, points_awarded
+		SELECT user_id, to_char(checkin_date, 'YYYY-MM-DD'), reward, points_awarded, is_makeup
 		FROM checkin_records
 		WHERE user_id = $1
 		ORDER BY checkin_date ASC
@@ -33,7 +33,7 @@ func (r *checkInRepository) ListRecords(ctx context.Context, userID int64) ([]se
 	records := make([]service.CheckInRecord, 0)
 	for rows.Next() {
 		var record service.CheckInRecord
-		if err := rows.Scan(&record.UserID, &record.Date, &record.Reward, &record.PointsAwarded); err != nil {
+		if err := rows.Scan(&record.UserID, &record.Date, &record.Reward, &record.PointsAwarded, &record.IsMakeup); err != nil {
 			return nil, err
 		}
 		records = append(records, record)

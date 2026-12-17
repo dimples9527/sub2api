@@ -34,6 +34,7 @@ export default {
       topThree: 'Rank {rank}',
       me: 'Me',
       updateHint: 'Updated daily',
+      limitHint: 'Top {count} only',
       empty: 'No ranking data yet'
     },
     calendar: {
@@ -87,6 +88,8 @@ export default {
       title: 'Redeem points',
       rateHint: '{points} points = {amount} balance; redeem in multiples of {step}',
       all: 'All',
+      quickLabel: 'Quick pick',
+      ledgerLink: 'History',
       estimate: 'You will receive: {amount}',
       currentBalance: 'Account balance: {balance}',
       action: 'Redeem',
@@ -94,6 +97,29 @@ export default {
       success: 'Redeemed {points} for +{amount}',
       failed: 'Redemption failed. Please try again later.',
       localOnly: 'Points redemption is available after connecting to the server.'
+    },
+    ledger: {
+      title: 'Points history',
+      subtitle: 'Every check-in reward and redemption, all in one place',
+      close: 'Close',
+      balance: 'Current points',
+      earned: 'Total earned',
+      redeemed: 'Total redeemed',
+      filterAll: 'All',
+      filterEarned: 'Check-ins',
+      filterRedeemed: 'Redemptions',
+      today: 'Today',
+      yesterday: 'Yesterday',
+      checkinTitle: 'Daily check-in',
+      redeemTitle: 'Redeemed for balance',
+      randomReward: 'Random reward',
+      amountArrived: '+{amount} credited',
+      balanceAfter: 'Balance',
+      empty: 'No records yet',
+      loading: 'Loading…',
+      pageInfo: 'Page {page} / {total} · {count} records',
+      prev: 'Prev',
+      next: 'Next'
     },
     qqBind: {
       title: 'QQ group check-in',
@@ -115,6 +141,39 @@ export default {
       copyFailed: 'Copy failed. Please type it manually.',
       codeFailed: 'Failed to generate bind code. Please try again later.',
       codeExpired: 'Bind code expired. Please generate a new one.'
+    },
+    engagement: {
+      makeupShort: 'Makeup',
+      makeupHint: 'Click to make up this day using points and restore your streak',
+      makeupSuccess: 'Made up successfully, {cost} points used',
+      makeupFailed: 'Make-up failed. Please try again later.',
+      fullMonthTitle: 'Monthly perfect attendance',
+      fullMonthReward: 'Reward: {points} points',
+      claimed: 'Claimed',
+      remaining: '{days} days to go',
+      drawTitle: 'Lucky wheel',
+      drawSub: 'Checked in! Spin to multiply your points',
+      drawing: 'Spinning…',
+      drawDone: 'Collect reward',
+      drawResult: 'You got {label} and {extra} bonus points',
+      drawFailed: 'Draw failed. Please try again later.',
+      achievementsTitle: 'Achievements · Yearly heatmap',
+      heatmapTitle: 'Yearly check-in heatmap',
+      signed: 'Signed',
+      unsigned: 'Not signed',
+      less: 'Less',
+      more: 'More'
+    },
+    poster: {
+      generate: 'Share poster',
+      title: 'My check-in achievements',
+      streakUnit: 'day streak',
+      total: 'Total',
+      points: 'Points',
+      slogan: 'Keep checking in, redeem points for rewards',
+      scanHint: 'Scan to join check-in',
+      generating: 'Generating poster…',
+      download: 'Download poster'
     }
   }
 }

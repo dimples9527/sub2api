@@ -63,6 +63,48 @@ func (r *stubCheckInRepo) RedeemPoints(_ context.Context, userID int64, points i
 	return r.points[userID], amount, r.balances[userID], nil
 }
 
+func (r *stubCheckInRepo) MakeupCheckIn(_ context.Context, userID int64, date string, cost int64, _ int, _ map[string]bool) (MakeupResult, error) {
+	for _, rec := range r.records[userID] {
+		if rec.Date == date {
+			return MakeupResult{}, ErrMakeupAlreadyChecked
+		}
+	}
+	if r.points[userID] < cost {
+		return MakeupResult{}, ErrCheckInPointsInsufficient
+	}
+	r.points[userID] -= cost
+	r.records[userID] = append(r.records[userID], CheckInRecord{UserID: userID, Date: date, IsMakeup: true})
+	return MakeupResult{Date: date, PointsCost: cost, PointsBalance: r.points[userID], MakeupsUsed: 1}, nil
+}
+func (r *stubCheckInRepo) CountMakeupsInMonth(_ context.Context, _ int64, _ string) (int, error) {
+	return 0, nil
+}
+func (r *stubCheckInRepo) ApplyLuckyDraw(_ context.Context, userID int64, _ string, basePoints int64, multiplier float64) (int64, error) {
+	extra := int64(float64(basePoints) * (multiplier - 1))
+	r.points[userID] += extra
+	return extra, nil
+}
+func (r *stubCheckInRepo) HasLuckyDraw(_ context.Context, _ int64, _ string) (bool, error) {
+	return false, nil
+}
+func (r *stubCheckInRepo) GrantFullMonthReward(_ context.Context, userID int64, _ string, points int64) (bool, error) {
+	r.points[userID] += points
+	return true, nil
+}
+func (r *stubCheckInRepo) ListCheckInDates(_ context.Context, userID int64) ([]string, error) {
+	dates := make([]string, 0, len(r.records[userID]))
+	for _, rec := range r.records[userID] {
+		dates = append(dates, rec.Date)
+	}
+	return dates, nil
+}
+func (r *stubCheckInRepo) ListPointsLedger(_ context.Context, _ int64, offset, limit int) ([]CheckInPointsLedgerEntry, int64, error) {
+	return []CheckInPointsLedgerEntry{}, 0, nil
+}
+func (r *stubCheckInRepo) PointsLedgerSummary(_ context.Context, userID int64) (int64, int64, int64, error) {
+	return r.points[userID], 0, 0, nil
+}
+
 func (r *stubCheckInRepo) ListUserIdentities(_ context.Context, userIDs []int64) (map[int64]CheckInUserIdentity, error) {
 	result := make(map[int64]CheckInUserIdentity, len(userIDs))
 	for _, id := range userIDs {
@@ -329,5 +371,84 @@ func TestMaskCheckInEmailAndIdentifier(t *testing.T) {
 	}
 	if got := maskCheckInIdentifier("x"); got != "x****" {
 		t.Fatalf("mask single username = %q", got)
+	}
+}
+
+func TestCheckInEngagementConfigDefaults(t *testing.T) {
+	cfg := DefaultCheckInEngagementConfig()
+	if cfg.MakeupPointsCost != 200 || cfg.MakeupPerMonth != 2 || cfg.MakeupMaxDays != 3 {
+		t.Fatalf("unexpected makeup defaults: %+v", cfg)
+	}
+	if cfg.FullMonthPoints != 1000 {
+		t.Fatalf("full month points = %d, want 1000", cfg.FullMonthPoints)
+	}
+	if len(cfg.LuckyDrawOptions) != 4 {
+		t.Fatalf("lucky options = %d, want 4", len(cfg.LuckyDrawOptions))
+	}
+	if _, err := normalizeCheckInEngagementConfig(cfg); err != nil {
+		t.Fatalf("default config invalid: %v", err)
+	}
+	bad := DefaultCheckInEngagementConfig()
+	bad.LuckyDrawOptions[0].Weight = -1
+	if _, err := normalizeCheckInEngagementConfig(bad); err == nil {
+		t.Fatal("expected error for invalid lucky weight")
+	}
+}
+
+func TestPickLuckyOption(t *testing.T) {
+	opts := DefaultCheckInEngagementConfig().LuckyDrawOptions
+	counts := map[float64]int{}
+	for i := 0; i < 20000; i++ {
+		counts[pickLuckyOption(opts).Multiplier]++
+	}
+	if counts[1] == 0 || counts[1.5] == 0 || counts[2] == 0 || counts[3] == 0 {
+		t.Fatalf("some options never picked: %+v", counts)
+	}
+	if !(counts[1] > counts[1.5] && counts[1.5] > counts[2] && counts[2] > counts[3]) {
+		t.Fatalf("probability order wrong: %+v", counts)
+	}
+}
+
+func TestMakeupStreakOnDate(t *testing.T) {
+	dates := []string{"2026-12-10", "2026-12-11", "2026-12-12", "2026-12-14"}
+	if got := makeupStreakOnDate(dates, "2026-12-12"); got != 3 {
+		t.Fatalf("streak on 12-12 = %d, want 3", got)
+	}
+	if got := makeupStreakOnDate(dates, "2026-12-13"); got != 0 {
+		t.Fatalf("streak on 12-13 = %d, want 0 (not signed)", got)
+	}
+	if got := makeupStreakOnDate(dates, "2026-12-14"); got != 1 {
+		t.Fatalf("streak on 12-14 = %d, want 1", got)
+	}
+}
+
+func TestMakeupCheckInValidation(t *testing.T) {
+	repo := newStubCheckInRepo()
+	repo.points[1] = 1000
+	svc := NewCheckInService(repo, nil, newStubSettingRepo(), nil)
+	ctx := context.Background()
+	today := time.Now().In(checkInLocation)
+
+	// 今天不可补
+	if _, err := svc.MakeupCheckIn(ctx, 1, checkInDateKey(today)); err != ErrMakeupOutOfRange {
+		t.Fatalf("today makeup err = %v, want out of range", err)
+	}
+	// 太旧不可补
+	old := today.AddDate(0, 0, -10).Format("2006-01-02")
+	if _, err := svc.MakeupCheckIn(ctx, 1, old); err != ErrMakeupOutOfRange {
+		t.Fatalf("old makeup err = %v, want out of range", err)
+	}
+	// 合法补签
+	valid := today.AddDate(0, 0, -1).Format("2006-01-02")
+	repo.records[1] = append(repo.records[1], CheckInRecord{UserID: 1, Date: valid})
+	if _, err := svc.MakeupCheckIn(ctx, 1, valid); err != ErrMakeupAlreadyChecked {
+		t.Fatalf("duplicate makeup err = %v, want already", err)
+	}
+	// 积分不足
+	repo2 := newStubCheckInRepo()
+	repo2.points[1] = 10
+	svc2 := NewCheckInService(repo2, nil, newStubSettingRepo(), nil)
+	if _, err := svc2.MakeupCheckIn(ctx, 1, valid); err != ErrCheckInPointsInsufficient {
+		t.Fatalf("insufficient makeup err = %v", err)
 	}
 }

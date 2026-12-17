@@ -4,9 +4,80 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
+
+// ListPointsLedger 分页返回用户的积分流水（时间倒序、同时间按 id 倒序），以及满足条件的总条数。
+func (r *checkInRepository) ListPointsLedger(ctx context.Context, userID int64, offset, limit int) ([]service.CheckInPointsLedgerEntry, int64, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM checkin_point_ledger WHERE user_id = $1
+	`, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, delta, balance_after, kind, ref, COALESCE(amount, 0), created_at
+		FROM checkin_point_ledger
+		WHERE user_id = $1
+		ORDER BY created_at DESC, id DESC
+		LIMIT $2 OFFSET $3
+	`, userID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]service.CheckInPointsLedgerEntry, 0, limit)
+	for rows.Next() {
+		var item service.CheckInPointsLedgerEntry
+		var createdAt time.Time
+		if err := rows.Scan(&item.ID, &item.Delta, &item.BalanceAfter, &item.Kind, &item.Ref, &item.Amount, &createdAt); err != nil {
+			return nil, 0, err
+		}
+		item.CreatedAt = createdAt.In(time.FixedZone("Asia/Shanghai", 8*3600)).Format("2006-01-02 15:04:05")
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// PointsLedgerSummary 返回积分账户余额、累计获得与累计消耗积分。
+// 累计值直接从流水按 kind 聚合，账户不存在时返回全 0。
+func (r *checkInRepository) PointsLedgerSummary(ctx context.Context, userID int64) (balance, earned, redeemed int64, err error) {
+	var accountBalance int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(points), 0) FROM checkin_point_accounts WHERE user_id = $1
+	`, userID).Scan(&accountBalance); err != nil {
+		return 0, 0, 0, err
+	}
+
+	var earnedPoints, redeemedPoints int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT
+			COALESCE(SUM(delta) FILTER (WHERE kind = 'checkin'), 0),
+			COALESCE(SUM(-delta) FILTER (WHERE kind = 'redeem'), 0)
+		FROM checkin_point_ledger
+		WHERE user_id = $1
+	`, userID).Scan(&earnedPoints, &redeemedPoints); err != nil {
+		return 0, 0, 0, err
+	}
+	return accountBalance, earnedPoints, redeemedPoints, nil
+}
 
 // CheckInWithPoints 在同一事务内写入签到记录（reward=0, points_awarded=points）、
 // 增加积分账户并写签到积分流水。唯一索引保证同一用户同一天只成功一次。

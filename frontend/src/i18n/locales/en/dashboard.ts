@@ -56,7 +56,9 @@ export default {
     viewUsage: 'View Usage',
     checkDetailedLogs: 'Check detailed usage logs',
     redeemCode: 'Redeem Code',
-    addBalanceWithCode: 'Add balance with a code'
+    addBalanceWithCode: 'Add balance with a code',
+    dailyCheckIn: 'Daily Check-in',
+    dailyCheckInDesc: 'Earn 50–100 points to redeem for balance'
   },
 
   // Groups (shared)

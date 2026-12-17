@@ -27,6 +27,11 @@ func RegisterCheckInRoutes(
 		checkIn.GET("/leaderboard", h.CheckIn.GetLeaderboard)
 		checkIn.POST("", h.CheckIn.CheckIn)
 		checkIn.POST("/points/redeem", h.CheckIn.RedeemPoints)
+		checkIn.GET("/points/ledger", h.CheckIn.GetPointsLedger)
+		checkIn.POST("/makeup", h.CheckIn.MakeupCheckIn)
+		checkIn.POST("/lucky-draw", h.CheckIn.LuckyDraw)
+		checkIn.GET("/engagement", h.CheckIn.GetEngagementData)
+		checkIn.GET("/full-month", h.CheckIn.GetFullMonthStatus)
 		// QQ 群签到：绑定码生成、绑定状态、解绑（登录用户本人操作）。
 		checkIn.POST("/qq/bind-code", h.QQBotCheckIn.CreateBindCode)
 		checkIn.GET("/qq/binding", h.QQBotCheckIn.GetBinding)

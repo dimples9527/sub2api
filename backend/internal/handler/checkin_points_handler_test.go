@@ -51,6 +51,46 @@ func (r *handlerCheckInRepo) RedeemPoints(_ context.Context, userID int64, point
 	r.balances[userID] += amount
 	return r.points[userID], amount, r.balances[userID], nil
 }
+func (r *handlerCheckInRepo) MakeupCheckIn(_ context.Context, userID int64, date string, cost int64, _ int, _ map[string]bool) (service.MakeupResult, error) {
+	for _, rec := range r.records[userID] {
+		if rec.Date == date {
+			return service.MakeupResult{}, service.ErrMakeupAlreadyChecked
+		}
+	}
+	if r.points[userID] < cost {
+		return service.MakeupResult{}, service.ErrCheckInPointsInsufficient
+	}
+	r.points[userID] -= cost
+	return service.MakeupResult{Date: date, PointsCost: cost, PointsBalance: r.points[userID], MakeupsUsed: 1}, nil
+}
+func (r *handlerCheckInRepo) CountMakeupsInMonth(_ context.Context, _ int64, _ string) (int, error) {
+	return 0, nil
+}
+func (r *handlerCheckInRepo) ApplyLuckyDraw(_ context.Context, userID int64, _ string, base int64, mult float64) (int64, error) {
+	extra := int64(float64(base) * (mult - 1))
+	r.points[userID] += extra
+	return extra, nil
+}
+func (r *handlerCheckInRepo) HasLuckyDraw(_ context.Context, _ int64, _ string) (bool, error) {
+	return false, nil
+}
+func (r *handlerCheckInRepo) GrantFullMonthReward(_ context.Context, userID int64, _ string, points int64) (bool, error) {
+	r.points[userID] += points
+	return true, nil
+}
+func (r *handlerCheckInRepo) ListCheckInDates(_ context.Context, userID int64) ([]string, error) {
+	dates := make([]string, 0, len(r.records[userID]))
+	for _, rec := range r.records[userID] {
+		dates = append(dates, rec.Date)
+	}
+	return dates, nil
+}
+func (r *handlerCheckInRepo) ListPointsLedger(_ context.Context, _ int64, offset, limit int) ([]service.CheckInPointsLedgerEntry, int64, error) {
+	return []service.CheckInPointsLedgerEntry{}, 0, nil
+}
+func (r *handlerCheckInRepo) PointsLedgerSummary(_ context.Context, userID int64) (int64, int64, int64, error) {
+	return r.points[userID], 0, 0, nil
+}
 func (r *handlerCheckInRepo) ListUserIdentities(context.Context, []int64) (map[int64]service.CheckInUserIdentity, error) {
 	return map[int64]service.CheckInUserIdentity{}, nil
 }
@@ -124,4 +164,56 @@ func TestCheckInRedeemPointsEndpoint(t *testing.T) {
 	// 非法请求体 → 400
 	recorder = doCheckInRedeemRequest(t, h, 7, `{"points":"abc"}`)
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
+}
+
+func TestCheckInPointsLedgerEndpoint(t *testing.T) {
+	repo := &handlerCheckInRepo{
+		records:  map[int64][]service.CheckInRecord{},
+		points:   map[int64]int64{7: 2350},
+		balances: map[int64]float64{},
+	}
+	svc := service.NewCheckInService(repo, nil, newHandlerSettingRepo(), nil)
+	h := NewCheckInHandler(svc)
+
+	call := func(userID int64, query string) *httptest.ResponseRecorder {
+		t.Helper()
+		gin.SetMode(gin.TestMode)
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		url := "/api/v1/check-in/points/ledger"
+		if query != "" {
+			url += "?" + query
+		}
+		c.Request = httptest.NewRequest(http.MethodGet, url, nil)
+		if userID > 0 {
+			c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: userID})
+		}
+		h.GetPointsLedger(c)
+		return recorder
+	}
+
+	// 未登录 → 401
+	require.Equal(t, http.StatusUnauthorized, call(0, "").Code)
+
+	// 正常返回，含三项汇总与空列表
+	recorder := call(7, "page=1&page_size=20")
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var envelope struct {
+		Code int `json:"code"`
+		Data struct {
+			Items          []service.CheckInPointsLedgerEntry `json:"items"`
+			Total          int64                              `json:"total"`
+			Page           int                                `json:"page"`
+			PageSize       int                                `json:"page_size"`
+			PointsBalance  int64                              `json:"points_balance"`
+			PointsEarned   int64                              `json:"points_earned"`
+			PointsRedeemed int64                              `json:"points_redeemed"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &envelope))
+	require.Equal(t, 0, envelope.Code)
+	require.Equal(t, 1, envelope.Data.Page)
+	require.Equal(t, 20, envelope.Data.PageSize)
+	require.Equal(t, int64(2350), envelope.Data.PointsBalance)
+	require.NotNil(t, envelope.Data.Items)
 }

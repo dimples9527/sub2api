@@ -127,3 +127,39 @@ func (s *CheckInService) recordPointsRedeemAudit(userID int64, points int64, amo
 		},
 	})
 }
+
+// GetPointsLedger 返回用户的积分流水明细及三项汇总。
+// page 从 1 开始，pageSize 限制在 1–100，默认 20。
+func (s *CheckInService) GetPointsLedger(ctx context.Context, userID int64, page, pageSize int) (*CheckInPointsLedger, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	offset := (page - 1) * pageSize
+
+	items, total, err := s.repo.ListPointsLedger(ctx, userID, offset, pageSize)
+	if err != nil {
+		return nil, err
+	}
+	balance, earned, redeemed, err := s.repo.PointsLedgerSummary(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []CheckInPointsLedgerEntry{}
+	}
+	return &CheckInPointsLedger{
+		Items:          items,
+		Total:          total,
+		Page:           page,
+		PageSize:       pageSize,
+		PointsBalance:  balance,
+		PointsEarned:   earned,
+		PointsRedeemed: redeemed,
+	}, nil
+}

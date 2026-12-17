@@ -56,7 +56,9 @@ export default {
     viewUsage: '查看使用记录',
     checkDetailedLogs: '查看详细的使用日志',
     redeemCode: '兑换码',
-    addBalanceWithCode: '使用兑换码充值'
+    addBalanceWithCode: '使用兑换码充值',
+    dailyCheckIn: '每日签到',
+    dailyCheckInDesc: '签到领 50–100 积分，可兑换余额'
   },
 
   // Groups (shared)

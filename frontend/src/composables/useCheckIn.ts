@@ -1,13 +1,24 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   checkInNow,
+  getCheckInEngagement,
   getCheckInLeaderboard,
+  getCheckInPointsLedger,
   getCheckInStatus,
+  luckyDraw,
+  makeupCheckIn,
   redeemCheckInPoints,
+  type Achievement,
   type CheckInLeaderboard,
+  type CheckInLedgerEntry,
   type CheckInMilestone,
+  type CheckInPointsLedger,
   type CheckInRedeemResult,
-  type CheckInStatus
+  type CheckInStatus,
+  type EngagementData,
+  type FullMonthStatus,
+  type LuckyDrawResult,
+  type MakeupResult
 } from '@/api/checkin'
 import { useAuthStore } from '@/stores/auth'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -25,6 +36,10 @@ export const DEFAULT_DAILY_POINTS_MAX = 100
 export const DEFAULT_EXCHANGE_POINTS_PER_UNIT = 1000
 export const DEFAULT_MIN_REDEEM_POINTS = 100
 export const DEFAULT_REDEEM_STEP_POINTS = 100
+/** 榜单最多展示条数（与后端 Top N 保持一致，用于文案提示） */
+export const LEADERBOARD_LIMIT = 20
+/** 积分流水弹窗每页条数 */
+export const LEDGER_PAGE_SIZE = 20
 
 export interface CalendarCell {
   key: string
@@ -171,6 +186,26 @@ export function useCheckIn() {
   const redeeming = ref(false)
   const refreshing = ref(false)
 
+  // 积分流水明细
+  const ledgerOpen = ref(false)
+  const ledgerLoading = ref(false)
+  const ledgerItems = ref<CheckInLedgerEntry[]>([])
+  const ledgerTotal = ref(0)
+  const ledgerPage = ref(1)
+  const ledgerSummary = ref<Pick<CheckInPointsLedger, 'points_balance' | 'points_earned' | 'points_redeemed'>>({
+    points_balance: 0,
+    points_earned: 0,
+    points_redeemed: 0
+  })
+
+  // 互动功能：补签 / 转盘 / 成就 / 热力图 / 满勤
+  const engagement = ref<EngagementData | null>(null)
+  const makeupBusy = ref(false)
+  const drawBusy = ref(false)
+  const achievements = computed<Achievement[]>(() => engagement.value?.achievements ?? [])
+  const heatmap = computed<Record<string, number>>(() => engagement.value?.heatmap ?? {})
+  const fullMonth = computed<FullMonthStatus | null>(() => engagement.value?.full_month ?? null)
+
   const todayKey = computed(() => serverStatus.value?.today || toDateKey(new Date()))
   const localStreak = computed(() => calculateStreak(records.value))
   const localMonthDays = computed(() => records.value.filter((key) => key.startsWith(todayKey.value.slice(0, 7))).length)
@@ -295,11 +330,49 @@ export function useCheckIn() {
     }
   }
 
+  async function loadLedger(page = 1): Promise<void> {
+    if (isLocalMode.value) return
+    ledgerLoading.value = true
+    try {
+      const data = await getCheckInPointsLedger(page, LEDGER_PAGE_SIZE)
+      ledgerItems.value = data.items ?? []
+      ledgerTotal.value = data.total ?? 0
+      ledgerPage.value = data.page ?? page
+      ledgerSummary.value = {
+        points_balance: data.points_balance ?? 0,
+        points_earned: data.points_earned ?? 0,
+        points_redeemed: data.points_redeemed ?? 0
+      }
+    } catch {
+      // 流水加载失败时保留已有数据，不打断页面
+    } finally {
+      ledgerLoading.value = false
+    }
+  }
+
+  async function loadEngagement(): Promise<void> {
+    if (isLocalMode.value) return
+    try {
+      engagement.value = await getCheckInEngagement()
+    } catch {
+      // 互动数据加载失败不阻塞签到页
+    }
+  }
+
+  function openLedger(): void {
+    ledgerOpen.value = true
+    void loadLedger(1)
+  }
+
+  function closeLedger(): void {
+    ledgerOpen.value = false
+  }
+
   async function refresh(): Promise<void> {
     if (refreshing.value) return
     refreshing.value = true
     try {
-      await Promise.all([loadStatus(), loadLeaderboard()])
+      await Promise.all([loadStatus(), loadLeaderboard(), loadEngagement()])
     } finally {
       refreshing.value = false
     }
@@ -308,6 +381,7 @@ export function useCheckIn() {
   onMounted(() => {
     void loadStatus()
     void loadLeaderboard()
+    void loadEngagement()
   })
 
   watch(rankTab, () => {
@@ -323,6 +397,7 @@ export function useCheckIn() {
         const awarded = status.points_awarded ?? 0
         serverStatus.value = status
         void loadLeaderboard()
+        void loadEngagement()
         return { ok: true, points: awarded }
       }
       if (checkedToday.value) return { ok: false, points: 0, error: 'already' }
@@ -351,11 +426,46 @@ export function useCheckIn() {
       if (serverStatus.value) {
         serverStatus.value = { ...serverStatus.value, points_balance: result.points_balance }
       }
+      // 兑换会新增一条流水，弹窗打开时同步刷新
+      if (ledgerOpen.value) void loadLedger(ledgerPage.value)
       return { ok: true, result }
     } catch (error) {
       return { ok: false, error: extractApiErrorMessage(error, 'request failed') }
     } finally {
       redeeming.value = false
+    }
+  }
+
+  async function doMakeup(date: string): Promise<{ ok: boolean; result?: MakeupResult; error?: string }> {
+    if (makeupBusy.value) return { ok: false, error: 'busy' }
+    if (isLocalMode.value) return { ok: false, error: 'local' }
+    makeupBusy.value = true
+    try {
+      const result = await makeupCheckIn(date)
+      await loadStatus()
+      void loadEngagement()
+      if (ledgerOpen.value) void loadLedger(ledgerPage.value)
+      return { ok: true, result }
+    } catch (error) {
+      return { ok: false, error: extractApiErrorMessage(error, 'request failed') }
+    } finally {
+      makeupBusy.value = false
+    }
+  }
+
+  async function doLuckyDraw(): Promise<{ ok: boolean; result?: LuckyDrawResult; error?: string }> {
+    if (drawBusy.value) return { ok: false, error: 'busy' }
+    if (isLocalMode.value) return { ok: false, error: 'local' }
+    drawBusy.value = true
+    try {
+      const result = await luckyDraw()
+      void loadStatus()
+      if (ledgerOpen.value) void loadLedger(ledgerPage.value)
+      return { ok: true, result }
+    } catch (error) {
+      return { ok: false, error: extractApiErrorMessage(error, 'request failed') }
+    } finally {
+      drawBusy.value = false
     }
   }
 
@@ -398,6 +508,24 @@ export function useCheckIn() {
     rankTab,
     leaderboard,
     myRank,
+    ledgerOpen,
+    ledgerLoading,
+    ledgerItems,
+    ledgerTotal,
+    ledgerPage,
+    ledgerSummary,
+    openLedger,
+    closeLedger,
+    loadLedger,
+    engagement,
+    makeupBusy,
+    drawBusy,
+    achievements,
+    heatmap,
+    fullMonth,
+    loadEngagement,
+    doMakeup,
+    doLuckyDraw,
     checkIn,
     redeemPoints,
     refresh,

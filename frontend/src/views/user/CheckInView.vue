@@ -37,39 +37,58 @@
         <span class="hero-orb hero-orb-b" aria-hidden="true"></span>
       </section>
 
-      <!-- 里程碑进度 -->
-      <section class="ci-panel mt-4 px-5 py-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="kicker-icon"><Icon name="sparkles" size="sm" /></span>
-          <h2 class="text-sm font-semibold">{{ t('checkin.progress.title') }}</h2>
-          <span class="text-xs opacity-60">
-            {{ nextMilestone
-              ? t('checkin.progress.next', { days: daysToNext, reward: pointsText(nextMilestone.points) })
-              : t('checkin.progress.done') }}
-          </span>
-          <span class="ml-auto rounded-full px-2.5 py-1 text-[11px] font-medium progress-badge">
-            {{ milestones.filter((item) => streak >= item.day).length }} / {{ milestones.length }}
-          </span>
-        </div>
-
-        <div class="progress-wrap mt-4">
-          <div class="progress-rail">
-            <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
-          </div>
-          <div class="progress-nodes" :style="{ gridTemplateColumns: `repeat(${Math.max(milestones.length, 1)}, minmax(0, 1fr))` }">
-            <div
-              v-for="item in milestones"
-              :key="item.day"
-              class="progress-node"
-              :class="{ 'is-active': streak >= item.day }"
-            >
-              <span class="progress-dot">
-                <Icon v-if="streak >= item.day" name="check" size="xs" />
+      <!-- 进度：签到进度 + 月度满勤合并紧凑面板 -->
+      <section class="ci-panel mt-4 px-5 py-3">
+        <div class="compact-progress">
+          <div class="cp-col">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="kicker-icon"><Icon name="sparkles" size="sm" /></span>
+              <h2 class="text-sm font-semibold">{{ t('checkin.progress.title') }}</h2>
+              <span class="text-xs opacity-60">
+                {{ nextMilestone
+                  ? t('checkin.progress.next', { days: daysToNext, reward: pointsText(nextMilestone.points) })
+                  : t('checkin.progress.done') }}
               </span>
-              <span class="mt-2 text-xs font-semibold">{{ item.day }}{{ t('checkin.unit.day') }}</span>
-              <span class="text-[11px] opacity-60">{{ pointsText(item.points) }}</span>
+              <span class="ml-auto rounded-full px-2.5 py-1 text-[11px] font-medium progress-badge">
+                {{ milestones.filter((item) => streak >= item.day).length }} / {{ milestones.length }}
+              </span>
+            </div>
+            <div class="progress-wrap cp-track">
+              <div class="progress-rail">
+                <div class="progress-fill" :style="{ width: `${progress}%` }"></div>
+              </div>
+              <div class="progress-nodes cp-nodes">
+                <div
+                  v-for="item in milestones"
+                  :key="item.day"
+                  class="progress-node cp-node"
+                  :class="{ 'is-active': streak >= item.day }"
+                >
+                  <span class="progress-dot">
+                    <Icon v-if="streak >= item.day" name="check" size="xs" />
+                  </span>
+                  <span class="cp-node-label"><b>{{ item.day }}{{ t('checkin.unit.day') }}</b> · {{ pointsText(item.points) }}</span>
+                </div>
+              </div>
             </div>
           </div>
+
+          <template v-if="fullMonth">
+            <div class="cp-divider" aria-hidden="true"></div>
+            <div class="cp-col cp-col-month">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold">📅 {{ t('checkin.engagement.fullMonthTitle') }}</h2>
+                <span class="text-xs tabular-nums opacity-70">{{ fullMonth.days }} / {{ fullMonth.total_days }} {{ t('checkin.unit.day') }}</span>
+              </div>
+              <div class="full-track mt-2"><div class="full-fill" :style="{ width: `${Math.min(100, Math.round(fullMonth.days / fullMonth.total_days * 100))}%` }"></div></div>
+              <div class="mt-2 flex items-center justify-between text-[11px]">
+                <span>{{ t('checkin.engagement.fullMonthReward', { points: fullMonth.reward }) }}</span>
+                <span :class="fullMonth.claimed ? 'tone-teal' : 'opacity-60'">
+                  {{ fullMonth.claimed ? t('checkin.engagement.claimed') : t('checkin.engagement.remaining', { days: Math.max(0, fullMonth.total_days - fullMonth.days) }) }}
+                </span>
+              </div>
+            </div>
+          </template>
         </div>
       </section>
 
@@ -154,11 +173,21 @@
 
           <p v-if="isLocalMode" class="mt-3 text-[10px] leading-relaxed opacity-50">{{ t('checkin.localOnlyHint') }}</p>
 
-          <div class="redeem-card mt-4 rounded-xl p-3">
-            <p class="flex items-center gap-1.5 text-xs font-semibold">
-              <Icon name="gift" size="xs" class="tone-teal" />
-              {{ t('checkin.redeem.title') }}
-            </p>
+          <div class="redeem-card relative mt-4 rounded-xl p-3">
+            <div class="flex items-center justify-between gap-2">
+              <p class="flex items-center gap-1.5 text-xs font-semibold">
+                <Icon name="gift" size="xs" class="tone-teal" />
+                {{ t('checkin.redeem.title') }}
+              </p>
+              <button
+                v-if="!isLocalMode"
+                type="button"
+                class="redeem-detail-link text-[11px] font-semibold"
+                @click="openLedger"
+              >
+                {{ t('checkin.redeem.ledgerLink') }} ›
+              </button>
+            </div>
             <p class="mt-1.5 text-[10px] leading-relaxed opacity-60">
               {{ t('checkin.redeem.rateHint', { points: minRedeemPoints, amount: money(minRedeemPoints / exchangePointsPerUnit), step: redeemStepPoints }) }}
             </p>
@@ -178,6 +207,20 @@
                 @click="fillMaxRedeem"
               >
                 {{ t('checkin.redeem.all') }}
+              </button>
+            </div>
+            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+              <span class="text-[10px] opacity-55">{{ t('checkin.redeem.quickLabel') }}</span>
+              <button
+                v-for="preset in redeemPresets"
+                :key="preset"
+                type="button"
+                class="redeem-preset rounded-md px-2 py-1 text-[11px] font-semibold tabular-nums"
+                :class="{ 'is-active': redeemPointsInput === preset }"
+                :disabled="isLocalMode || redeeming"
+                @click="redeemPointsInput = preset"
+              >
+                {{ preset }}
               </button>
             </div>
             <p class="mt-1.5 text-[11px] opacity-70">{{ t('checkin.redeem.estimate', { amount: money(redeemAmount) }) }}</p>
@@ -265,7 +308,9 @@
                 <Icon name="trophy" size="sm" class="tone-violet" />
                 {{ t('checkin.leaderboard.title') }}
               </h2>
-              <p class="mt-1 text-[11px] opacity-55">{{ t('checkin.leaderboard.updateHint') }}</p>
+              <p class="mt-1 text-[11px] opacity-55">
+                {{ t('checkin.leaderboard.updateHint') }} · {{ t('checkin.leaderboard.limitHint', { count: leaderboardLimit }) }}
+              </p>
             </div>
             <div class="tab-switch flex shrink-0 p-0.5">
               <button
@@ -281,30 +326,32 @@
             </div>
           </div>
 
-          <!-- 前三名领奖台（单独置顶展示） -->
-          <div v-if="leaderboard.length" class="podium mt-4 grid grid-cols-3 items-end gap-2">
+          <!-- 前三名领奖台（立体台阶，透明背景） -->
+          <div v-if="leaderboard.length" class="podium-stage mt-4">
             <template v-for="slot in podiumSlots" :key="slot.rank">
               <div
                 v-if="slot.entry"
-                class="podium-card relative rounded-2xl px-2 pb-3 pt-2.5 text-center"
-                :class="[`podium-${slot.rank}`, { 'is-me': slot.entry.isMe }]"
+                class="podium-col"
+                :class="[`podium-place-${slot.rank}`, { 'is-me': slot.entry.isMe }]"
                 :aria-label="t('checkin.leaderboard.topThree', { rank: slot.rank })"
               >
-                <span
-                  class="podium-medal mx-auto flex items-center justify-center rounded-full font-bold"
-                  :class="`rank-${slot.rank}`"
-                >
-                  {{ slot.rank }}
-                </span>
-                <p class="mt-1.5 min-w-0 truncate text-[11px] font-semibold" :title="slot.entry.name">
-                  {{ slot.entry.name }}
-                </p>
-                <p class="mt-1 text-base font-bold tabular-nums tone-violet">{{ slot.entry.points }}</p>
-                <p class="text-[10px] opacity-60">
-                  {{ rankTab === 'total' ? t('checkin.leaderboard.totalPoints') : t('checkin.leaderboard.monthPoints') }}
-                </p>
+                <div class="podium-winner">
+                  <span v-if="slot.rank === 1" class="podium-crown">👑</span>
+                  <span v-else class="podium-crown-space"></span>
+                  <span class="podium-medal" :class="`podium-medal-${slot.rank}`">{{ slot.rank }}</span>
+                  <p class="podium-name" :title="slot.entry.name">{{ slot.entry.name }}</p>
+                  <p class="podium-points tabular-nums">{{ slot.entry.points.toLocaleString() }}</p>
+                  <p class="podium-label">
+                    {{ rankTab === 'total' ? t('checkin.leaderboard.totalPoints') : t('checkin.leaderboard.monthPoints') }}
+                  </p>
+                </div>
+                <div class="podium-block" :class="`podium-block-${slot.rank}`">
+                  <span class="podium-block-top"></span>
+                  <span class="podium-block-side"></span>
+                  <span class="podium-block-num">{{ slot.rank }}</span>
+                </div>
               </div>
-              <div v-else class="podium-empty" aria-hidden="true"></div>
+              <div v-else class="podium-col podium-empty" aria-hidden="true"></div>
             </template>
           </div>
 
@@ -382,27 +429,35 @@
             <div v-for="i in 7" :key="i" class="pb-1 text-center text-[11px] font-medium opacity-55">
               {{ t(`checkin.calendar.weekday${i}`) }}
             </div>
-            <div
+            <button
               v-for="cell in calendarCells"
               :key="cell.key"
+              type="button"
               class="cal-cell flex min-h-[50px] flex-col items-center justify-center text-xs sm:min-h-[62px] sm:text-sm"
               :class="{
                 'is-checked': cell.checked,
                 'is-today': cell.isToday,
                 'is-outside': !cell.inMonth,
-                'is-future': cell.isFuture
+                'is-future': cell.isFuture,
+                'is-makeupable': isMakeupable(cell.key)
               }"
+              :disabled="!isMakeupable(cell.key)"
               :title="cell.checked
                 ? (cell.points > 0 ? `${t('checkin.calendar.checked')} +${pointsText(cell.points)}` : t('checkin.calendar.checked'))
+                : isMakeupable(cell.key) ? t('checkin.engagement.makeupHint')
                 : cell.isToday ? t('checkin.calendar.todayBadge') : t('checkin.calendar.missed')"
+              @click="isMakeupable(cell.key) && handleMakeup(cell.key)"
             >
               <Icon v-if="cell.checked" name="check" size="xs" class="mb-0.5" />
               <span class="tabular-nums">{{ cell.day }}</span>
               <span v-if="cell.checked && cell.points > 0" class="cal-points mt-0.5 text-[9px] font-semibold tabular-nums sm:text-[10px]">
                 +{{ cell.points }}
               </span>
+              <span v-else-if="isMakeupable(cell.key)" class="makeup-mark mt-0.5 text-[9px] font-semibold">
+                {{ t('checkin.engagement.makeupShort') }}
+              </span>
               <span v-else-if="cell.isToday && !cell.checked" class="mt-0.5 h-1 w-1 rounded-full today-dot" aria-hidden="true"></span>
-            </div>
+            </button>
           </div>
 
           <div class="mt-4 flex flex-wrap items-center gap-4 text-[11px] opacity-65">
@@ -416,62 +471,248 @@
 
       </div>
 
-      <!-- 奖励档位 -->
+      <!-- 奖励 + 成就徽章 + 年度热力图（合并面板） -->
       <section class="ci-panel mt-4 p-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <Icon name="gift" size="sm" class="tone-violet" />
-          <h2 class="text-sm font-semibold">{{ t('checkin.rewards.title') }}</h2>
-          <span class="text-[11px] opacity-55">{{ t('checkin.rewards.subtitle') }}</span>
-        </div>
-        <div class="mt-4 grid gap-3 md:grid-cols-3">
-          <div class="reward-card reward-tier-1 rounded-2xl px-4 py-4">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <p class="text-[11px] font-medium opacity-70">{{ t('checkin.rewards.daily') }}</p>
-                <p class="mt-1 text-2xl font-bold tabular-nums">{{ dailyRangeText }}</p>
-              </div>
-              <span class="reward-badge rounded-full px-2 py-0.5 text-[10px] font-semibold">
-                {{ t('checkin.rewards.random') }}
-              </span>
+        <div class="bottom-duo">
+          <div class="bd-col">
+            <div class="flex flex-wrap items-center gap-2">
+              <Icon name="gift" size="sm" class="tone-violet" />
+              <h2 class="text-sm font-semibold">{{ t('checkin.rewards.title') }}</h2>
+              <span class="text-[11px] opacity-55">{{ t('checkin.rewards.subtitle') }}</span>
             </div>
-            <div class="mt-3 flex items-center gap-1.5 text-[11px] opacity-70">
-              <Icon name="calendar" size="xs" />
-              {{ t('checkin.rewards.dailyCondition', { range: dailyRangeText }) }}
+            <div class="reward-grid mt-3">
+              <div class="reward-card reward-tier-1 rounded-2xl px-3 py-3">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-[11px] font-medium opacity-70">{{ t('checkin.rewards.daily') }}</p>
+                  <span class="reward-badge rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                    {{ t('checkin.rewards.random') }}
+                  </span>
+                </div>
+                <p class="mt-1 text-xl font-bold tabular-nums">{{ dailyRangeText }}</p>
+                <div class="mt-2 flex items-center gap-1.5 text-[10px] opacity-70">
+                  <Icon name="calendar" size="xs" />
+                  {{ t('checkin.rewards.dailyCondition', { range: dailyRangeText }) }}
+                </div>
+              </div>
+              <div
+                v-for="(item, index) in milestones"
+                :key="item.day"
+                class="reward-card rounded-2xl px-3 py-3"
+                :class="`reward-tier-${index + 2}`"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-[11px] font-medium opacity-70">{{ rewardLabel(item) }}</p>
+                  <span class="reward-badge rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                    {{ streak >= item.day ? t('checkin.rewards.unlocked') : t('checkin.rewards.pending') }}
+                  </span>
+                </div>
+                <p class="mt-1 text-xl font-bold tabular-nums">{{ pointsText(item.points) }}</p>
+                <div class="mt-2 flex items-center gap-1.5 text-[10px] opacity-70">
+                  <Icon name="calendar" size="xs" />
+                  {{ t('checkin.rewards.condition') }}：{{ item.day }}{{ t('checkin.unit.day') }}
+                </div>
+              </div>
             </div>
           </div>
-          <div
-            v-for="(item, index) in milestones"
-            :key="item.day"
-            class="reward-card rounded-2xl px-4 py-4"
-            :class="`reward-tier-${index + 2}`"
-          >
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <p class="text-[11px] font-medium opacity-70">{{ rewardLabel(item) }}</p>
-                <p class="mt-1 text-2xl font-bold tabular-nums">{{ pointsText(item.points) }}</p>
+
+          <template v-if="achievements.length">
+            <div class="bd-col bd-col-achieve">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="flex items-center gap-2 text-sm font-semibold">
+                  <Icon name="trophy" size="sm" class="tone-violet" />
+                  {{ t('checkin.engagement.achievementsTitle') }}
+                </h2>
+                <button type="button" class="poster-entry text-[11px] font-semibold" @click="openPoster">
+                  {{ t('checkin.poster.generate') }} ›
+                </button>
               </div>
-              <span class="reward-badge rounded-full px-2 py-0.5 text-[10px] font-semibold">
-                {{ streak >= item.day ? t('checkin.rewards.unlocked') : t('checkin.rewards.pending') }}
-              </span>
+
+              <div class="badge-grid mt-3">
+                <div
+                  v-for="a in achievements"
+                  :key="a.id"
+                  class="achievement-badge"
+                  :class="{ 'is-unlocked': a.unlocked }"
+                  :title="locale.startsWith('zh') ? a.label_zh : a.label_en"
+                >
+                  <span class="achievement-icon">{{ a.icon }}</span>
+                  <span class="achievement-name">{{ locale.startsWith('zh') ? a.label_zh : a.label_en }}</span>
+                  <span class="achievement-prog tabular-nums">{{ Math.min(a.progress, a.days) }}/{{ a.days }}</span>
+                </div>
+              </div>
+
+              <div class="mt-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="text-[11px] font-semibold opacity-70">{{ t('checkin.engagement.heatmapTitle') }}</p>
+                  <div class="flex items-center gap-1 text-[10px] opacity-55">
+                    <span>{{ t('checkin.engagement.less') }}</span>
+                    <i class="heatmap-cell heat-0"></i><i class="heatmap-cell heat-1"></i>
+                    <i class="heatmap-cell heat-2"></i><i class="heatmap-cell heat-3"></i><i class="heatmap-cell heat-4"></i>
+                    <span>{{ t('checkin.engagement.more') }}</span>
+                  </div>
+                </div>
+                <div class="heatmap-grid mt-2">
+                  <span
+                    v-for="(level, key) in heatmapCells"
+                    :key="key"
+                    class="heatmap-cell"
+                    :class="`heat-${level}`"
+                    :title="`${key} · ${level > 0 ? t('checkin.engagement.signed') : t('checkin.engagement.unsigned')}`"
+                  ></span>
+                </div>
+              </div>
             </div>
-            <div class="mt-3 flex items-center gap-1.5 text-[11px] opacity-70">
-              <Icon name="calendar" size="xs" />
-              {{ t('checkin.rewards.condition') }}：{{ item.day }}{{ t('checkin.unit.day') }}
-            </div>
-          </div>
+          </template>
         </div>
       </section>
     </div>
+
+    <!-- 积分流水明细弹窗（Teleport 到 body，独立声明 --ci-* 变量避免主题失效） -->
+    <Teleport to="body">
+      <div v-if="ledgerOpen" class="ledger-overlay" @click.self="closeLedger">
+        <div class="ledger-popup" role="dialog" aria-modal="true" :aria-label="t('checkin.ledger.title')">
+          <div class="ledger-popup-head">
+            <div>
+              <h3>{{ t('checkin.ledger.title') }}</h3>
+              <p>{{ t('checkin.ledger.subtitle') }}</p>
+            </div>
+            <button type="button" class="ledger-close" :aria-label="t('checkin.ledger.close')" @click="closeLedger">✕</button>
+          </div>
+
+          <div class="ledger-summary">
+            <div class="ledger-sum-box is-balance">
+              <span>{{ t('checkin.ledger.balance') }}</span>
+              <strong class="tabular-nums">{{ ledgerSummary.points_balance.toLocaleString() }}</strong>
+            </div>
+            <div class="ledger-sum-box is-earned">
+              <span>{{ t('checkin.ledger.earned') }}</span>
+              <strong class="tabular-nums">{{ ledgerSummary.points_earned.toLocaleString() }}</strong>
+            </div>
+            <div class="ledger-sum-box is-redeemed">
+              <span>{{ t('checkin.ledger.redeemed') }}</span>
+              <strong class="tabular-nums">{{ ledgerSummary.points_redeemed.toLocaleString() }}</strong>
+            </div>
+          </div>
+
+          <div class="ledger-filters">
+            <button
+              v-for="tab in ledgerFilterTabs"
+              :key="tab.value"
+              type="button"
+              :class="{ 'is-active': ledgerFilter === tab.value }"
+              @click="ledgerFilter = tab.value"
+            >
+              {{ t(tab.labelKey) }}
+            </button>
+          </div>
+
+          <div class="ledger-list">
+            <template v-if="groupedLedgerItems.length">
+              <div v-for="group in groupedLedgerItems" :key="group.day" class="ledger-group">
+                <p class="ledger-group-day">{{ group.dayLabel }}</p>
+                <div
+                  v-for="entry in group.items"
+                  :key="entry.id"
+                  class="ledger-item"
+                >
+                  <span class="ledger-item-icon" :class="entry.kind === 'redeem' ? 'is-out' : 'is-in'">
+                    {{ entry.kind === 'redeem' ? '💵' : '📅' }}
+                  </span>
+                  <span class="ledger-item-main">
+                    <span class="ledger-item-title">{{ ledgerEntryTitle(entry) }}</span>
+                    <span class="ledger-item-meta">{{ ledgerEntryMeta(entry) }}</span>
+                  </span>
+                  <span class="ledger-item-right">
+                    <span class="ledger-item-delta tabular-nums" :class="entry.delta < 0 ? 'is-out' : 'is-in'">
+                      {{ entry.delta > 0 ? '+' : '' }}{{ entry.delta.toLocaleString() }}
+                    </span>
+                    <span class="ledger-item-balance tabular-nums">{{ t('checkin.ledger.balanceAfter') }} {{ entry.balance_after.toLocaleString() }}</span>
+                  </span>
+                </div>
+              </div>
+            </template>
+            <p v-else class="ledger-empty">{{ t('checkin.ledger.empty') }}</p>
+            <p v-if="ledgerLoading" class="ledger-loading">{{ t('checkin.ledger.loading') }}</p>
+          </div>
+
+          <div class="ledger-foot">
+            <span class="tabular-nums">{{ t('checkin.ledger.pageInfo', { page: ledgerPage, total: ledgerTotalPages, count: ledgerTotal }) }}</span>
+            <span class="ledger-foot-actions">
+              <button type="button" :disabled="ledgerPage <= 1 || ledgerLoading" @click="changeLedgerPage(-1)">{{ t('checkin.ledger.prev') }}</button>
+              <button type="button" :disabled="ledgerPage >= ledgerTotalPages || ledgerLoading" @click="changeLedgerPage(1)">{{ t('checkin.ledger.next') }}</button>
+            </span>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 幸运转盘弹窗 -->
+    <Teleport to="body">
+      <div v-if="drawOpen" class="draw-overlay" @click.self="drawOpen = false">
+        <div class="draw-popup" role="dialog" aria-modal="true" :aria-label="t('checkin.engagement.drawTitle')">
+          <div class="draw-head">
+            <h3>{{ t('checkin.engagement.drawTitle') }}</h3>
+            <button type="button" class="draw-close" @click="drawOpen = false">✕</button>
+          </div>
+          <p class="draw-sub">{{ t('checkin.engagement.drawSub') }}</p>
+          <div class="wheel-wrap">
+            <div class="wheel" :class="{ 'is-spinning': drawSpinning }">
+              <div
+                v-for="(opt, i) in drawOptions"
+                :key="i"
+                class="wheel-wedge"
+                :style="{ transform: `rotate(${i * (360 / drawOptions.length)}deg) skewY(-42deg)`, background: wheelColors[i % wheelColors.length] }"
+              >
+                <span class="wheel-label">{{ opt }}</span>
+              </div>
+              <div class="wheel-center">GO</div>
+            </div>
+            <div class="wheel-pointer"></div>
+          </div>
+          <div v-if="drawResult && !drawSpinning" class="draw-result">
+            {{ t('checkin.engagement.drawResult', { label: locale.startsWith('zh') ? drawResult.label_zh : drawResult.label_en, extra: drawResult.extra_points }) }}
+          </div>
+          <button type="button" class="draw-action" :disabled="drawSpinning" @click="drawOpen = false">
+            {{ drawSpinning ? t('checkin.engagement.drawing') : t('checkin.engagement.drawDone') }}
+          </button>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 签到海报弹窗 -->
+    <Teleport to="body">
+      <div v-if="posterOpen" class="poster-overlay" @click.self="posterOpen = false">
+        <div class="poster-popup" role="dialog" aria-modal="true" :aria-label="t('checkin.poster.title')">
+          <div class="draw-head">
+            <h3>{{ t('checkin.poster.title') }}</h3>
+            <button type="button" class="draw-close" @click="posterOpen = false">✕</button>
+          </div>
+          <img v-if="posterDataUrl" :src="posterDataUrl" class="poster-image" :alt="t('checkin.poster.title')" />
+          <div v-else class="poster-loading">{{ t('checkin.poster.generating') }}</div>
+          <button type="button" class="draw-action" :disabled="!posterDataUrl || posterBusy" @click="downloadPoster">
+            {{ t('checkin.poster.download') }}
+          </button>
+        </div>
+      </div>
+    </Teleport>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { createQQBotBindCode, getQQBotBinding, unbindQQBot, type QQBotBinding } from '@/api/checkin'
+import {
+  createQQBotBindCode,
+  getQQBotBinding,
+  unbindQQBot,
+  type CheckInLedgerEntry,
+  type LuckyDrawResult,
+  type QQBotBinding
+} from '@/api/checkin'
+import QRCode from 'qrcode'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { useCheckIn } from '@/composables/useCheckIn'
+import { LEDGER_PAGE_SIZE, LEADERBOARD_LIMIT, useCheckIn } from '@/composables/useCheckIn'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
@@ -483,6 +724,7 @@ const {
   loading,
   redeeming,
   refreshing,
+  todayKey,
   checkedToday,
   streak,
   milestones,
@@ -504,6 +746,21 @@ const {
   rankTab,
   leaderboard,
   myRank,
+  ledgerOpen,
+  ledgerLoading,
+  ledgerItems,
+  ledgerTotal,
+  ledgerPage,
+  ledgerSummary,
+  openLedger,
+  closeLedger,
+  loadLedger,
+  makeupBusy,
+  achievements,
+  heatmap,
+  fullMonth,
+  doMakeup,
+  doLuckyDraw,
   checkIn,
   redeemPoints,
   refresh,
@@ -535,6 +792,82 @@ const podiumSlots = computed(() => [
 const restEntries = computed(() => leaderboard.value.filter((entry) => entry.rank > 3))
 
 const accountBalance = computed(() => Number(authStore.user?.balance ?? 0))
+
+// 兑换快捷档位（与兑换比例、最低起兑与步长对齐，仅保留 <= 当前积分的档位置灰由按钮 disabled 控制）
+const redeemPresets = computed(() => {
+  const unit = exchangePointsPerUnit.value > 0 ? exchangePointsPerUnit.value : 1000
+  const min = minRedeemPoints.value > 0 ? minRedeemPoints.value : 100
+  const step = redeemStepPoints.value > 0 ? redeemStepPoints.value : 100
+  const align = (value: number) => Math.max(min, Math.round(value / step) * step)
+  // 100 / 1 单位 / 5 单位 / 10 单位，按步长对齐后去重
+  return [...new Set([align(100), align(unit), align(unit * 5), align(unit * 10)])]
+})
+
+// 榜单提示：后端固定返回 Top N
+const leaderboardLimit = LEADERBOARD_LIMIT
+
+// 积分流水：前端按 kind 过滤当前页
+const ledgerFilterTabs = [
+  { value: 'all', labelKey: 'checkin.ledger.filterAll' },
+  { value: 'checkin', labelKey: 'checkin.ledger.filterEarned' },
+  { value: 'redeem', labelKey: 'checkin.ledger.filterRedeemed' }
+] as const
+type LedgerFilter = (typeof ledgerFilterTabs)[number]['value']
+const ledgerFilter = ref<LedgerFilter>('all')
+
+const filteredLedgerItems = computed<CheckInLedgerEntry[]>(() => {
+  if (ledgerFilter.value === 'all') return ledgerItems.value
+  return ledgerItems.value.filter((entry) => entry.kind === ledgerFilter.value)
+})
+
+const groupedLedgerItems = computed(() => {
+  const groups: Array<{ day: string; dayLabel: string; items: CheckInLedgerEntry[] }> = []
+  for (const entry of filteredLedgerItems.value) {
+    const day = (entry.created_at || '').slice(0, 10)
+    const last = groups[groups.length - 1]
+    if (last && last.day === day) {
+      last.items.push(entry)
+    } else {
+      groups.push({
+        day,
+        dayLabel: ledgerDayLabel(day),
+        items: [entry]
+      })
+    }
+  }
+  return groups
+})
+
+const ledgerTotalPages = computed(() => Math.max(1, Math.ceil(ledgerTotal.value / LEDGER_PAGE_SIZE)))
+
+function ledgerDayLabel(day: string): string {
+  if (!day) return ''
+  const today = new Date()
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  if (day === todayKey) return t('checkin.ledger.today')
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  const yKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
+  if (day === yKey) return t('checkin.ledger.yesterday')
+  return day
+}
+
+function ledgerEntryTitle(entry: CheckInLedgerEntry): string {
+  return entry.kind === 'redeem' ? t('checkin.ledger.redeemTitle') : t('checkin.ledger.checkinTitle')
+}
+
+function ledgerEntryMeta(entry: CheckInLedgerEntry): string {
+  const time = (entry.created_at || '').slice(11, 16)
+  if (entry.kind === 'redeem') {
+    return `${time} · ${t('checkin.ledger.amountArrived', { amount: money(entry.amount) })}`
+  }
+  return `${time} · ${t('checkin.ledger.randomReward')}`
+}
+
+function changeLedgerPage(delta: number): void {
+  const next = ledgerPage.value + delta
+  if (next < 1 || next > ledgerTotalPages.value || ledgerLoading.value) return
+  void loadLedger(next)
+}
 
 const redeemPointsInput = ref(100)
 watch(
@@ -620,6 +953,141 @@ async function handleCheckIn(): Promise<void> {
     return
   }
   appStore.showSuccess(t('checkin.mine.success', { points: pointsText(result.points) }))
+  // 签到成功后弹出幸运转盘
+  setTimeout(() => void handleLuckyDraw(), 400)
+}
+
+// ===== 幸运转盘 =====
+const drawOpen = ref(false)
+const drawResult = ref<LuckyDrawResult | null>(null)
+const drawSpinning = ref(false)
+const drawOptions = ['1x', '1.5x', '2x', '3x']
+const wheelColors = ['#ffe9a8', '#e6d9fb', '#d9c8f5', '#fff1cf']
+
+async function handleLuckyDraw(): Promise<void> {
+  drawResult.value = null
+  drawOpen.value = true
+  drawSpinning.value = true
+  const result = await doLuckyDraw()
+  drawSpinning.value = false
+  if (!result.ok) {
+    drawOpen.value = false
+    if (result.error === 'busy') return
+    appStore.showError(result.error || t('checkin.engagement.drawFailed'))
+    return
+  }
+  drawResult.value = result.result ?? null
+}
+
+// ===== 补签 =====
+async function handleMakeup(date: string): Promise<void> {
+  if (makeupBusy.value) return
+  const result = await doMakeup(date)
+  if (!result.ok) {
+    appStore.showError(result.error || t('checkin.engagement.makeupFailed'))
+    return
+  }
+  appStore.showSuccess(t('checkin.engagement.makeupSuccess', { cost: result.result?.points_cost ?? 0 }))
+}
+
+// 可补签的日期：最近 3 天（档位日由后端拦截）
+const makeupDateKeys = computed(() => {
+  const keys: string[] = []
+  const base = new Date(`${todayKey.value}T00:00:00`)
+  for (let i = 1; i <= 3; i++) {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i)
+    keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)
+  }
+  return keys
+})
+function isMakeupable(key: string): boolean {
+  return makeupDateKeys.value.includes(key) && !isLocalMode.value
+}
+
+// 年度热力图：从当年 1 月 1 日到今天，每天一个格子
+const heatmapCells = computed<Record<string, number>>(() => {
+  const now = new Date()
+  const year = now.getFullYear()
+  const result: Record<string, number> = {}
+  const cursor = new Date(year, 0, 1)
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  while (cursor <= today) {
+    const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`
+    result[key] = heatmap.value[key] ? 4 : 0
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return result
+})
+
+// ===== 海报 =====
+const posterOpen = ref(false)
+const posterDataUrl = ref('')
+const posterBusy = ref(false)
+
+async function openPoster(): Promise<void> {
+  posterOpen.value = true
+  posterBusy.value = true
+  try {
+    const url = `${window.location.origin}/check-in`
+    const qr = await QRCode.toDataURL(url, { width: 160, margin: 1 })
+    posterDataUrl.value = renderPoster(qr)
+  } catch {
+    posterDataUrl.value = renderPoster('')
+  } finally {
+    posterBusy.value = false
+  }
+}
+
+function renderPoster(qr: string): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = 600
+  canvas.height = 860
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return ''
+  const grad = ctx.createLinearGradient(0, 0, 600, 860)
+  grad.addColorStop(0, '#3a2b5e')
+  grad.addColorStop(1, '#241a3d')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 600, 860)
+  ctx.fillStyle = '#d9c2ff'
+  ctx.font = '24px sans-serif'
+  ctx.fillText(t('checkin.poster.title'), 48, 90)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = 'bold 120px sans-serif'
+  ctx.fillText(String(streak.value), 48, 240)
+  ctx.font = '28px sans-serif'
+  ctx.fillText(t('checkin.poster.streakUnit'), 48 + String(streak.value).length * 68, 240)
+  ctx.font = '24px sans-serif'
+  ctx.fillStyle = '#d9c2ff'
+  ctx.fillText(`${t('checkin.poster.total')}: ${totalDays.value}  ${t('checkin.poster.points')}: ${pointsEarned.value.toLocaleString()}`, 48, 320)
+  ctx.strokeStyle = 'rgba(255,255,255,.2)'
+  ctx.beginPath()
+  ctx.moveTo(48, 370)
+  ctx.lineTo(552, 370)
+  ctx.stroke()
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '22px sans-serif'
+  ctx.fillText(t('checkin.poster.slogan'), 48, 430)
+  if (qr) {
+    const img = new window.Image()
+    img.src = qr
+    img.onload = () => {
+      ctx.drawImage(img, 48, 620, 160, 160)
+      ctx.fillStyle = '#d9c2ff'
+      ctx.font = '20px sans-serif'
+      ctx.fillText(t('checkin.poster.scanHint'), 48, 815)
+      posterDataUrl.value = canvas.toDataURL('image/png')
+    }
+  }
+  return canvas.toDataURL('image/png')
+}
+
+function downloadPoster(): void {
+  if (!posterDataUrl.value) return
+  const a = document.createElement('a')
+  a.href = posterDataUrl.value
+  a.download = 'checkin-poster.png'
+  a.click()
 }
 
 const qqBinding = ref<QQBotBinding | null>(null)
@@ -851,6 +1319,75 @@ onUnmounted(stopQQTimer)
   background: var(--ci-accent-tint);
 }
 
+/* 进度 + 月度满勤 合并紧凑面板 */
+.compact-progress {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.cp-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.cp-col-month {
+  flex: 0 0 32%;
+  max-width: 420px;
+}
+
+.cp-divider {
+  width: 1px;
+  align-self: stretch;
+  background: var(--ci-line);
+}
+
+.cp-track {
+  margin-top: 10px;
+}
+
+.cp-nodes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cp-node {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+
+.cp-node-label {
+  font-size: 11px;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+.cp-node-label b {
+  font-weight: 600;
+  opacity: 1;
+}
+
+@media (max-width: 900px) {
+  .compact-progress {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .cp-col-month {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .cp-divider {
+    width: auto;
+    height: 1px;
+  }
+}
+
 .progress-badge {
   color: var(--ci-accent);
   background: var(--ci-accent-tint);
@@ -964,52 +1501,129 @@ onUnmounted(stopQQTimer)
   background: var(--ci-line);
 }
 
-.rank-1 { color: #fff; background: linear-gradient(135deg, #f5b73d, #ef8f35); }
-.rank-2 { color: #fff; background: linear-gradient(135deg, #b8bed0, #8e98ae); }
-.rank-3 { color: #fff; background: linear-gradient(135deg, #d9a37a, #bb7f57); }
 .rank-plain { color: var(--ci-accent); background: var(--ci-accent-soft); }
 
-.podium-card {
-  border: 1px solid var(--ci-line);
-  background: rgba(255, 255, 255, 0.55);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease;
+/* 立体领奖台（透明背景，融入页面；只用 CSS，无图片） */
+.podium-stage {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+  padding: 4px 4px 0;
 }
-
-:global(.dark) .podium-card {
-  background: rgba(255, 255, 255, 0.05);
+.podium-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
-
-.podium-card:hover {
-  transform: translateY(-2px);
+.podium-winner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 8px;
 }
-
-.podium-card.is-me {
-  border-color: var(--ci-accent);
-  box-shadow: 0 0 0 3px var(--ci-accent-ring);
+.podium-crown,
+.podium-crown-space {
+  height: 26px;
+  font-size: 22px;
+  line-height: 26px;
 }
-
-.podium-1 {
-  padding-top: 0.85rem;
-  padding-bottom: 0.95rem;
-  border-color: var(--ci-accent-border);
-  background: linear-gradient(180deg, var(--ci-accent-soft), rgba(255, 255, 255, 0.22));
-}
-
-:global(.dark) .podium-1 {
-  background: linear-gradient(180deg, var(--ci-accent-tint-strong), rgba(255, 255, 255, 0.04));
-}
-
 .podium-medal {
-  width: 22px;
-  height: 22px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14);
+}
+.podium-medal-1 { background: linear-gradient(145deg, #ffd977, #e8932a); width: 40px; height: 40px; font-size: 17px; }
+.podium-medal-2 { background: linear-gradient(145deg, #dfe4ee, #909aae); }
+.podium-medal-3 { background: linear-gradient(145deg, #e8b98f, #b5764a); }
+.podium-name {
+  margin-top: 6px;
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.podium-points {
+  margin-top: 1px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ci-accent);
+}
+.podium-label {
   font-size: 10px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+  opacity: 0.55;
+  line-height: 1.2;
 }
 
-.podium-1 .podium-medal {
-  width: 28px;
-  height: 28px;
-  font-size: 12px;
+/* 立体台阶：正面 + skewX 顶面 + skewY 侧面 */
+.podium-block {
+  position: relative;
+  width: calc(100% - 14px);
+  border-radius: 4px 4px 0 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8px;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 22px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.podium-block-top {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 16px;
+  transform: skewX(-42deg);
+  transform-origin: left bottom;
+  border-radius: 4px 4px 0 0;
+}
+.podium-block-side {
+  position: absolute;
+  right: -14px;
+  top: -8px;
+  width: 14px;
+  transform: skewY(-42deg);
+  transform-origin: left top;
+  border-radius: 0 4px 0 0;
+}
+.podium-block-num { position: relative; z-index: 1; }
+
+.podium-place-1 .podium-block { height: 96px; }
+.podium-place-1 .podium-block .podium-block-side { height: 96px; }
+.podium-place-2 .podium-block { height: 72px; }
+.podium-place-2 .podium-block .podium-block-side { height: 72px; }
+.podium-place-3 .podium-block { height: 56px; }
+.podium-place-3 .podium-block .podium-block-side { height: 56px; }
+
+.podium-block-1 { background: linear-gradient(180deg, #ffd977, #e8932a 60%, #c9761c); }
+.podium-block-1 .podium-block-top { background: linear-gradient(180deg, #ffe9a8, #ffd977); }
+.podium-block-1 .podium-block-side { background: linear-gradient(180deg, #d98f2e, #a85f12); }
+.podium-block-2 { background: linear-gradient(180deg, #e6eaf2, #a6b0c2 60%, #8792a6); }
+.podium-block-2 .podium-block-top { background: linear-gradient(180deg, #fbfcff, #e6eaf2); }
+.podium-block-2 .podium-block-side { background: linear-gradient(180deg, #9aa5b8, #6f7a8f); }
+.podium-block-3 { background: linear-gradient(180deg, #eec29c, #c18155 60%, #a2663f); }
+.podium-block-3 .podium-block-top { background: linear-gradient(180deg, #f7dcc2, #eec29c); }
+.podium-block-3 .podium-block-side { background: linear-gradient(180deg, #b5764a, #8a5230); }
+
+.podium-col.is-me .podium-name {
+  color: var(--ci-accent);
+  text-decoration: underline;
 }
 
 .podium-empty {
@@ -1177,6 +1791,36 @@ onUnmounted(stopQQTimer)
   background: linear-gradient(100deg, var(--ci-accent-soft), rgba(255, 255, 255, 0.14));
 }
 
+.redeem-detail-link {
+  color: var(--ci-accent);
+  white-space: nowrap;
+}
+.redeem-detail-link:hover {
+  text-decoration: underline;
+}
+
+.redeem-preset {
+  color: var(--ci-accent);
+  border: 1px solid var(--ci-accent-border);
+  background: rgba(255, 255, 255, 0.55);
+  transition: all 0.18s ease;
+}
+.redeem-preset:hover:not(:disabled) {
+  background: var(--ci-accent-tint);
+}
+.redeem-preset.is-active {
+  color: #fff;
+  border-color: var(--ci-accent);
+  background: var(--ci-accent);
+}
+.redeem-preset:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:global(.dark) .redeem-preset {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 .redeem-input {
   color: var(--ci-ink);
   border: 1px solid var(--ci-line);
@@ -1300,5 +1944,548 @@ onUnmounted(stopQQTimer)
   .hero-stat {
     min-width: 0;
   }
+}
+
+/* ===== 积分流水弹窗（Teleport 至 body，根节点自带 --ci-* 兜底变量） ===== */
+.ledger-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(24, 18, 42, 0.55);
+  backdrop-filter: blur(4px);
+}
+.ledger-popup {
+  /* 兜底变量：Teleport 后脱离 checkin-page，需自带主题 */
+  --ci-panel: rgba(255, 255, 255, 0.96);
+  --ci-panel-border: rgb(124 77 219 / 0.16);
+  --ci-ink: #302c42;
+  --ci-muted: #8c86a4;
+  --ci-line: rgb(124 77 219 / 0.13);
+  --ci-accent: rgb(109 62 205);
+  --ci-accent-soft: rgb(224 214 250 / 0.82);
+  --ci-accent-tint: rgb(124 77 219 / 0.12);
+  --ci-accent-border: rgb(124 77 219 / 0.3);
+  --ci-accent-soft-solid: #e6d9fb;
+
+  width: min(560px, 100%);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ci-ink);
+  border: 1px solid var(--ci-panel-border);
+  border-radius: 22px;
+  background: linear-gradient(160deg, #ffffff, #faf7ff);
+  box-shadow: 0 30px 80px -30px rgba(60, 30, 120, 0.6);
+}
+:global(.dark) .ledger-popup {
+  --ci-panel: rgba(39, 35, 58, 0.96);
+  --ci-ink: #eeebf7;
+  --ci-muted: #a8a2bd;
+  --ci-line: rgb(139 107 246 / 0.16);
+  --ci-accent: rgb(167 139 250);
+  --ci-accent-soft: rgb(124 77 219 / 0.28);
+  --ci-accent-soft-solid: #3b2c5e;
+  background: linear-gradient(160deg, #262138, #1f1b2e);
+}
+.ledger-popup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--ci-line);
+}
+.ledger-popup-head h3 {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.ledger-popup-head p {
+  margin-top: 3px;
+  font-size: 11px;
+  opacity: 0.6;
+}
+.ledger-close {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--ci-line);
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--ci-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+:global(.dark) .ledger-close {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ledger-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 14px 20px;
+}
+.ledger-sum-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ci-line);
+  border-radius: 12px;
+  background: rgba(124, 77, 219, 0.04);
+}
+.ledger-sum-box span {
+  font-size: 10px;
+  opacity: 0.6;
+}
+.ledger-sum-box strong {
+  font-size: 19px;
+  font-weight: 700;
+}
+.ledger-sum-box.is-balance strong { color: var(--ci-accent); }
+.ledger-sum-box.is-earned strong { color: #1a9c6b; }
+.ledger-sum-box.is-redeemed strong { color: #e0567a; }
+.ledger-filters {
+  display: flex;
+  gap: 8px;
+  padding: 0 20px 12px;
+}
+.ledger-filters button {
+  border: 1px solid var(--ci-line);
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--ci-muted);
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ledger-filters button.is-active {
+  background: var(--ci-accent);
+  border-color: var(--ci-accent);
+  color: #fff;
+}
+:global(.dark) .ledger-filters button {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ledger-list {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 0 20px 6px;
+}
+.ledger-group-day {
+  margin: 10px 0 2px;
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.5;
+}
+.ledger-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--ci-line);
+}
+.ledger-item-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+.ledger-item-icon.is-in { background: rgba(26, 156, 107, 0.12); }
+.ledger-item-icon.is-out { background: rgba(224, 86, 122, 0.12); }
+.ledger-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.ledger-item-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.ledger-item-meta {
+  font-size: 10px;
+  opacity: 0.55;
+}
+.ledger-item-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.ledger-item-delta {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ledger-item-delta.is-in { color: #1a9c6b; }
+.ledger-item-delta.is-out { color: #e0567a; }
+.ledger-item-balance {
+  font-size: 10px;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+.ledger-empty,
+.ledger-loading {
+  padding: 28px 0;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.5;
+}
+.ledger-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--ci-line);
+  font-size: 10px;
+  opacity: 0.7;
+}
+.ledger-foot-actions {
+  display: flex;
+  gap: 6px;
+}
+.ledger-foot-actions button {
+  border: 1px solid var(--ci-line);
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--ci-ink);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ledger-foot-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ===== 月度满勤 ===== */
+.full-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ci-accent-soft);
+  overflow: hidden;
+}
+.full-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgb(109 62 205), #ffb347);
+  transition: width 0.4s ease;
+}
+
+/* ===== 补签日历格 ===== */
+.is-makeupable {
+  cursor: pointer;
+  border-style: dashed;
+  border-color: rgba(26, 156, 107, 0.5) !important;
+}
+.is-makeupable:hover {
+  background: rgba(26, 156, 107, 0.12);
+}
+.cal-cell:disabled {
+  cursor: default;
+}
+.makeup-mark {
+  color: var(--ci-teal, #1a9c6b);
+}
+
+/* ===== 成就徽章 ===== */
+/* 奖励 + 成就热力图 合并面板 */
+.bottom-duo {
+  display: grid;
+  grid-template-columns: minmax(0, 0.98fr) minmax(0, 1.02fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.bd-col {
+  min-width: 0;
+}
+
+.bd-col + .bd-col {
+  border-left: 1px solid var(--ci-line);
+  padding-left: 24px;
+}
+
+.reward-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 1180px) {
+  .bottom-duo {
+    grid-template-columns: 1fr;
+  }
+
+  .bd-col + .bd-col {
+    border-left: none;
+    padding-left: 0;
+    border-top: 1px solid var(--ci-line);
+    padding-top: 16px;
+  }
+}
+
+.poster-entry {
+  color: var(--ci-accent);
+}
+.poster-entry:hover {
+  text-decoration: underline;
+}
+.badge-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (min-width: 1024px) {
+  .badge-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+.achievement-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 4px;
+  border: 1px solid var(--ci-line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.5);
+  text-align: center;
+}
+.achievement-badge.is-unlocked {
+  border-color: rgb(245 183 61 / 0.6);
+  background: linear-gradient(160deg, #fff6dd, rgba(255, 255, 255, 0.4));
+}
+.achievement-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+.achievement-badge.is-unlocked .achievement-icon {
+  filter: none;
+  opacity: 1;
+  background: linear-gradient(145deg, #ffd977, #e8932a);
+}
+.achievement-name {
+  margin-top: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.achievement-prog {
+  margin-top: 2px;
+  font-size: 9px;
+  opacity: 0.55;
+}
+
+/* ===== 年度热力图 ===== */
+.heatmap-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 10px);
+  grid-auto-columns: 10px;
+  justify-content: flex-start;
+  gap: 3px;
+}
+.heatmap-cell {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: #eee9f6;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+}
+.heatmap-cell.heat-1 { background: #d9c8f5; }
+.heatmap-cell.heat-2 { background: #b79bec; }
+.heatmap-cell.heat-3 { background: #8f68df; }
+.heatmap-cell.heat-4 { background: #6a3fc4; }
+:global(.dark) .heatmap-cell { background: rgba(255, 255, 255, 0.08); }
+:global(.dark) .heatmap-cell.heat-4 { background: #8f68df; }
+
+/* ===== 转盘弹窗 ===== */
+.draw-overlay,
+.poster-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(24, 18, 42, 0.55);
+  backdrop-filter: blur(4px);
+}
+.draw-popup,
+.poster-popup {
+  width: min(420px, 100%);
+  border-radius: 20px;
+  padding: 18px 20px 20px;
+  color: #302c42;
+  background: linear-gradient(160deg, #ffffff, #faf7ff);
+  border: 1px solid var(--ci-accent-border);
+  box-shadow: 0 30px 80px -30px rgba(60, 30, 120, 0.6);
+  text-align: center;
+}
+:global(.dark) .draw-popup,
+:global(.dark) .poster-popup {
+  color: #eeebf7;
+  background: linear-gradient(160deg, #2b2540, #201b32);
+}
+.draw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+.draw-head h3 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.draw-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--ci-line);
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--ci-muted);
+  cursor: pointer;
+}
+.draw-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.6;
+  text-align: left;
+}
+.wheel-wrap {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  margin: 16px auto 8px;
+}
+.wheel {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  border: 5px solid #fff;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(109, 62, 205, 0.3);
+}
+.wheel.is-spinning {
+  animation: wheel-spin 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+}
+@keyframes wheel-spin {
+  to { transform: rotate(360deg); }
+}
+.wheel-wedge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100px;
+  height: 100px;
+  transform-origin: 0 0;
+}
+.wheel-label {
+  position: absolute;
+  left: 26px;
+  top: 30px;
+  transform: rotate(42deg);
+  font-size: 12px;
+  font-weight: 700;
+  color: #5a3a9c;
+}
+.wheel-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ci-accent);
+  z-index: 5;
+}
+.wheel-pointer {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-top: 16px solid var(--ci-accent);
+  z-index: 6;
+}
+.draw-result {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1a9c6b;
+}
+.draw-action {
+  margin-top: 14px;
+  width: 100%;
+  border: none;
+  border-radius: 10px;
+  padding: 10px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  background: linear-gradient(100deg, rgb(109 62 205), rgb(124 77 219));
+  cursor: pointer;
+}
+.draw-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ===== 海报弹窗 ===== */
+.poster-image {
+  margin-top: 12px;
+  width: 100%;
+  max-width: 300px;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+.poster-loading {
+  padding: 60px 0;
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+@media (max-width: 640px) {
+  .badge-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .achievement-name { font-size: 9px; }
+  .heatmap-grid { grid-template-columns: repeat(20, 1fr); }
 }
 </style>

@@ -34,6 +34,7 @@ export default {
       topThree: '第 {rank} 名',
       me: '我',
       updateHint: '榜单每日更新',
+      limitHint: '仅显示前 {count} 名',
       empty: '暂无排行数据'
     },
     calendar: {
@@ -87,6 +88,8 @@ export default {
       title: '积分兑换余额',
       rateHint: '每 {points} 积分可兑 {amount} 余额；兑换需为 {step} 的整数倍',
       all: '全部',
+      quickLabel: '快捷选择',
+      ledgerLink: '积分明细',
       estimate: '预计到账：{amount}',
       currentBalance: '当前账户余额：{balance}',
       action: '确认兑换',
@@ -94,6 +97,29 @@ export default {
       success: '兑换成功：扣除 {points}，余额 +{amount}',
       failed: '兑换失败，请稍后重试',
       localOnly: '接入服务端后可使用积分兑换'
+    },
+    ledger: {
+      title: '积分明细',
+      subtitle: '签到获得与兑换消耗的每一笔流水',
+      close: '关闭',
+      balance: '当前积分',
+      earned: '累计获得',
+      redeemed: '累计兑换',
+      filterAll: '全部',
+      filterEarned: '签到获得',
+      filterRedeemed: '兑换消耗',
+      today: '今天',
+      yesterday: '昨天',
+      checkinTitle: '每日签到',
+      redeemTitle: '兑换余额',
+      randomReward: '随机奖励',
+      amountArrived: '到账 {amount}',
+      balanceAfter: '变动后',
+      empty: '暂无流水记录',
+      loading: '加载中…',
+      pageInfo: '第 {page} / {total} 页 · 共 {count} 条',
+      prev: '上一页',
+      next: '下一页'
     },
     qqBind: {
       title: 'QQ 群签到',
@@ -115,6 +141,39 @@ export default {
       copyFailed: '复制失败，请手动输入',
       codeFailed: '生成绑定码失败，请稍后重试',
       codeExpired: '绑定码已过期，请重新生成'
+    },
+    engagement: {
+      makeupShort: '补签',
+      makeupHint: '点击补签此日，消耗积分恢复连续签到',
+      makeupSuccess: '补签成功，消耗 {cost} 积分',
+      makeupFailed: '补签失败，请稍后重试',
+      fullMonthTitle: '月度满勤',
+      fullMonthReward: '满勤奖励：{points} 积分',
+      claimed: '已领取',
+      remaining: '还差 {days} 天',
+      drawTitle: '幸运转盘',
+      drawSub: '签到成功！转一转，赢取积分翻倍',
+      drawing: '抽奖中…',
+      drawDone: '收下奖励',
+      drawResult: '恭喜抽中 {label}，额外获得 {extra} 积分',
+      drawFailed: '抽奖失败，请稍后重试',
+      achievementsTitle: '成就徽章 · 年度热力图',
+      heatmapTitle: '年度签到热力图',
+      signed: '已签到',
+      unsigned: '未签到',
+      less: '少',
+      more: '多'
+    },
+    poster: {
+      generate: '生成分享海报',
+      title: '我的签到成就',
+      streakUnit: '天连续签到',
+      total: '累计',
+      points: '积分',
+      slogan: '坚持签到，积分兑换好礼',
+      scanHint: '扫码加入签到',
+      generating: '海报生成中…',
+      download: '下载海报'
     }
   }
 }

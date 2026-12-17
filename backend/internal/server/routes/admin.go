@@ -602,6 +602,9 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		// 签到中心奖励档位与文案配置
 		adminSettings.GET("/check-in", h.CheckIn.GetConfig)
 		adminSettings.PUT("/check-in", h.CheckIn.UpdateConfig)
+		// 签到互动功能配置（补签/转盘/满勤/成就）
+		adminSettings.GET("/check-in/engagement", h.CheckIn.GetEngagementConfig)
+		adminSettings.PUT("/check-in/engagement", h.CheckIn.UpdateEngagementConfig)
 		// QQ 机器人签到配置（签到业务模块）
 		adminSettings.GET("/check-in/qq-bot", h.QQBotCheckIn.GetAdminConfig)
 		adminSettings.PUT("/check-in/qq-bot", h.QQBotCheckIn.UpdateAdminConfig)

@@ -56,6 +56,27 @@ export interface CheckInRedeemResult {
   balance: number
 }
 
+/** 积分流水明细中的一条（kind: checkin=签到获得 / redeem=兑换消耗） */
+export interface CheckInLedgerEntry {
+  id: number
+  delta: number
+  balance_after: number
+  kind: 'checkin' | 'redeem' | string
+  ref: string
+  amount: number
+  created_at: string
+}
+
+export interface CheckInPointsLedger {
+  items: CheckInLedgerEntry[]
+  total: number
+  page: number
+  page_size: number
+  points_balance: number
+  points_earned: number
+  points_redeemed: number
+}
+
 export interface CheckInRankEntry {
   rank: number
   user_id: number
@@ -88,6 +109,78 @@ export async function checkInNow(): Promise<CheckInStatus> {
 /** 积分兑换余额（网页端登录用户操作） */
 export async function redeemCheckInPoints(points: number): Promise<CheckInRedeemResult> {
   const { data } = await apiClient.post<CheckInRedeemResult>('/check-in/points/redeem', { points })
+  return data
+}
+
+/** 积分流水明细（分页） */
+export async function getCheckInPointsLedger(
+  page = 1,
+  pageSize = 20
+): Promise<CheckInPointsLedger> {
+  const { data } = await apiClient.get<CheckInPointsLedger>('/check-in/points/ledger', {
+    params: { page, page_size: pageSize }
+  })
+  return data
+}
+
+// ===== 签到互动功能 =====
+
+export interface MakeupResult {
+  date: string
+  points_cost: number
+  points_balance: number
+  makeups_used: number
+}
+
+export interface LuckyDrawResult {
+  multiplier: number
+  label_zh: string
+  label_en: string
+  base_points: number
+  extra_points: number
+  already_draw: boolean
+}
+
+export interface FullMonthStatus {
+  days: number
+  total_days: number
+  reward: number
+  claimed: boolean
+  all_signed: boolean
+}
+
+export interface Achievement {
+  id: string
+  type: 'streak' | 'total'
+  days: number
+  icon: string
+  label_zh: string
+  label_en: string
+  unlocked: boolean
+  progress: number
+}
+
+export interface EngagementData {
+  achievements: Achievement[]
+  heatmap: Record<string, number>
+  full_month: FullMonthStatus
+}
+
+/** 补签指定日期 */
+export async function makeupCheckIn(date: string): Promise<MakeupResult> {
+  const { data } = await apiClient.post<MakeupResult>('/check-in/makeup', { date })
+  return data
+}
+
+/** 幸运转盘抽奖 */
+export async function luckyDraw(): Promise<LuckyDrawResult> {
+  const { data } = await apiClient.post<LuckyDrawResult>('/check-in/lucky-draw')
+  return data
+}
+
+/** 互动聚合数据：成就 / 热力图 / 满勤 */
+export async function getCheckInEngagement(): Promise<EngagementData> {
+  const { data } = await apiClient.get<EngagementData>('/check-in/engagement')
   return data
 }
 
@@ -229,6 +322,10 @@ export const checkInAPI = {
   getCheckInStatus,
   checkInNow,
   redeemCheckInPoints,
+  getCheckInPointsLedger,
+  makeupCheckIn,
+  luckyDraw,
+  getCheckInEngagement,
   getCheckInLeaderboard,
   getCheckInConfig,
   updateCheckInConfig,

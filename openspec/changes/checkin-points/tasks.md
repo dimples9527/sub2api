@@ -48,5 +48,16 @@
 - [x] 兑换方案 A：100 积分 = 0.10 余额，每日 50–100 随机、7 天 600、30 天 6000
 - [x] 每日随机 50–100（含两端）、档位日固定不随机
 - [x] 管理端接口沿用 `/api/v1/admin/settings/check-in` 改 schema
-- [x] 暂不做积分流水独立页面（流水表仍记录）
+- [x] 积分流水以弹窗形式展示（签到中心「积分明细」，非独立页面）；流水表 `checkin_point_ledger` 保留并新增查询接口
+
+## 追加：积分流水明细 + 兑换快捷按钮 + 仪表盘入口（2026-12-17）
+
+| 任务 | 文件 | 说明 |
+|---|---|---|
+| 流水查询接口 | `backend/internal/repository/checkin_points_repo.go`、`service/checkin_points_service.go`、`handler/checkin_handler.go`、`server/routes/checkin.go` | 新增 `GET /api/v1/check-in/points/ledger?page&page_size`，分页（1–100，默认 20）返回流水 + 三项汇总（当前/累计获得/累计兑换）；时间倒序；Asia/Shanghai 时间格式 |
+| 兑换快捷按钮 | `frontend/src/views/user/CheckInView.vue` | 兑换卡片按兑换比例生成 100 / 1 单位 / 5 单位 / 10 单位快捷档位（按步长对齐去重），点击填入 |
+| 积分明细弹窗 | `frontend/src/api/checkin.ts`、`composables/useCheckIn.ts`、`views/user/CheckInView.vue` | 兑换卡片「积分明细」入口 → 弹窗（三汇总 + 全部/签到获得/兑换消耗筛选 + 按日期分组 + 分页）；Teleport 到 body 且自带 `--ci-*` 兜底变量；兑换成功后若弹窗打开自动刷新 |
+| 榜单数量策略 | `frontend/src/composables/useCheckIn.ts`、`views/user/CheckInView.vue` | 后端固定 Top 20（`Rank(..., 20)`），前端只渲染返回条目 + 我的排名置底；榜单副标题追加「仅显示前 20 名」提示，避免数量过多撑爆页面 |
+| 仪表盘签到入口 | `frontend/src/components/user/dashboard/UserDashboardQuickActions.vue` | 框架最小接入：仅加 1 个按钮块跳转 `/check-in`，复用已有 Icon 与卡片样式，不改框架通用组件；中英文案各 2 个 key |
+| 文案 | `frontend/src/i18n/locales/{zh,en}/{checkin,dashboard}.ts` | 新增 ledger 命名空间、redeem.quickLabel/ledgerLink、leaderboard.limitHint、dashboard.dailyCheckIn* |
 - [x] 兑换仅网页端（QQ 群不提供兑换指令）

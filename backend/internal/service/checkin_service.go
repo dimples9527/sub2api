@@ -11,6 +11,22 @@ import (
 // ErrAlreadyCheckedIn 表示用户今天已经签到，唯一索引会在并发下兜底。
 var ErrAlreadyCheckedIn = errors.New("already checked in today")
 
+// 补签相关错误。
+var (
+	ErrMakeupAlreadyChecked = errors.New("该日期已签到，无需补签")
+	ErrMakeupLimitReached   = errors.New("本月补签次数已用完")
+	ErrMakeupOutOfRange     = errors.New("只能补签最近几天内的日期")
+	ErrMakeupTierDay        = errors.New("该日期为签到档位日，不可补签")
+)
+
+// MakeupResult 是补签成功后的结果。
+type MakeupResult struct {
+	Date          string
+	PointsCost    int64
+	PointsBalance int64
+	MakeupsUsed   int
+}
+
 // CheckInMilestone 是签到进度条上的一个档位（固定积分），文案由后台配置。
 type CheckInMilestone struct {
 	Day     int    `json:"day"`
@@ -25,6 +41,7 @@ type CheckInRecord struct {
 	Date          string
 	Reward        float64
 	PointsAwarded int64
+	IsMakeup      bool
 }
 
 // CheckInUserIdentity 是榜单展示用的用户脱敏来源（邮箱 / 用户名，均可能为空）。
@@ -43,9 +60,49 @@ type CheckInRepository interface {
 	GetPointsBalance(ctx context.Context, userID int64) (int64, error)
 	// RedeemPoints 在同一事务内扣减积分、把兑换金额加到 users.balance 并写兑换流水。
 	RedeemPoints(ctx context.Context, userID int64, points int64, pointsPerUnit int64, ref string) (pointsBalance int64, amountAdded float64, balance float64, err error)
+	// MakeupCheckIn 在事务内补签：扣积分、写签到记录（is_makeup）、写补签记录与流水。
+	// 已签到/本月次数用尽/积分不足时返回对应错误；成功返回补签后状态所需数据。
+	MakeupCheckIn(ctx context.Context, userID int64, date string, cost int64, perMonth int, tierDays map[string]bool) (MakeupResult, error)
+	// CountMakeupsInMonth 返回用户某自然月（YYYY-MM）的补签次数。
+	CountMakeupsInMonth(ctx context.Context, userID int64, month string) (int, error)
+	// ApplyLuckyDraw 为当日签到积分应用翻倍倍数：补记差额积分并写流水（ref 含日期防重）。
+	ApplyLuckyDraw(ctx context.Context, userID int64, date string, basePoints int64, multiplier float64) (extraPoints int64, err error)
+	// HasLuckyDraw 判断用户当日是否已抽过奖。
+	HasLuckyDraw(ctx context.Context, userID int64, date string) (bool, error)
+	// GrantFullMonthReward 在事务内发放满勤奖励（积分入账 + 流水），已发则返回 (false, nil)。
+	GrantFullMonthReward(ctx context.Context, userID int64, month string, points int64) (bool, error)
+	// ListCheckInDates 返回用户全部签到日期（YYYY-MM-DD），用于成就与热力图。
+	ListCheckInDates(ctx context.Context, userID int64) ([]string, error)
+	// ListPointsLedger 分页返回用户积分流水（按时间倒序），以及总数。
+	ListPointsLedger(ctx context.Context, userID int64, offset, limit int) ([]CheckInPointsLedgerEntry, int64, error)
+	// PointsLedgerSummary 返回积分账户的当前余额、累计获得与累计兑换积分。
+	PointsLedgerSummary(ctx context.Context, userID int64) (balance, earned, redeemed int64, err error)
 	ListUserIdentities(ctx context.Context, userIDs []int64) (map[int64]CheckInUserIdentity, error)
 	Rank(ctx context.Context, period string, limit int) ([]CheckInRankRow, error)
 	RankOfUser(ctx context.Context, userID int64, period string) (int, error)
+}
+
+// CheckInPointsLedgerEntry 是积分流水明细中的一条。
+// Kind 为 checkin（签到获得）或 redeem（兑换消耗）；Amount 为兑换到账金额（签到为 0）。
+type CheckInPointsLedgerEntry struct {
+	ID           int64   `json:"id"`
+	Delta        int64   `json:"delta"`
+	BalanceAfter int64   `json:"balance_after"`
+	Kind         string  `json:"kind"`
+	Ref          string  `json:"ref"`
+	Amount       float64 `json:"amount"`
+	CreatedAt    string  `json:"created_at"`
+}
+
+// CheckInPointsLedger 是积分流水明细接口的返回体。
+type CheckInPointsLedger struct {
+	Items          []CheckInPointsLedgerEntry `json:"items"`
+	Total          int64                      `json:"total"`
+	Page           int                        `json:"page"`
+	PageSize       int                        `json:"page_size"`
+	PointsBalance  int64                      `json:"points_balance"`
+	PointsEarned   int64                      `json:"points_earned"`
+	PointsRedeemed int64                      `json:"points_redeemed"`
 }
 
 // CheckInRankRow 是榜单聚合结果。
