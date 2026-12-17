@@ -298,6 +298,7 @@ func readWSMessage(ctx context.Context, conn *websocket.Conn, out any) error {
 }
 
 func (g *Gateway) handleDispatch(ctx context.Context, payload wsPayload) {
+	g.logger.Debug("收到 QQ 网关事件", "event_type", payload.T)
 	switch payload.T {
 	case "GROUP_AT_MESSAGE_CREATE", "GROUP_MESSAGE_CREATE":
 	default:
@@ -316,6 +317,7 @@ func (g *Gateway) handleGroupMessage(ctx context.Context, msg groupMessageEvent)
 	openID := msg.Author.ResolveOpenID()
 	msgID := strings.TrimSpace(msg.ID)
 	if groupOpenID == "" || openID == "" || msgID == "" {
+		g.logger.Debug("忽略字段不完整的群消息事件", "group_openid", groupOpenID, "has_openid", openID != "", "has_msg_id", msgID != "")
 		return
 	}
 	if !g.cfg.IsGroupAllowed(groupOpenID) {
@@ -324,6 +326,7 @@ func (g *Gateway) handleGroupMessage(ctx context.Context, msg groupMessageEvent)
 	}
 	cmd, ok := ParseCommandWithTriggers(msg.Content, g.triggersSnapshot())
 	if !ok {
+		g.logger.Debug("群消息未命中触发词，忽略", "group_openid", groupOpenID, "normalized", NormalizeContent(msg.Content))
 		return
 	}
 	if g.dedupe.Seen(msgID, time.Now()) {
