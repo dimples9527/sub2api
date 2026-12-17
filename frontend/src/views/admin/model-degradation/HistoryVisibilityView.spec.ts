@@ -29,12 +29,17 @@ vi.mock('@/stores/app', () => ({
   useAppStore: () => appStoreMock,
 }))
 
-function createGroup(index: number) {
+function createGroup(
+  index: number,
+  overrides: Partial<{ name: string; platform: string; status: string; rate_multiplier: number }> = {}
+) {
   return {
     id: index,
-    name: `group-${String(index).padStart(3, '0')}`,
-    platform: 'anthropic',
-    status: 'active',
+    name: overrides.name ?? `group-${String(index).padStart(3, '0')}`,
+    platform: overrides.platform ?? 'anthropic',
+    status: overrides.status ?? 'active',
+    rate_multiplier: overrides.rate_multiplier ?? 1,
+    description: '',
   }
 }
 
@@ -45,6 +50,8 @@ function createVisibility(overrides: Partial<{
   groups: Array<{
     group_id: number
     run_count: number
+    platform?: string
+    rate_multiplier?: number
     names: Array<{ name: string; run_count: number; first_seen_at: string; last_seen_at: string }>
   }>
 }> = {}) {
@@ -202,6 +209,24 @@ describe('HistoryVisibilityView 列表与开关', () => {
     expect(wrapper.find('.row .toggle').attributes('data-checked')).toBe('true')
   })
 
+  it('分组按平台分类展示，同平台按倍率升序排列', async () => {
+    const wrapper = mountView(
+      [
+        createGroup(1, { name: 'openai-2x', platform: 'openai', rate_multiplier: 2 }),
+        createGroup(2, { name: 'anthropic-1.5x', platform: 'anthropic', rate_multiplier: 1.5 }),
+        createGroup(3, { name: 'openai-1x', platform: 'openai', rate_multiplier: 1 }),
+      ],
+      createVisibility()
+    )
+    await flushPromises()
+
+    expect(wrapper.findAll('.row-title').map((item) => item.text())).toEqual([
+      'anthropic-1.5x',
+      'openai-1x',
+      'openai-2x',
+    ])
+  })
+
   it('历史里出现过但分组列表中已不存在的分组仍补一行，并展示名称快照', async () => {
     const wrapper = mountView(
       [],
@@ -224,6 +249,55 @@ describe('HistoryVisibilityView 列表与开关', () => {
     await rows[0].find('.toggle').trigger('click')
     await flushPromises()
     expect(adminAPIMock.modelDegradation.setModelDegradationHistoryGroupHidden).toHaveBeenCalledWith(180, true)
+  })
+
+  it('历史分组按名称匹配当前列表：匹配上的合并为现有分组，对不上的才是已删除', async () => {
+    const wrapper = mountView(
+      [createGroup(10, { name: '新名' })],
+      createVisibility({
+        groups: [
+          {
+            group_id: 180,
+            run_count: 2,
+            names: [
+              { name: '旧名', run_count: 1, first_seen_at: '2026-12-01T00:00:00Z', last_seen_at: '2026-12-01T00:00:00Z' },
+              { name: '新名', run_count: 1, first_seen_at: '2026-12-10T00:00:00Z', last_seen_at: '2026-12-10T00:00:00Z' },
+            ],
+          },
+        ],
+      })
+    )
+    await flushPromises()
+
+    const rows = wrapper.findAll('.row')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].find('.row-title').text()).toBe('新名')
+  })
+
+  it('状态标签筛选：点已删除只保留已删除分组行', async () => {
+    const wrapper = mountView(
+      [createGroup(1)],
+      createVisibility({
+        groups: [
+          {
+            group_id: 180,
+            run_count: 1,
+            names: [
+              { name: '测试', run_count: 1, first_seen_at: '2026-12-01T00:00:00Z', last_seen_at: '2026-12-01T00:00:00Z' },
+            ],
+          },
+        ],
+      })
+    )
+    await flushPromises()
+    expect(wrapper.findAll('.row-title').map((item) => item.text())).toEqual(['group-001', '测试'])
+
+    const deletedTag = wrapper.findAll('.hv-status-tag').find((button) => button.text().includes('已删除'))
+    expect(deletedTag).toBeTruthy()
+    await deletedTag!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('.row-title').map((item) => item.text())).toEqual(['测试'])
   })
 
   it('关键词搜索只保留匹配的行', async () => {

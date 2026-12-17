@@ -940,6 +940,9 @@ export default {
       hiddenBadge: 'Hidden',
       hiddenHint:
         'This group is hidden for regular users in the model degradation visibility settings; admins can still see it.',
+      // Admin-only: the tag is struck through when regular users cannot see this bucket.
+      tagHiddenHint:
+        'Regular users cannot see this item: the group / upstream is hidden in the visibility settings, or it is a third-party upstream record visible only to its initiator.',
       // Horizontal timeline: each node is one run from the filtered set and opens
       // its detail on click; Today / Yesterday read naturally, older days show a date.
       timeline: {

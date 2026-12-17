@@ -188,8 +188,11 @@ SELECT r.group_id,
        r.group_name,
        COUNT(*) AS run_count,
        MIN(r.created_at) AS first_seen_at,
-       MAX(r.created_at) AS last_seen_at
+       MAX(r.created_at) AS last_seen_at,
+       COALESCE(MAX(g.platform), '') AS platform,
+       COALESCE(MAX(g.rate_multiplier), 0) AS rate_multiplier
 FROM model_audit_runs r
+LEFT JOIN groups g ON g.id = r.group_id
 WHERE r.review_status = 'approved' AND r.group_id IS NOT NULL AND r.group_name <> ''
 GROUP BY r.group_id, r.group_name
 ORDER BY r.group_id ASC, MIN(r.created_at) ASC`)
@@ -202,20 +205,26 @@ ORDER BY r.group_id ASC, MIN(r.created_at) ASC`)
 	indexByGroup := make(map[int64]int)
 	for rows.Next() {
 		var (
-			groupID  int64
-			name     string
-			runCount int64
-			firstAt  time.Time
-			lastAt   time.Time
+			groupID        int64
+			name           string
+			runCount       int64
+			firstAt        time.Time
+			lastAt         time.Time
+			platform       string
+			rateMultiplier float64
 		)
-		if err := rows.Scan(&groupID, &name, &runCount, &firstAt, &lastAt); err != nil {
+		if err := rows.Scan(&groupID, &name, &runCount, &firstAt, &lastAt, &platform, &rateMultiplier); err != nil {
 			return nil, fmt.Errorf("scan model audit history group stat: %w", err)
 		}
 		pos, ok := indexByGroup[groupID]
 		if !ok {
 			pos = len(stats)
 			indexByGroup[groupID] = pos
-			stats = append(stats, service.ModelDegradationHistoryGroupStat{GroupID: groupID})
+			stats = append(stats, service.ModelDegradationHistoryGroupStat{
+				GroupID:        groupID,
+				Platform:       platform,
+				RateMultiplier: rateMultiplier,
+			})
 		}
 		stats[pos].RunCount += runCount
 		stats[pos].Names = append(stats[pos].Names, service.ModelDegradationHistoryGroupNameSpan{

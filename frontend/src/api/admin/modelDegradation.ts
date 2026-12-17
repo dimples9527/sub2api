@@ -33,6 +33,8 @@ export interface ModelDegradationHistoryGroupNameSpan {
 export interface ModelDegradationHistoryGroupStat {
   group_id: number
   run_count: number
+  platform: string
+  rate_multiplier: number
   names: ModelDegradationHistoryGroupNameSpan[]
 }
 

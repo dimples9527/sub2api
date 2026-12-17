@@ -357,9 +357,11 @@ type modelDegradationHistoryGroupNameSpanResponse struct {
 
 // modelDegradationHistoryGroupStatResponse 历史里出现过的分组统计（含名称快照时间线）。
 type modelDegradationHistoryGroupStatResponse struct {
-	GroupID  int64                                          `json:"group_id"`
-	RunCount int64                                          `json:"run_count"`
-	Names    []modelDegradationHistoryGroupNameSpanResponse `json:"names"`
+	GroupID        int64                                          `json:"group_id"`
+	RunCount       int64                                          `json:"run_count"`
+	Platform       string                                         `json:"platform"`
+	RateMultiplier float64                                        `json:"rate_multiplier"`
+	Names          []modelDegradationHistoryGroupNameSpanResponse `json:"names"`
 }
 
 // modelDegradationHistoryVisibilityResponse 检测历史可见性配置（管理端）。
@@ -393,9 +395,11 @@ func (h *ModelDegradationHandler) AdminGetHistoryVisibility(c *gin.Context) {
 	}
 	for _, stat := range config.Groups {
 		groupResp := modelDegradationHistoryGroupStatResponse{
-			GroupID:  stat.GroupID,
-			RunCount: stat.RunCount,
-			Names:    make([]modelDegradationHistoryGroupNameSpanResponse, 0, len(stat.Names)),
+			GroupID:        stat.GroupID,
+			RunCount:       stat.RunCount,
+			Platform:       stat.Platform,
+			RateMultiplier: stat.RateMultiplier,
+			Names:          make([]modelDegradationHistoryGroupNameSpanResponse, 0, len(stat.Names)),
 		}
 		for _, span := range stat.Names {
 			groupResp.Names = append(groupResp.Names, modelDegradationHistoryGroupNameSpanResponse{

@@ -17,11 +17,11 @@ func TestListHistoryGroupStatsMergesNameSnapshotsByGroup(t *testing.T) {
 	firstSeen := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	lastSeen := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
 
-	mock.ExpectQuery(`(?s)FROM model_audit_runs r\s+WHERE r\.review_status = 'approved' AND r\.group_id IS NOT NULL AND r\.group_name <> ''\s+GROUP BY r\.group_id, r\.group_name`).
-		WillReturnRows(sqlmock.NewRows([]string{"group_id", "group_name", "run_count", "first_seen_at", "last_seen_at"}).
-			AddRow(int64(180), "旧名", int64(2), firstSeen, lastSeen).
-			AddRow(int64(180), "新名", int64(3), lastSeen, lastSeen).
-			AddRow(int64(181), "另一个组", int64(1), firstSeen, firstSeen))
+	mock.ExpectQuery(`(?s)FROM model_audit_runs r\s+LEFT JOIN groups g ON g\.id = r\.group_id\s+WHERE r\.review_status = 'approved' AND r\.group_id IS NOT NULL AND r\.group_name <> ''\s+GROUP BY r\.group_id, r\.group_name`).
+		WillReturnRows(sqlmock.NewRows([]string{"group_id", "group_name", "run_count", "first_seen_at", "last_seen_at", "platform", "rate_multiplier"}).
+			AddRow(int64(180), "旧名", int64(2), firstSeen, lastSeen, "anthropic", 1.5).
+			AddRow(int64(180), "新名", int64(3), lastSeen, lastSeen, "anthropic", 1.5).
+			AddRow(int64(181), "另一个组", int64(1), firstSeen, firstSeen, "openai", 2.0))
 
 	repo := &modelDegradationRepository{db: db}
 	stats, err := repo.ListHistoryGroupStats(context.Background())
@@ -30,6 +30,8 @@ func TestListHistoryGroupStatsMergesNameSnapshotsByGroup(t *testing.T) {
 
 	require.Equal(t, int64(180), stats[0].GroupID)
 	require.Equal(t, int64(5), stats[0].RunCount)
+	require.Equal(t, "anthropic", stats[0].Platform)
+	require.Equal(t, 1.5, stats[0].RateMultiplier)
 	require.Len(t, stats[0].Names, 2)
 	require.Equal(t, "旧名", stats[0].Names[0].Name)
 	require.Equal(t, int64(2), stats[0].Names[0].RunCount)

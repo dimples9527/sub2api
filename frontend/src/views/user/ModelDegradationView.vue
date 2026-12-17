@@ -564,11 +564,15 @@
               :key="opt.value"
               type="button"
               class="ma-group-tag"
-              :class="{ 'is-on': selectedGroupKeys.has(opt.value) }"
+              :class="{
+                'is-on': selectedGroupKeys.has(opt.value),
+                'is-user-hidden': hiddenBucketKeys.has(opt.value)
+              }"
               :aria-pressed="selectedGroupKeys.has(opt.value)"
+              :title="hiddenBucketKeys.has(opt.value) ? t('modelDegradation.history.tagHiddenHint') : undefined"
               @click="toggleGroupTag(opt.value)"
             >
-              {{ opt.label }}
+              <span class="ma-group-tag-label">{{ opt.label }}</span>
             </button>
           </div>
           <button type="button" class="ma-group-quick" @click="selectAllGroups">
@@ -1551,6 +1555,18 @@ const isHiddenHistoryBucket = (runs: ModelDegradationRun[]) => {
       : hiddenHistoryHosts.value.has(normalizedHostOf(run.base_url))
   )
 }
+
+// 管理员视角：分组标签里哪些桶对普通用户不可见，标签上打删除线区分。
+//   - 命中「降智检测可见性」隐藏配置的分组 / 上游主机 → 普通用户完全看不到；
+//   - 未命中分组的第三方上游桶 → 只有发起者本人看得到，普通用户看不到别人的这类记录。
+const hiddenBucketKeys = computed(() => {
+  const keys = new Set<string>()
+  if (!authStore.isAdmin) return keys
+  for (const run of history.value) {
+    if (isHiddenHistoryBucket([run]) || !run.group_name) keys.add(groupBucketOf(run).key)
+  }
+  return keys
+})
 
 // 未命中分组的第三方上游记录（用户自己填别人地址测的）由后端按查看者过滤：
 // 普通用户只会收到自己发起的那些，管理员能收到全部。这里直接用接口返回的列表。
@@ -4468,9 +4484,20 @@ onUnmounted(() => {
   font-size: 11.5px;
   line-height: 1.5;
   white-space: nowrap;
-  text-overflow: ellipsis;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.ma-group-tag-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 管理员视角：普通用户看不到的分组桶（可见性隐藏 / 第三方上游仅本人可见）加删除线。 */
+.ma-group-tag.is-user-hidden .ma-group-tag-label {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
 }
 
 .ma-group-tag:hover {

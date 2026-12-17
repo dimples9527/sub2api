@@ -580,6 +580,10 @@ type ModelDegradationHistoryGroupNameSpan struct {
 type ModelDegradationHistoryGroupStat struct {
 	GroupID  int64
 	RunCount int64
+	// Platform / RateMultiplier 来自 groups 表（含已软删除的行），让历史里的分组也能
+	// 展示平台与倍率；分组被物理清掉或从未存在时为空 / 0。
+	Platform       string
+	RateMultiplier float64
 	// Names 按首次出现时间升序，同名快照合并成一段。
 	Names []ModelDegradationHistoryGroupNameSpan
 }

@@ -72,7 +72,7 @@ export async function getAll(platform?: GroupPlatform): Promise<AdminGroup[]> {
  */
 export async function getAllIncludingInactive(): Promise<AdminGroup[]> {
   const { data } = await apiClient.get<AdminGroup[]>('/admin/groups/all', {
-    params: { include_inactive: true }
+    params: { include_inactive: true, _t: Date.now() }
   })
   return data
 }

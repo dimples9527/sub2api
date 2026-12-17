@@ -42,9 +42,10 @@
           </div>
 
           <div class="hv-actions-right">
+            <span v-if="lastSyncedAt" class="hv-sync-at">上次同步：{{ lastSyncedAt }}</span>
             <button class="hv-btn" :disabled="loading" @click="reload">
               <Icon name="refresh" size="sm" aria-hidden="true" :class="loading ? 'animate-spin' : ''" />
-              <span>{{ loading ? '刷新中…' : '刷新' }}</span>
+              <span>{{ loading ? '同步中…' : '同步分组' }}</span>
             </button>
           </div>
         </div>
@@ -63,6 +64,31 @@
               class="w-40"
               :clearable="false"
             />
+            <Select
+              v-model="platformFilter"
+              :options="platformFilterOptions"
+              placeholder="全部平台"
+              class="w-40"
+              :clearable="false"
+            />
+            <div class="hv-status-tags" role="group" aria-label="按状态标签筛选">
+              <span class="hv-status-tags-label">状态</span>
+              <button
+                v-for="tag in statusTagOptions"
+                :key="tag.value"
+                type="button"
+                class="hv-status-tag"
+                :class="{ 'is-on': statusFilter.has(tag.value) }"
+                :aria-pressed="statusFilter.has(tag.value)"
+                @click="toggleStatusTag(tag.value)"
+              >
+                {{ tag.label }}
+                <span class="hv-status-tag-count">{{ statusTagCounts[tag.value] }}</span>
+              </button>
+              <button v-if="statusFilter.size" type="button" class="hv-status-clear" @click="clearStatusTags">
+                清空
+              </button>
+            </div>
             <div class="hv-filter-hint">
               隐藏的分组 / 上游主机不会出现在普通用户的检测历史里；管理员不受影响，仍能看到全部记录。
             </div>
@@ -79,14 +105,21 @@
               </span>
             </template>
 
+            <template #cell-platform="{ row }">
+              <span v-if="row.platform" class="hv-platform">{{ platformLabel(row.platform) }}</span>
+              <span v-else class="hv-cell-meta">—</span>
+            </template>
+
             <template #cell-title="{ row }">
               <div class="hv-cell-title">
                 <div class="hv-title-line">
                   <strong :class="{ 'is-unavailable': row.unavailable }">{{ row.title }}</strong>
+                  <span v-if="row.renamed" class="hv-badge hv-badge-renamed">改名</span>
                   <span v-if="row.inactive" class="hv-badge hv-badge-inactive">已停用</span>
                   <span v-if="row.unavailable" class="hv-badge hv-badge-deleted">已删除</span>
                 </div>
                 <span v-if="row.unavailable" class="hv-cell-note">分组已不存在，历史记录仍按此配置隐藏</span>
+                <span v-if="row.description" class="hv-cell-desc" :title="row.description">{{ row.description }}</span>
                 <ol
                   v-if="row.timeline && row.timeline.length > 1"
                   class="hv-timeline"
@@ -100,6 +133,13 @@
                   </li>
                 </ol>
               </div>
+            </template>
+
+            <template #cell-rate_multiplier="{ row }">
+              <span v-if="typeof row.rateMultiplier === 'number'" class="hv-rate">
+                {{ formatRateMultiplier(row.rateMultiplier) }}
+              </span>
+              <span v-else class="hv-cell-meta">—</span>
             </template>
 
             <template #cell-meta="{ row }">
@@ -160,7 +200,8 @@ import type {
   ModelDegradationHistoryGroupStat,
 } from '@/api/admin/modelDegradation'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
-import { formatDateOnly } from '@/utils/format'
+import { formatDateOnly, formatDateTime } from '@/utils/format'
+import { platformLabel } from '@/utils/platformColors'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -202,15 +243,25 @@ interface VisibilityRow {
   groupId?: number
   /** 主机行：小写主机名。 */
   host?: string
+  /** 分组所属平台（平台分组行才有；已删除分组从 groups 表残留行带出）。 */
+  platform?: string
+  /** 分组倍率（平台分组行才有）。 */
+  rateMultiplier?: number
+  /** 分组描述（有则展示在名称下方）。 */
+  description?: string
   /** 分组已不存在（已删除，或只剩历史记录被隐藏）。 */
   unavailable?: boolean
   /** 分组仍存在但已停用（status !== 'active'）。 */
   inactive?: boolean
+  /** 改过名（历史快照里有不止一个名称）。 */
+  renamed?: boolean
   /** 分组名称变更时间线（仅改名过的分组展示）。 */
   timeline?: VisibilityTimelineSegment[]
   /** 主机行排序用：未命中分组的记录数。 */
   runCount?: number
 }
+
+const formatRateMultiplier = (value: number) => `${Math.round(value * 1000) / 1000}x`
 
 // 把后端的历史名称快照拼成时间线：按首次出现时间排序，当前分组名若不在快照里
 // （改名后还没跑过检测）补一段「当前名称」。只有一段时说明没改过名，不展示时间线。
@@ -246,9 +297,11 @@ const loading = ref(false)
 const rows = ref<VisibilityRow[]>([])
 const searchQuery = ref('')
 const kindFilter = ref<'all' | VisibilityKind>('all')
+const platformFilter = ref('all')
 const page = ref(1)
 const pageSize = ref(getPersistedPageSize())
 const savingKey = ref<string | null>(null)
+const lastSyncedAt = ref('')
 
 const kindOptions = [
   { value: 'all', label: '全部类型' },
@@ -256,12 +309,66 @@ const kindOptions = [
   { value: 'host', label: '上游主机' },
 ]
 
+type VisibilityStatusTag = 'renamed' | 'deleted' | 'inactive' | 'hidden'
+
+const statusTagOptions: { value: VisibilityStatusTag; label: string }[] = [
+  { value: 'renamed', label: '改名' },
+  { value: 'deleted', label: '已删除' },
+  { value: 'inactive', label: '已停用' },
+  { value: 'hidden', label: '已隐藏' },
+]
+
+const statusFilter = ref<Set<VisibilityStatusTag>>(new Set())
+
+const rowMatchesStatusTag = (row: VisibilityRow, tag: VisibilityStatusTag) => {
+  if (tag === 'renamed') return !!row.renamed
+  if (tag === 'deleted') return !!row.unavailable
+  if (tag === 'inactive') return !!row.inactive
+  return row.hidden
+}
+
+const statusTagCounts = computed(() => {
+  const counts: Record<VisibilityStatusTag, number> = { renamed: 0, deleted: 0, inactive: 0, hidden: 0 }
+  for (const row of rows.value) {
+    for (const tag of statusTagOptions) {
+      if (rowMatchesStatusTag(row, tag.value)) counts[tag.value] += 1
+    }
+  }
+  return counts
+})
+
+const toggleStatusTag = (tag: VisibilityStatusTag) => {
+  const next = new Set(statusFilter.value)
+  if (next.has(tag)) next.delete(tag)
+  else next.add(tag)
+  statusFilter.value = next
+}
+
+const clearStatusTags = () => {
+  statusFilter.value = new Set()
+}
+
 const columns: Column[] = [
   { key: 'kind', label: '类型', sortable: false },
+  { key: 'platform', label: '平台', sortable: false },
   { key: 'title', label: '名称', sortable: false },
+  { key: 'rate_multiplier', label: '倍率', sortable: false },
   { key: 'meta', label: '说明', sortable: false },
   { key: 'hidden', label: '用户端显示', sortable: false },
 ]
+
+const platformFilterOptions = computed(() => {
+  const platforms = new Set<string>()
+  for (const row of rows.value) {
+    if (row.kind === 'group' && row.platform) platforms.add(row.platform)
+  }
+  return [
+    { value: 'all', label: '全部平台' },
+    ...[...platforms]
+      .sort((left, right) => platformLabel(left).localeCompare(platformLabel(right)))
+      .map((value) => ({ value, label: platformLabel(value) })),
+  ]
+})
 
 const groupTotal = computed(() => rows.value.filter((row) => row.kind === 'group' && !row.unavailable).length)
 const hiddenGroupCount = computed(() => rows.value.filter((row) => row.kind === 'group' && row.hidden).length)
@@ -271,9 +378,18 @@ const filteredRows = computed(() => {
   const keyword = searchQuery.value.trim().toLowerCase()
   return rows.value.filter((row) => {
     if (kindFilter.value !== 'all' && row.kind !== kindFilter.value) return false
+    if (platformFilter.value !== 'all') {
+      if (row.kind !== 'group' || row.platform !== platformFilter.value) return false
+    }
+    if (statusFilter.value.size) {
+      const matched = [...statusFilter.value].some((tag) => rowMatchesStatusTag(row, tag))
+      if (!matched) return false
+    }
     if (!keyword) return true
     const timelineNames = (row.timeline ?? []).map((segment) => segment.name).join(' ')
-    return `${row.title} ${row.meta} ${timelineNames}`.toLowerCase().includes(keyword)
+    return `${row.title} ${row.meta} ${row.platform ?? ''} ${timelineNames}`
+      .toLowerCase()
+      .includes(keyword)
   })
 })
 
@@ -282,7 +398,7 @@ const pagedRows = computed(() => {
   return filteredRows.value.slice(start, start + pageSize.value)
 })
 
-watch([searchQuery, kindFilter], () => {
+watch([searchQuery, kindFilter, platformFilter, statusFilter], () => {
   page.value = 1
 })
 
@@ -306,53 +422,76 @@ async function reload() {
 
     const hiddenGroupIds = new Set(visibility.hidden_group_ids)
     const hiddenHosts = new Set(visibility.hidden_hosts)
-    const next: VisibilityRow[] = []
+    const groupRows: VisibilityRow[] = []
 
-    const groupStatsById = new Map<number, ModelDegradationHistoryGroupStat>()
-    for (const stat of visibility.groups ?? []) groupStatsById.set(stat.group_id, stat)
+    // 用分组名称去对当前的分组列表：一个历史分组的最新名称不在当前列表里 → 视为已删除。
+    // 对得上的（含 id 对上但已改名的）合并到当前分组行里，名称变更走时间线展示。
+    const groupById = new Map(groups.map((group) => [group.id, group]))
+    const groupByName = new Map(groups.map((group) => [group.name, group]))
+    const statByCurrentGroupId = new Map<number, ModelDegradationHistoryGroupStat>()
+    const deletedStats: ModelDegradationHistoryGroupStat[] = []
+    for (const stat of visibility.groups ?? []) {
+      const sortedSpans = [...stat.names].sort(
+        (a, b) => new Date(a.last_seen_at).getTime() - new Date(b.last_seen_at).getTime()
+      )
+      const latestName = sortedSpans[sortedSpans.length - 1]?.name ?? ''
+      const matched = groupById.get(stat.group_id) ?? (latestName ? groupByName.get(latestName) : undefined)
+      if (matched) {
+        statByCurrentGroupId.set(matched.id, stat)
+        continue
+      }
+      deletedStats.push(stat)
+    }
 
     const knownGroupIds = new Set<number>()
     const sortedGroups = [...groups].sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN'))
     for (const group of sortedGroups) {
       knownGroupIds.add(group.id)
-      const timeline = buildNameTimeline(groupStatsById.get(group.id), group.name)
-      next.push({
+      const timeline = buildNameTimeline(statByCurrentGroupId.get(group.id), group.name)
+      const renamed = timeline.length > 1
+      groupRows.push({
         key: `g:${group.id}`,
         kind: 'group',
         title: group.name,
         meta: `分组 ID：${group.id}`,
         hidden: hiddenGroupIds.has(group.id),
         groupId: group.id,
+        platform: group.platform,
+        rateMultiplier: group.rate_multiplier,
+        description: group.description ?? '',
         inactive: group.status !== 'active',
-        timeline: timeline.length > 1 ? timeline : undefined,
+        renamed,
+        timeline: renamed ? timeline : undefined,
       })
     }
-    // 分组被删除后历史记录还在（group_id / group_name 都是发起时快照）：按历史里
-    // 实际出现过的分组补行，带上最近一次的名称快照与改名时间线，仍可隐藏 / 恢复。
+    // 名称对不上当前列表的历史分组：已删除。带最近名称快照与改名时间线，仍可隐藏 / 恢复。
     const historyGroupIds = new Set<number>()
-    for (const stat of visibility.groups ?? []) {
-      if (knownGroupIds.has(stat.group_id)) continue
+    for (const stat of deletedStats) {
       historyGroupIds.add(stat.group_id)
       const timeline = buildNameTimeline(stat)
+      const renamed = timeline.length > 1
       const sortedSpans = [...stat.names].sort(
         (a, b) => new Date(a.last_seen_at).getTime() - new Date(b.last_seen_at).getTime()
       )
       const latestSpan = sortedSpans[sortedSpans.length - 1]
-      next.push({
+      groupRows.push({
         key: `g:${stat.group_id}`,
         kind: 'group',
         title: latestSpan?.name || `分组 #${stat.group_id}`,
         meta: `分组 ID：${stat.group_id} · 已删除 · 历史记录 ${stat.run_count} 条`,
         hidden: hiddenGroupIds.has(stat.group_id),
         groupId: stat.group_id,
+        platform: stat.platform || '',
+        rateMultiplier: stat.rate_multiplier > 0 ? stat.rate_multiplier : undefined,
         unavailable: true,
-        timeline: timeline.length > 1 ? timeline : undefined,
+        renamed,
+        timeline: renamed ? timeline : undefined,
       })
     }
     // 分组被删除、历史记录也被清理，但隐藏配置仍然保留：补一行失效入口，方便取消隐藏。
     for (const groupId of visibility.hidden_group_ids) {
       if (knownGroupIds.has(groupId) || historyGroupIds.has(groupId)) continue
-      next.push({
+      groupRows.push({
         key: `g:${groupId}`,
         kind: 'group',
         title: `分组 #${groupId}`,
@@ -362,14 +501,25 @@ async function reload() {
         unavailable: true,
       })
     }
+    // 分组按平台分类展示：先按平台归拢，同平台内按倍率从低到高，再按名称。
+    const platformSortKey = (row: VisibilityRow) => row.platform || '\uffff'
+    const rateSortKey = (row: VisibilityRow) =>
+      typeof row.rateMultiplier === 'number' ? row.rateMultiplier : Number.POSITIVE_INFINITY
+    groupRows.sort(
+      (left, right) =>
+        platformSortKey(left).localeCompare(platformSortKey(right), 'zh-Hans-CN') ||
+        rateSortKey(left) - rateSortKey(right) ||
+        left.title.localeCompare(right.title, 'zh-Hans-CN')
+    )
 
+    const hostRows: VisibilityRow[] = []
     const sortedHosts = [...visibility.hosts].sort(
       (left, right) => right.run_count - left.run_count || left.host.localeCompare(right.host)
     )
     const statHosts = new Set<string>()
     for (const stat of sortedHosts) {
       statHosts.add(stat.host)
-      next.push({
+      hostRows.push({
         key: `h:${stat.host}`,
         kind: 'host',
         title: stat.host,
@@ -382,7 +532,7 @@ async function reload() {
     // 隐藏但历史记录已被清理的主机：保留行，方便取消隐藏。
     for (const host of visibility.hidden_hosts) {
       if (statHosts.has(host)) continue
-      next.push({
+      hostRows.push({
         key: `h:${host}`,
         kind: 'host',
         title: host,
@@ -393,7 +543,8 @@ async function reload() {
       })
     }
 
-    rows.value = next
+    rows.value = [...groupRows, ...hostRows]
+    lastSyncedAt.value = formatDateTime(new Date())
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, '加载检测历史可见性配置失败'))
   } finally {
@@ -624,6 +775,58 @@ onMounted(reload)
   gap: 0.5rem;
 }
 
+.hv-sync-at {
+  font-size: 0.75rem;
+  color: #6b7280;
+  font-variant-numeric: tabular-nums;
+}
+
+.dark .hv-sync-at {
+  color: #9ca3af;
+}
+
+.hv-platform {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #0f766e;
+  background: #ccfbf1;
+  border: 1px solid #99f6e4;
+}
+
+.dark .hv-platform {
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.12);
+  border-color: rgba(20, 184, 166, 0.3);
+}
+
+.hv-rate {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #374151;
+  font-variant-numeric: tabular-nums;
+}
+
+.dark .hv-rate {
+  color: #e5e7eb;
+}
+
+.hv-cell-desc {
+  max-width: 30rem;
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: #6b7280;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dark .hv-cell-desc {
+  color: #9ca3af;
+}
+
 @media (min-width: 1024px) {
   .hv-actions-card {
     flex-direction: row;
@@ -710,6 +913,89 @@ onMounted(reload)
 
 .dark .hv-filter-hint {
   color: #9ca3af;
+}
+
+.hv-status-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.hv-status-tags-label {
+  font-size: 0.75rem;
+  color: #6b7280;
+}
+
+.dark .hv-status-tags-label {
+  color: #9ca3af;
+}
+
+.hv-status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid #d1d5db;
+  border-radius: 9999px;
+  background: #fff;
+  color: #4b5563;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.dark .hv-status-tag {
+  border-color: #4b5563;
+  background: #1f2937;
+  color: #d1d5db;
+}
+
+.hv-status-tag:hover {
+  border-color: #7c3aed;
+  color: #6d28d9;
+}
+
+.dark .hv-status-tag:hover {
+  border-color: #a78bfa;
+  color: #c4b5fd;
+}
+
+.hv-status-tag.is-on {
+  border-color: #7c3aed;
+  background: #ede9fe;
+  color: #5b21b6;
+  font-weight: 600;
+}
+
+.dark .hv-status-tag.is-on {
+  border-color: #8b5cf6;
+  background: rgba(124, 58, 237, 0.25);
+  color: #ddd6fe;
+}
+
+.hv-status-tag-count {
+  font-size: 0.6875rem;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.hv-status-clear {
+  padding: 0.15rem 0.45rem;
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.hv-status-clear:hover {
+  color: #7c3aed;
+}
+
+.dark .hv-status-clear:hover {
+  color: #c4b5fd;
 }
 
 /* ===== 表格 ===== */
@@ -823,6 +1109,18 @@ onMounted(reload)
   color: #9ca3af;
   background: rgba(107, 114, 128, 0.18);
   border-color: rgba(107, 114, 128, 0.35);
+}
+
+.hv-badge-renamed {
+  color: #6d28d9;
+  background: #ede9fe;
+  border: 1px solid #ddd6fe;
+}
+
+.dark .hv-badge-renamed {
+  color: #c4b5fd;
+  background: rgba(124, 58, 237, 0.16);
+  border-color: rgba(124, 58, 237, 0.35);
 }
 
 .hv-cell-note {
