@@ -30,7 +30,8 @@ export default {
       lava: '熔岩橙',
       twilight: '暮光紫',
       mint: '薄荷蓝',
-      gold: '流金红'
+      gold: '流金红',
+      machopink: '猛男粉'
     },
     custom: {
       title: '自定义主色',

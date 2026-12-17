@@ -30,7 +30,8 @@ export default {
       lava: 'Lava orange',
       twilight: 'Twilight',
       mint: 'Mint blue',
-      gold: 'Molten gold'
+      gold: 'Molten gold',
+      machopink: 'Macho pink'
     },
     custom: {
       title: 'Custom accent color',

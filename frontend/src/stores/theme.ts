@@ -83,7 +83,9 @@ export const PRESETS: ThemePreset[] = [
   { id: 'lava', nameKey: 'lava', base: '#ea580c', to: '#dc2626', group: 'bold' },
   { id: 'twilight', nameKey: 'twilight', base: '#7612fa', to: '#fa24ce', group: 'bold' },
   { id: 'mint', nameKey: 'mint', base: '#0d9488', to: '#3b82f6', group: 'bold' },
-  { id: 'gold', nameKey: 'gold', base: '#d97706', to: '#e11d48', group: 'bold' }
+  { id: 'gold', nameKey: 'gold', base: '#d97706', to: '#e11d48', group: 'bold' },
+  // 猛男粉：亮粉浅阶 + 芭比粉深阶，色调粉嫩明快，按钮白字对比度充足
+  { id: 'machopink', nameKey: 'machopink', base: '#ff5cb5', to: '#e0218a', group: 'bold' }
 ]
 
 /** 字号档位（px） */
