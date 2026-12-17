@@ -9,7 +9,6 @@ import { Notice } from "./Notice";
 interface SettingsPanelProps {
   settings: AppSettings;
   onChange: (next: Partial<AppSettings>) => void;
-  onReset: () => void;
 }
 
 interface ModelsState {
@@ -38,13 +37,12 @@ const MODEL_CATEGORY_LABEL_KEYS: Record<ModelCapability, string> = {
 };
 
 
-export const SettingsPanel = memo(function SettingsPanel({ settings, onChange, onReset }: SettingsPanelProps) {
+export const SettingsPanel = memo(function SettingsPanel({ settings, onChange }: SettingsPanelProps) {
   const { t } = useTranslation();
   const datalistId = useId();
   const visionDatalistId = useId();
   const [modelsState, setModelsState] = useState<ModelsState>(INITIAL_MODELS_STATE);
   const [modelFilter, setModelFilter] = useState<ModelFilter>("image");
-  const [isCollapsed, setIsCollapsed] = useState(() => !!settings.apiKey.trim());
   const abortRef = useRef<AbortController | null>(null);
   const lastFetchedKeyRef = useRef<string>("");
 
@@ -123,63 +121,7 @@ export const SettingsPanel = memo(function SettingsPanel({ settings, onChange, o
   );
 
 
-  if (isCollapsed) {
-    return (
-      <section className="rounded-3xl border border-white/70 bg-white/85 p-4 shadow-soft backdrop-blur transition-all duration-300">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="text-xl">⚙️</span>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-slate-950 flex flex-wrap items-center gap-1.5 leading-tight">
-                <span>{t("settings.title")}</span>
-                <span className="inline-block text-[10px] font-normal text-slate-500 bg-slate-100 rounded px-1.5 py-0.5 max-w-[120px] truncate" title={settings.model}>
-                  {settings.model || "openai"}
-                </span>
-              </h2>
-              <p className="mt-0.5 text-[11px] text-slate-400 truncate max-w-[200px]" title={settings.baseUrl}>
-                {settings.baseUrl.replace(/^https?:\/\//i, "")}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 shadow-sm"
-            onClick={() => setIsCollapsed(false)}
-          >
-            {t("settings.edit")}
-          </button>
-        </div>
-      </section>
-    );
-  }
-
   return (
-    <section className="rounded-3xl border border-white/70 bg-white/85 p-5 shadow-soft backdrop-blur">
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-950">{t("settings.title")}</h2>
-          <p className="mt-1 text-sm text-slate-500">{t("settings.subtitle")}</p>
-        </div>
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-            onClick={onReset}
-          >
-            {t("settings.reset")}
-          </button>
-          {settings.apiKey.trim() && (
-            <button
-              type="button"
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-              onClick={() => setIsCollapsed(true)}
-            >
-              {t("settings.fold")}
-            </button>
-          )}
-        </div>
-      </div>
-
       <div className="space-y-4">
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-slate-700">{t("settings.apiBaseUrl")}</span>
@@ -334,6 +276,5 @@ export const SettingsPanel = memo(function SettingsPanel({ settings, onChange, o
 
         <Notice variant="warning">{t("settings.apiKeyNotice")}</Notice>
       </div>
-    </section>
   );
 });

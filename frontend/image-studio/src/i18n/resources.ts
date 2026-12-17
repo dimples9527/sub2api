@@ -24,6 +24,10 @@ export const resources = {
         title: "Image Studio",
         subtitle: "Generate images, edit reference images, inpaint, batch generate and manage a local library right in your browser.",
         github: "GitHub",
+        modelLabel: "Model",
+        keyReady: "Key configured",
+        keyMissing: "Key missing",
+        baseUrlAuto: "Base URL defaults to this site /v1",
         clearTasks: "Clear tasks",
         clearTasksConfirm: "Clear the task list? Running tasks will be cancelled. Images already saved stay in the Image Library.",
       },
@@ -33,6 +37,7 @@ export const resources = {
         reset: "Reset",
         edit: "Edit",
         fold: "Fold",
+        close: "Close",
         providerPresets: "Provider Presets",
         presetsNote:
           "Defaults to this site's relay endpoint. You can also enter another OpenAI-compatible Base URL; your API key is still required.",
@@ -108,6 +113,10 @@ export const resources = {
         advancedJsonParams: "Advanced JSON Params",
         generate: "Generate",
         edit: "Edit",
+        composer: {
+          reference: "Reference images",
+          advanced: "Advanced",
+        },
         inputImages: {
           title: "Input images (optional)",
           hint: "Upload to enable edit mode. With images, requests go to /images/edits.",
@@ -167,6 +176,11 @@ export const resources = {
 
           library: "Image Library",
         },
+        canvasTitle: "Results canvas",
+        collapse: "Collapse",
+        expandPanel: "Show tasks & library",
+        panelHint: "Click a thumbnail to preview",
+        libraryPanelHint: "The image library is shown in the canvas.",
         modes: {
           generate: "Generate",
           vision: "Vision",
@@ -429,6 +443,10 @@ export const resources = {
         title: "图像工坊",
         subtitle: "在浏览器中完成文生图、参考图编辑、蒙版局部编辑、识图、批量出图与图片库管理。",
         github: "GitHub",
+        modelLabel: "模型",
+        keyReady: "Key 已配置",
+        keyMissing: "未配置 Key",
+        baseUrlAuto: "Base URL 默认取当前站点 /v1",
         clearTasks: "清空任务",
         clearTasksConfirm: "清空任务列表？正在运行的任务会被取消，已保存的图片仍保留在图库中。",
       },
@@ -438,6 +456,7 @@ export const resources = {
         reset: "重置",
         edit: "编辑",
         fold: "收起",
+        close: "关闭",
         providerPresets: "服务商预设",
         presetsNote: "默认使用本站中转地址，也可以手动填写其他 OpenAI 兼容的 Base URL；API Key 仍需要你自己填写。",
         apiBaseUrl: "API Base URL",
@@ -511,6 +530,10 @@ export const resources = {
         advancedJsonParams: "高级 JSON 参数",
         generate: "开始生成",
         edit: "开始编辑",
+        composer: {
+          reference: "参考图",
+          advanced: "高级参数",
+        },
         inputImages: {
           title: "输入图片（可选）",
           hint: "上传图片后会自动切换为编辑模式（调用 /images/edits）。",
@@ -570,6 +593,11 @@ export const resources = {
 
           library: "图片库",
         },
+        canvasTitle: "结果画布",
+        collapse: "收起",
+        expandPanel: "展开任务与图库",
+        panelHint: "点击缩略图预览",
+        libraryPanelHint: "图片库内容显示在主画布中。",
         modes: {
           generate: "生成图片",
           vision: "识图",

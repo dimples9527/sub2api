@@ -602,18 +602,18 @@ export const ImageLibrary = memo(function ImageLibrary({ stats, onPreview, onDel
   }
 
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-soft">
-      <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+    <section className="space-y-4">
+      <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-slate-950">{t("library.title")}</h2>
-          <p className="mt-1 text-sm text-slate-500">{t("library.subtitle")}</p>
+          <h2 className="text-sm font-semibold text-slate-900">{t("library.title")}</h2>
+          <p className="mt-0.5 text-xs text-slate-500">{t("library.subtitle")}</p>
         </div>
         <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500">
           {t("tasks.cache.summary", { count: stats.count, size: formatBytes(stats.size) })}
         </div>
       </div>
 
-      <div className="mb-5">
+      <div>
         <ImageCacheSummary stats={stats} onClear={handleClearAll} />
       </div>
 

@@ -1,34 +1,51 @@
 import { useTranslation } from "react-i18next";
-import { LanguageSwitcher } from "./LanguageSwitcher";
+import type { AppSettings } from "../types";
 
 interface HeaderProps {
+  settings: AppSettings;
   taskCount: number;
+  onOpenSettings: () => void;
   onClearTasks: () => void;
 }
 
-export function Header({ taskCount, onClearTasks }: HeaderProps) {
+export function Header({ settings, taskCount, onOpenSettings, onClearTasks }: HeaderProps) {
   const { t } = useTranslation();
+  const hasKey = settings.apiKey.trim().length > 0;
 
   return (
-    <header className="flex flex-col gap-4 rounded-3xl border border-white/60 bg-white/80 p-6 shadow-soft backdrop-blur md:flex-row md:items-center md:justify-between">
-      <div>
-        <div className="mb-2 inline-flex rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold uppercase tracking-[0.24em] text-sky-200">
-          {t("header.badge")}
-        </div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">
-          {t("header.title")}
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base">
-          {t("header.subtitle")}
-        </p>
-      </div>
-      <div className="flex flex-wrap gap-3">
-        <LanguageSwitcher />
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="inline-flex max-w-[240px] items-center truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+          {t("header.modelLabel")} · {settings.model || "-"}
+        </span>
         <button
-          className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-slate-200 disabled:hover:bg-white disabled:hover:text-slate-700"
+          type="button"
+          onClick={onOpenSettings}
+          className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium transition ${
+            hasKey
+              ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+              : "bg-amber-50 text-amber-700 hover:bg-amber-100"
+          }`}
+        >
+          {hasKey ? t("header.keyReady") : t("header.keyMissing")}
+        </button>
+        <span className="hidden truncate text-xs text-slate-400 lg:inline">
+          {t("header.baseUrlAuto")}
+        </span>
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+        >
+          {t("settings.title")}
+        </button>
+        <button
           type="button"
           onClick={() => window.confirm(t("header.clearTasksConfirm")) && onClearTasks()}
           disabled={taskCount === 0}
+          className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {t("header.clearTasks")}
         </button>

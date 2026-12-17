@@ -11,6 +11,7 @@ import { VisionPanel } from "./components/VisionPanel";
 import { BatchRenamePanel } from "./components/BatchRenamePanel";
 import { BatchGenerationPanel } from "./components/BatchGenerationPanel";
 import { StorageHealthBanner } from "./components/StorageHealthBanner";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
 
 
 import { useImageTasks } from "./hooks/useImageTasks";
@@ -138,6 +139,12 @@ function makeInputImageFile(file: File, width = 0, height = 0): InputImageFile {
   };
 }
 
+function formatCacheBytes(value: number) {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export default function App() {
   const { i18n, t } = useTranslation();
   const { settings, setSettings, resetSettings } = useSettings();
@@ -175,6 +182,17 @@ export default function App() {
   const [activePanel, setActivePanel] = useState<WorkspacePanel>("tasks");
   const [activeMode, setActiveMode] = useState<WorkspaceMode>("generate");
   const outputRef = useRef<HTMLDivElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(() => !settings.apiKey.trim());
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [settingsOpen]);
 
   // On mobile the output sits far below the form, and on desktop a long task list can scroll it away.
   const showOutput = useCallback(() => {
@@ -592,143 +610,315 @@ const handleReuseParams = useCallback((payload: ReuseParamsPayload) => {
     void handleExportBatch();
   }, [handleExportBatch]);
 
+  const taskStats = { pending: 0, running: 0, success: 0, error: 0 };
+  for (const task of tasks) {
+    if (task.status in taskStats) {
+      taskStats[task.status as keyof typeof taskStats] += 1;
+    }
+  }
+
+  const renderOutputPanel = () =>
+    activePanel === "tasks" ? (
+      <TaskQueue
+        tasks={tasks}
+        onPreview={openPreview}
+        onRetry={retryTask}
+        onCancel={cancelTask}
+        onRemove={removeTask}
+        onClearTaskImage={clearTaskImage}
+        onReuseParams={handleReuseTask}
+        onEditImage={handleEditImage}
+      />
+    ) : (
+      <ImageLibrary
+        stats={cacheStats}
+        onPreview={openPreview}
+        onDeleteImage={clearTaskImage}
+        onReuseParams={handleReuseParams}
+        onEditImage={handleEditImage}
+        onClearImageCache={clearCachedImages}
+      />
+    );
+
+  const renderPanelTabs = (dark = true) => (
+    <div className="flex gap-1">
+      {(["tasks", "library"] as const).map((panel) => {
+        const badge = panel === "tasks" ? activeTaskCount : cacheStats.count;
+        const active = activePanel === panel;
+        return (
+          <button
+            key={panel}
+            type="button"
+            aria-pressed={active}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              active
+                ? dark
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100 text-slate-900"
+                : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+            onClick={() => setActivePanel(panel)}
+          >
+            {t(`workspace.tabs.${panel}`)}
+            {badge > 0 ? (
+              <span
+                className={`rounded-full px-1.5 text-[10px] leading-4 ${
+                  active ? "bg-white/20 text-white" : "bg-slate-200 text-slate-600"
+                }`}
+              >
+                {badge}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const activeModePanel =
+    activeMode === "vision" ? (
+      <VisionPanel
+        form={visionForm}
+        error={visionError}
+        visionModel={settings.visionModel}
+        onChange={updateVisionForm}
+        onSubmit={handleAnalyzeImages}
+      />
+    ) : activeMode === "batch" ? (
+      <BatchGenerationPanel
+        form={batchForm}
+        error={batchError}
+        model={settings.model}
+        tasks={tasks}
+        currentBatchId={currentBatchId}
+        isExporting={isExportingBatch}
+        onChange={updateBatchForm}
+        onSubmit={handleBatchGenerate}
+        onRetryBatchErrors={handleRetryBatchErrors}
+        onExportBatch={handleExportBatchClick}
+      />
+    ) : (
+      <BatchRenamePanel settings={settings} />
+    );
+
   return (
+    <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
+      <Header
+        settings={settings}
+        taskCount={tasks.length}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onClearTasks={clearTasks}
+      />
 
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#e0f2fe,_transparent_34rem),linear-gradient(135deg,_#f8fafc,_#eef2ff)] px-4 py-6 text-slate-900 md:px-8">
-      <div className="mx-auto max-w-7xl">
-        <main className="grid gap-6 grid-cols-1 lg:grid-cols-[380px_1fr] lg:grid-rows-[auto_1fr] items-start">
-          {/* On desktop the header sits above the output column so the sticky sidebar starts at the top and fits one screen. */}
-          <div className="space-y-4 lg:col-start-2">
-            <Header taskCount={tasks.length} onClearTasks={clearTasks} />
-            <StorageHealthBanner />
-          </div>
+      <nav
+        aria-label={t("header.title")}
+        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3"
+      >
+        {(["generate", "vision", "batch", "rename"] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={activeMode === mode}
+            title={t(`workspace.modeDescriptions.${mode}`)}
+            className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition ${
+              activeMode === mode
+                ? "border-slate-900 font-medium text-slate-900"
+                : "border-transparent text-slate-500 hover:text-slate-900"
+            }`}
+            onClick={() => setActiveMode(mode)}
+          >
+            {MODE_ICONS[mode]}
+            {t(`workspace.modes.${mode}`)}
+          </button>
+        ))}
+      </nav>
 
-          {/* LEFT COLUMN: SUPER CONTROL CENTER (STICKY ON DESKTOP) */}
-          <aside className="lg:sticky lg:top-6 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:pr-2 space-y-6">
-            <SettingsPanel settings={settings} onChange={setSettings} onReset={resetSettings} />
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 md:p-4 lg:overflow-hidden">
+        <StorageHealthBanner />
 
-            {/* Workspace Mode Selection */}
-            <nav aria-label={t("workspace.modes.generate")} className="grid grid-cols-2 gap-2">
-              {(["generate", "vision", "batch", "rename"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={activeMode === mode}
-                  className={`rounded-2xl border p-3 text-left transition ${
-                    activeMode === mode
-                      ? "border-slate-950 bg-slate-950 text-white shadow-soft"
-                      : "border-white/70 bg-white/75 text-slate-600 backdrop-blur hover:border-slate-300 hover:bg-white hover:text-slate-900"
-                  }`}
-                  onClick={() => setActiveMode(mode)}
-                >
-                  <span className="flex items-center gap-1.5 text-sm font-semibold">
-                    {MODE_ICONS[mode]}
-                    {t(`workspace.modes.${mode}`)}
-                  </span>
-                  <span
-                    className={`mt-1 block text-[11px] leading-4 ${
-                      activeMode === mode ? "text-slate-300" : "text-slate-400"
-                    }`}
-                  >
-                    {t(`workspace.modeDescriptions.${mode}`)}
-                  </span>
-                </button>
-              ))}
-            </nav>
-
-            {/* Active Input Panel */}
-            {activeMode === "generate" ? (
-              <GenerationPanel form={form} error={formError} model={settings.model} onChange={updateForm} onSubmit={handleGenerate} />
-            ) : activeMode === "vision" ? (
-              <VisionPanel form={visionForm} error={visionError} visionModel={settings.visionModel} onChange={updateVisionForm} onSubmit={handleAnalyzeImages} />
-            ) : activeMode === "batch" ? (
-              <BatchGenerationPanel
-                form={batchForm}
-                error={batchError}
-                model={settings.model}
-                tasks={tasks}
-                currentBatchId={currentBatchId}
-                isExporting={isExportingBatch}
-                onChange={updateBatchForm}
-                onSubmit={handleBatchGenerate}
-                onRetryBatchErrors={handleRetryBatchErrors}
-                onExportBatch={handleExportBatchClick}
-              />
-            ) : (
-              <BatchRenamePanel settings={settings} />
-            )}
-
-            <Notice>{t("notice.cors")}</Notice>
-          </aside>
-
-          {/* RIGHT COLUMN: PURE GALLERY / OUTPUT PANEL */}
-          <div ref={outputRef} className="space-y-6 scroll-mt-6 lg:col-start-2">
-            {/* Viewport Select Tab (Tasks vs Library) */}
-            <div className="rounded-2xl border border-white/70 bg-white/75 p-1 shadow-sm backdrop-blur">
-              <div className="grid grid-cols-2 gap-1">
-                {(["tasks", "library"] as const).map((panel) => {
-                  const badge = panel === "tasks" ? activeTaskCount : cacheStats.count;
-                  return (
+        {activeMode === "generate" ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <div
+              className={`grid min-h-0 flex-1 gap-3 ${
+                panelCollapsed ? "" : "lg:grid-cols-[minmax(0,1fr)_280px]"
+              }`}
+            >
+              <section className="flex min-h-[260px] flex-col rounded-xl border border-slate-200 bg-white lg:min-h-0">
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-medium text-slate-900">{t("workspace.canvasTitle")}</h2>
+                    <span className="text-xs text-slate-400">{t(`workspace.tabs.${activePanel}`)}</span>
+                  </div>
+                  {panelCollapsed ? (
                     <button
-                      key={panel}
                       type="button"
-                      aria-pressed={activePanel === panel}
-                      className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
-                        activePanel === panel
-                          ? "bg-slate-950 text-white shadow-sm"
-                          : "text-slate-500 hover:bg-white hover:text-slate-900"
-                      }`}
-                      onClick={() => setActivePanel(panel)}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                      onClick={() => setPanelCollapsed(false)}
                     >
-                      {t(`workspace.tabs.${panel}`)}
-                      {badge > 0 ? (
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                            activePanel === panel
-                              ? "bg-white/20 text-white"
-                              : "bg-slate-200 text-slate-600"
-                          }`}
-                        >
-                          {badge}
-                        </span>
-                      ) : null}
+                      {t("workspace.expandPanel")}
                     </button>
-                  );
-                })}
-              </div>
+                  ) : null}
+                </div>
+                <div ref={outputRef} className="min-h-0 flex-1 overflow-y-auto p-4">
+                  {renderOutputPanel()}
+                </div>
+              </section>
+
+              {!panelCollapsed ? (
+                <aside className="flex min-h-0 flex-col rounded-xl border border-slate-200 bg-white">
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-3 py-2">
+                    {renderPanelTabs()}
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-md px-2 py-1 text-xs text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                      onClick={() => setPanelCollapsed(true)}
+                    >
+                      {t("workspace.collapse")}
+                    </button>
+                  </div>
+                  <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                    {activePanel === "tasks" ? (
+                      <>
+                        <p className="text-xs text-slate-500">{t("tasks.stats", taskStats)}</p>
+                        {tasks.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center text-xs leading-5 text-slate-500">
+                            {t("tasks.empty")}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="space-y-1.5">
+                              {tasks.slice(0, 12).map((task) => (
+                                <button
+                                  key={task.id}
+                                  type="button"
+                                  disabled={!task.imageUrl}
+                                  onClick={() => task.imageUrl && openPreview(task.imageUrl)}
+                                  className="flex w-full items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2 py-1.5 text-left transition enabled:hover:border-slate-200 enabled:hover:bg-white disabled:cursor-default"
+                                >
+                                  {task.imageUrl ? (
+                                    <img src={task.imageUrl} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
+                                  ) : (
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-slate-200 text-[10px] text-slate-500">
+                                      {task.status === "pending" || task.status === "running" ? "…" : "-"}
+                                    </span>
+                                  )}
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-xs text-slate-700">
+                                      {task.prompt || t("tasks.noImageYet")}
+                                    </span>
+                                    <span className="block truncate text-[11px] text-slate-400">{task.model}</span>
+                                  </span>
+                                  <span className="shrink-0 rounded-full bg-white px-1.5 py-0.5 text-[10px] text-slate-500">
+                                    {t(`tasks.status.${task.status}`)}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                            <p className="text-[11px] text-slate-400">{t("workspace.panelHint")}</p>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs text-slate-600">
+                          {t("tasks.cache.summary", {
+                            count: cacheStats.count,
+                            size: formatCacheBytes(cacheStats.size),
+                          })}
+                        </p>
+                        <p className="text-xs leading-5 text-slate-500">{t("workspace.libraryPanelHint")}</p>
+                      </>
+                    )}
+                  </div>
+                </aside>
+              ) : null}
             </div>
 
-            {/* Active Output Area (Tasks or Library Grid) */}
-            {activePanel === "tasks" ? (
-              <TaskQueue
-                tasks={tasks}
-                onPreview={openPreview}
-                onRetry={retryTask}
-                onCancel={cancelTask}
-                onRemove={removeTask}
-                onClearTaskImage={clearTaskImage}
-                onReuseParams={handleReuseTask}
-                onEditImage={handleEditImage}
+            <div className="shrink-0">
+              <GenerationPanel
+                form={form}
+                error={formError}
+                model={settings.model}
+                onChange={updateForm}
+                onSubmit={handleGenerate}
               />
-            ) : (
-              <ImageLibrary
-                stats={cacheStats}
-                onPreview={openPreview}
-                onDeleteImage={clearTaskImage}
-                onReuseParams={handleReuseParams}
-                onEditImage={handleEditImage}
-                onClearImageCache={clearCachedImages}
-              />
-            )}
+            </div>
           </div>
-        </main>
+        ) : (
+          <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden">
+            <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
+              {activeModePanel}
+              <Notice>{t("notice.cors")}</Notice>
+            </div>
+            <section className="flex min-h-[260px] flex-col rounded-xl border border-slate-200 bg-white lg:min-h-0">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-medium text-slate-900">{t("workspace.canvasTitle")}</h2>
+                  <span className="text-xs text-slate-400">{t(`workspace.tabs.${activePanel}`)}</span>
+                </div>
+                {renderPanelTabs()}
+              </div>
+              <div ref={outputRef} className="min-h-0 flex-1 overflow-y-auto p-4">
+                {renderOutputPanel()}
+              </div>
+            </section>
+          </div>
+        )}
       </div>
+
+      {settingsOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("settings.title")}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSettingsOpen(false);
+          }}
+        >
+          <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+              <h2 className="text-sm font-semibold text-slate-900">{t("settings.title")}</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                  onClick={() => resetSettings()}
+                >
+                  {t("settings.reset")}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                  onClick={() => setSettingsOpen(false)}
+                >
+                  {t("settings.close")}
+                </button>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+              <p className="text-xs text-slate-500">{t("settings.subtitle")}</p>
+              <SettingsPanel settings={settings} onChange={setSettings} />
+              <Notice>{t("notice.cors")}</Notice>
+            </div>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 px-4 py-2.5">
+              <LanguageSwitcher />
+              <button
+                type="button"
+                className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800"
+                onClick={() => setSettingsOpen(false)}
+              >
+                {t("settings.close")}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <ImagePreviewModal preview={preview} onNavigate={navigatePreview} onClose={closePreview} />
 
-      {/* Toast notification */}
       {toast ? (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 animate-fade-in rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-medium text-emerald-700 shadow-lg">
+        <div className="fixed right-4 top-4 z-[60] rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 shadow">
           {toast}
         </div>
       ) : null}

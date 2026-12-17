@@ -54,11 +54,11 @@ export const TaskQueue = memo(function TaskQueue({
   );
 
   return (
-    <section className="rounded-3xl border border-white/70 bg-white/85 p-5 shadow-soft backdrop-blur">
-      <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+    <section className="space-y-4">
+      <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-slate-950">{t("tasks.title")}</h2>
-          <p className="mt-1 text-sm text-slate-500">{t("tasks.stats", stats)}</p>
+          <h2 className="text-sm font-semibold text-slate-900">{t("tasks.title")}</h2>
+          <p className="mt-0.5 text-xs text-slate-500">{t("tasks.stats", stats)}</p>
         </div>
         <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500">
           {t("tasks.total", { count: tasks.length })}
@@ -72,7 +72,7 @@ export const TaskQueue = memo(function TaskQueue({
       ) : null}
 
       {groups.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-6 py-14 text-center text-sm text-slate-500">
+        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-6 py-12 text-center text-sm text-slate-500">
           {t("tasks.empty")}
         </div>
       ) : (

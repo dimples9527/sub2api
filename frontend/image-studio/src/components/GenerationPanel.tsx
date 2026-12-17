@@ -141,6 +141,9 @@ export const GenerationPanel = memo(function GenerationPanel({ form, error, mode
   const [inputImageError, setInputImageError] = useState("");
   const maskFileInputRef = useRef<HTMLInputElement>(null);
   const [maskEditorOpen, setMaskEditorOpen] = useState(false);
+  const [sizePanelOpen, setSizePanelOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [showInputs, setShowInputs] = useState(() => form.inputImages.length > 0);
   const closeMaskEditor = useCallback(() => setMaskEditorOpen(false), []);
 
   const strictPng = modelRequiresStrictPng(model ?? "");
@@ -308,25 +311,33 @@ export const GenerationPanel = memo(function GenerationPanel({ form, error, mode
     form.inputImages.length > 1 && !!model && !supportsMultiImage;
 
   return (
-    <section className="rounded-3xl border border-white/70 bg-white/85 p-5 shadow-soft backdrop-blur">
-      <div className="mb-5">
-        <h2 className="text-lg font-semibold text-slate-950">{t("generation.title")}</h2>
-        <p className="mt-1 text-sm text-slate-500">{t("generation.subtitle")}</p>
-      </div>
+    <form
+      className="relative space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm"
+      onSubmit={handleSubmit}
+    >
+      {sizePanelOpen || advancedOpen ? (
+        <button
+          type="button"
+          aria-label="close parameter panel"
+          className="fixed inset-0 z-20 cursor-default"
+          onClick={() => {
+            setSizePanelOpen(false);
+            setAdvancedOpen(false);
+          }}
+        />
+      ) : null}
 
-      <form className="space-y-4" onSubmit={handleSubmit}>
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">
-            {t("generation.prompt")}
-          </span>
-          <textarea
-            className="min-h-32 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
-            placeholder={t("generation.promptPlaceholder")}
-            value={form.prompt}
-            onChange={(event) => onChange({ prompt: event.target.value })}
-          />
-        </label>
+      <label className="block">
+        <span className="sr-only">{t("generation.prompt")}</span>
+        <textarea
+          className="min-h-[58px] w-full resize-none rounded-lg border-0 bg-transparent px-1 py-1 text-sm outline-none placeholder:text-slate-400"
+          placeholder={t("generation.promptPlaceholder")}
+          value={form.prompt}
+          onChange={(event) => onChange({ prompt: event.target.value })}
+        />
+      </label>
 
+      {showInputs || form.inputImages.length > 0 ? (
         <ImageDropzone
           images={form.inputImages}
           onAdd={handleAddInputImages}
@@ -393,266 +404,291 @@ export const GenerationPanel = memo(function GenerationPanel({ form, error, mode
             </div>
           ) : null}
         </ImageDropzone>
+      ) : null}
 
-        {maskEditorOpen && form.inputImages[0] ? (
-          <MaskEditor
-            image={form.inputImages[0]}
-            initialMask={form.maskImage}
-            onApply={handlePaintedMask}
-            onCancel={closeMaskEditor}
-          />
-        ) : null}
+      {maskEditorOpen && form.inputImages[0] ? (
+        <MaskEditor
+          image={form.inputImages[0]}
+          initialMask={form.maskImage}
+          onApply={handlePaintedMask}
+          onCancel={closeMaskEditor}
+        />
+      ) : null}
 
-        {/* Image count */}
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">
-            {t("generation.imageCount")}
-          </span>
-          <input
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
-            type="number"
-            min={1}
-            max={20}
-            value={form.count}
-            onChange={(event) => onChange({ count: Number(event.target.value) })}
-          />
-        </label>
+      {error ? <Notice variant="error">{error}</Notice> : null}
 
-        {/* --- Size section --- */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
-          <div>
-            <p className="text-sm font-medium text-slate-700">{t("generation.size")}</p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {t("generation.currentRatioAuto", { ratio: currentRatioLabel || "-" })}
-              {" · "}
-              {t("generation.sizeStepHint", { step: sliderStep })}
-            </p>
-            <p className="mt-1 rounded-lg border border-sky-100 bg-sky-50 px-2.5 py-1.5 text-xs leading-5 text-sky-700">
-              {t(`generation.sizeCompatibility.${modelSizingProfile.mode}`)}
-            </p>
-          </div>
-
-          {/* Free width × height number inputs */}
-          <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">{t("generation.widthPixels")}</span>
-              <input
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
-                type="number"
-                min={MIN_SIZE}
-                max={MAX_SIZE}
-                step="any"
-                value={sliderWidth}
-                onChange={(event) => {
-                  const raw = Number(event.target.value);
-                  if (!Number.isFinite(raw) || raw <= 0) return;
-                  setSliderWidth(raw);
-                  // Sync now, not just on blur: Enter submits without blurring.
-                  // Out-of-range values are left for blur to clamp (syncing them
-                  // would clamp mid-typing) and the input's min/max block submit.
-                  if (raw >= MIN_SIZE && raw <= MAX_SIZE) onChange({ size: `${raw}x${sliderHeight}` });
-                }}
-                onBlur={() => {
-                  const clamped = clampDimensionExact(sliderWidth);
-                  setSliderWidth(clamped);
-                  applySize(`${clamped}x${sliderHeight}`);
-                }}
-              />
-            </label>
-            <span className="pb-2 text-sm font-medium text-slate-400">×</span>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">{t("generation.heightPixels")}</span>
-              <input
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
-                type="number"
-                min={MIN_SIZE}
-                max={MAX_SIZE}
-                step="any"
-                value={sliderHeight}
-                onChange={(event) => {
-                  const raw = Number(event.target.value);
-                  if (!Number.isFinite(raw) || raw <= 0) return;
-                  setSliderHeight(raw);
-                  if (raw >= MIN_SIZE && raw <= MAX_SIZE) onChange({ size: `${sliderWidth}x${raw}` });
-                }}
-                onBlur={() => {
-                  const clamped = clampDimensionExact(sliderHeight);
-                  setSliderHeight(clamped);
-                  applySize(`${sliderWidth}x${clamped}`);
-                }}
-              />
-            </label>
-          </div>
-
-          {/* Sliders */}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs text-slate-600">
-              <span className="mb-1 block">{t("generation.widthPixels")}: {sliderWidth}</span>
-              <input
-                type="range"
-                min={MIN_SIZE}
-                max={MAX_SIZE}
-                step={sliderStep}
-                value={sliderWidth}
-                className="w-full accent-sky-500"
-                onChange={(event) => {
-                  const nextWidth = clampDimension(Number(event.target.value), sliderStep);
-                  setSliderWidth(nextWidth);
-                  applySize(`${nextWidth}x${sliderHeight}`);
-                }}
-              />
-            </label>
-            <label className="block text-xs text-slate-600">
-              <span className="mb-1 block">{t("generation.heightPixels")}: {sliderHeight}</span>
-              <input
-                type="range"
-                min={MIN_SIZE}
-                max={MAX_SIZE}
-                step={sliderStep}
-                value={sliderHeight}
-                className="w-full accent-sky-500"
-                onChange={(event) => {
-                  const nextHeight = clampDimension(Number(event.target.value), sliderStep);
-                  setSliderHeight(nextHeight);
-                  applySize(`${sliderWidth}x${nextHeight}`);
-                }}
-              />
-            </label>
-          </div>
-
-          {/* Reference image native resolution button */}
-          {form.inputImages.length > 0 ? (
-            <div>
-              <p className="text-xs font-medium text-slate-600">{t("generation.refImageSize")}</p>
-              <div className="mt-1.5 flex flex-wrap gap-2">
-                {Array.from(new Map(form.inputImages.map((img) => [`${img.width}x${img.height}`, img])).values()).map(
-                  (img) => {
-                    const sizeStr = `${img.width}x${img.height}`;
-                    const isActive = isSizeActive(sizeStr);
-                    return (
-                      <button
-                        key={sizeStr}
-                        type="button"
-                        className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                          isActive
-                            ? "border-violet-400 bg-violet-50 text-violet-700"
-                            : "border-violet-200 bg-white text-violet-600 hover:bg-violet-50"
-                        }`}
-                        onClick={() => applySize(sizeStr)}
-                        title={t("generation.refImageSizeHint")}
-                      >
-                        📐 {sizeStr} · {getRatioLabel(sizeStr)}
-                      </button>
-                    );
-                  },
-                )}
-              </div>
-            </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-expanded={showInputs || form.inputImages.length > 0}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-white"
+            onClick={() => setShowInputs((open) => !open)}
+          >
+            + {t("generation.composer.reference")}
+            {form.inputImages.length > 0 ? (
+              <span className="rounded-full bg-emerald-500 px-1.5 text-[10px] font-semibold leading-4 text-white">
+                {form.inputImages.length}
+              </span>
+            ) : null}
+          </button>
+          {isEditMode ? (
+            <span className="rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700">
+              {t("generation.inputImages.editModeBadge")}
+            </span>
           ) : null}
-        </div>
 
-        {/* More size options: raw "WxH" input, common sizes by ratio, recent sizes */}
-        <details className="group rounded-xl border border-slate-200 bg-slate-50/70 p-3 outline-none [&_summary::-webkit-details-marker]:hidden">
-          <summary className="cursor-pointer text-xs font-medium text-slate-600 select-none flex items-center justify-between list-none focus:outline-none">
-            <span>{t("generation.sizeMoreOptions")}</span>
-            <span className="text-[10px] text-slate-400 group-open:rotate-180 transition-transform">▼</span>
-          </summary>
-          <div className="mt-2.5 space-y-3">
-            {/* Text fallback — for pasting arbitrary "WxH" */}
+          <label className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
+            <span>{t("generation.imageCount")}</span>
             <input
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
-              placeholder={t("generation.sizePlaceholder")}
-              value={form.size}
-              onChange={(event) => onChange({ size: event.target.value })}
-              onBlur={() => applySize(form.size)}
+              className="w-10 bg-transparent text-center text-xs font-medium text-slate-900 outline-none"
+              type="number"
+              min={1}
+              max={20}
+              value={form.count}
+              onChange={(event) => onChange({ count: Number(event.target.value) })}
             />
+          </label>
 
-            {/* Common sizes grouped by aspect ratio */}
-            <div>
-              <p className="text-xs font-medium text-slate-600">{t("generation.commonSizes")}</p>
-              <p className="mt-1 text-xs text-slate-500 mb-2">{t("generation.commonSizesHint")}</p>
-              <div className="space-y-2">
-                {sizePresetGroups.map((group) => (
-                  <div key={group.ratio}>
-                    <p className="mb-1 text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-                      {group.ratio}
+          <div className="relative">
+            <button
+              type="button"
+              aria-expanded={sizePanelOpen}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-white"
+              onClick={() => {
+                setAdvancedOpen(false);
+                setSizePanelOpen((open) => !open);
+              }}
+            >
+              {t("generation.size")} · {sliderWidth} × {sliderHeight}
+            </button>
+            {sizePanelOpen ? (
+              <div className="absolute bottom-full left-0 z-30 mb-2 max-h-[60vh] w-[min(430px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl">
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-sm font-medium text-slate-700">{t("generation.size")}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {t("generation.currentRatioAuto", { ratio: currentRatioLabel || "-" })}
+                      {" · "}
+                      {t("generation.sizeStepHint", { step: sliderStep })}
                     </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {group.sizes.map((size) => (
-                        <button
-                          key={size}
-                          type="button"
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                            isSizeActive(size)
-                              ? "border-emerald-400 bg-emerald-50 text-emerald-700"
-                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                          }`}
-                          onClick={() => applySize(size)}
-                        >
-                          {size}
-                        </button>
+                    <p className="mt-1 rounded-lg border border-sky-100 bg-sky-50 px-2.5 py-1.5 text-xs leading-5 text-sky-700">
+                      {t(`generation.sizeCompatibility.${modelSizingProfile.mode}`)}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-slate-600">{t("generation.widthPixels")}</span>
+                      <input
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
+                        type="number"
+                        min={MIN_SIZE}
+                        max={MAX_SIZE}
+                        step="any"
+                        value={sliderWidth}
+                        onChange={(event) => {
+                          const raw = Number(event.target.value);
+                          if (!Number.isFinite(raw) || raw <= 0) return;
+                          setSliderWidth(raw);
+                          if (raw >= MIN_SIZE && raw <= MAX_SIZE) onChange({ size: `${raw}x${sliderHeight}` });
+                        }}
+                        onBlur={() => {
+                          const clamped = clampDimensionExact(sliderWidth);
+                          setSliderWidth(clamped);
+                          applySize(`${clamped}x${sliderHeight}`);
+                        }}
+                      />
+                    </label>
+                    <span className="pb-2 text-sm font-medium text-slate-400">×</span>
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-slate-600">{t("generation.heightPixels")}</span>
+                      <input
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums outline-none transition focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
+                        type="number"
+                        min={MIN_SIZE}
+                        max={MAX_SIZE}
+                        step="any"
+                        value={sliderHeight}
+                        onChange={(event) => {
+                          const raw = Number(event.target.value);
+                          if (!Number.isFinite(raw) || raw <= 0) return;
+                          setSliderHeight(raw);
+                          if (raw >= MIN_SIZE && raw <= MAX_SIZE) onChange({ size: `${sliderWidth}x${raw}` });
+                        }}
+                        onBlur={() => {
+                          const clamped = clampDimensionExact(sliderHeight);
+                          setSliderHeight(clamped);
+                          applySize(`${sliderWidth}x${clamped}`);
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-xs text-slate-600">
+                      <span className="mb-1 block">{t("generation.widthPixels")}: {sliderWidth}</span>
+                      <input
+                        type="range"
+                        min={MIN_SIZE}
+                        max={MAX_SIZE}
+                        step={sliderStep}
+                        value={sliderWidth}
+                        className="w-full accent-sky-500"
+                        onChange={(event) => {
+                          const nextWidth = clampDimension(Number(event.target.value), sliderStep);
+                          setSliderWidth(nextWidth);
+                          applySize(`${nextWidth}x${sliderHeight}`);
+                        }}
+                      />
+                    </label>
+                    <label className="block text-xs text-slate-600">
+                      <span className="mb-1 block">{t("generation.heightPixels")}: {sliderHeight}</span>
+                      <input
+                        type="range"
+                        min={MIN_SIZE}
+                        max={MAX_SIZE}
+                        step={sliderStep}
+                        value={sliderHeight}
+                        className="w-full accent-sky-500"
+                        onChange={(event) => {
+                          const nextHeight = clampDimension(Number(event.target.value), sliderStep);
+                          setSliderHeight(nextHeight);
+                          applySize(`${sliderWidth}x${nextHeight}`);
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {form.inputImages.length > 0 ? (
+                    <div>
+                      <p className="text-xs font-medium text-slate-600">{t("generation.refImageSize")}</p>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {Array.from(new Map(form.inputImages.map((img) => [`${img.width}x${img.height}`, img])).values()).map(
+                          (img) => {
+                            const sizeStr = `${img.width}x${img.height}`;
+                            const isActive = isSizeActive(sizeStr);
+                            return (
+                              <button
+                                key={sizeStr}
+                                type="button"
+                                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                                  isActive
+                                    ? "border-violet-400 bg-violet-50 text-violet-700"
+                                    : "border-violet-200 bg-white text-violet-600 hover:bg-violet-50"
+                                }`}
+                                onClick={() => applySize(sizeStr)}
+                                title={t("generation.refImageSizeHint")}
+                              >
+                                {sizeStr} · {getRatioLabel(sizeStr)}
+                              </button>
+                            );
+                          },
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <input
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
+                    placeholder={t("generation.sizePlaceholder")}
+                    value={form.size}
+                    onChange={(event) => onChange({ size: event.target.value })}
+                    onBlur={() => applySize(form.size)}
+                  />
+
+                  <div>
+                    <p className="text-xs font-medium text-slate-600">{t("generation.commonSizes")}</p>
+                    <p className="mb-2 mt-1 text-xs text-slate-500">{t("generation.commonSizesHint")}</p>
+                    <div className="space-y-2">
+                      {sizePresetGroups.map((group) => (
+                        <div key={group.ratio}>
+                          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            {group.ratio}
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {group.sizes.map((size) => (
+                              <button
+                                key={size}
+                                type="button"
+                                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                                  isSizeActive(size)
+                                    ? "border-emerald-400 bg-emerald-50 text-emerald-700"
+                                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                }`}
+                                onClick={() => applySize(size)}
+                              >
+                                {size}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       ))}
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
 
-            {/* Recent sizes */}
-            <div>
-              <p className="text-xs font-medium text-slate-600 mb-2">{t("generation.recentSizes")}</p>
-              {recentSizes.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {recentSizes.map((size) => (
-                    <button
-                      key={size}
-                      type="button"
-                      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                        isSizeActive(size)
-                          ? "border-amber-400 bg-amber-50 text-amber-700"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                      onClick={() => applySize(size)}
-                    >
-                      {size}
-                    </button>
-                  ))}
+                  <div>
+                    <p className="mb-2 text-xs font-medium text-slate-600">{t("generation.recentSizes")}</p>
+                    {recentSizes.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {recentSizes.map((size) => (
+                          <button
+                            key={size}
+                            type="button"
+                            className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                              isSizeActive(size)
+                                ? "border-amber-400 bg-amber-50 text-amber-700"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                            }`}
+                            onClick={() => applySize(size)}
+                          >
+                            {size}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">{t("generation.recentSizesEmpty")}</p>
+                    )}
+                  </div>
                 </div>
-              ) : (
-                <p className="text-xs text-slate-500">{t("generation.recentSizesEmpty")}</p>
-              )}
-            </div>
+              </div>
+            ) : null}
           </div>
-        </details>
 
-        {/* Advanced JSON Params */}
-        <details className="group rounded-xl border border-slate-200 bg-slate-50/70 p-3 outline-none [&_summary::-webkit-details-marker]:hidden">
-          <summary className="cursor-pointer text-xs font-medium text-slate-600 select-none flex items-center justify-between list-none focus:outline-none">
-            <span>{t("generation.advancedJsonParams")}</span>
-            <span className="text-[10px] text-slate-400 group-open:rotate-180 transition-transform">▼</span>
-          </summary>
-          <div className="mt-2.5">
-            <textarea
-              className="min-h-24 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
-              placeholder={'{\n  "quality": "high",\n  "style": "vivid"\n}'}
-              value={form.advancedJson}
-              onChange={(event) => onChange({ advancedJson: event.target.value })}
-            />
+          <div className="relative">
+            <button
+              type="button"
+              aria-expanded={advancedOpen}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-white"
+              onClick={() => {
+                setSizePanelOpen(false);
+                setAdvancedOpen((open) => !open);
+              }}
+            >
+              {t("generation.composer.advanced")}
+            </button>
+            {advancedOpen ? (
+              <div className="absolute bottom-full right-0 z-30 mb-2 w-[min(430px,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl">
+                <p className="mb-2 text-xs font-medium text-slate-600">{t("generation.advancedJsonParams")}</p>
+                <textarea
+                  className="min-h-24 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
+                  placeholder={'{\n  "quality": "high",\n  "style": "vivid"\n}'}
+                  value={form.advancedJson}
+                  onChange={(event) => onChange({ advancedJson: event.target.value })}
+                />
+              </div>
+            ) : null}
           </div>
-        </details>
-
-        {error ? <Notice variant="error">{error}</Notice> : null}
-
-        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 rounded-b-3xl bg-white/95 px-5 pb-5 pt-3">
-          <button
-            className="inline-flex w-full items-center justify-center rounded-xl bg-sky-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:bg-slate-300"
-            type="submit"
-            disabled={!form.prompt.trim()}
-          >
-            {isEditMode ? t("generation.edit") : t("generation.generate")}
-          </button>
         </div>
-      </form>
-    </section>
+
+        <button
+          className="inline-flex shrink-0 items-center justify-center rounded-lg bg-slate-900 px-5 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+          type="submit"
+          disabled={!form.prompt.trim()}
+        >
+          {isEditMode ? t("generation.edit") : t("generation.generate")}
+        </button>
+      </div>
+    </form>
   );
 });
