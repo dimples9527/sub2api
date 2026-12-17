@@ -177,6 +177,9 @@ services:
     security_opt:
       - no-new-privileges:true
     entrypoint: ["/app/qq-bot-gateway"]
+    # 该容器不监听 HTTP 端口，禁用镜像自带的 /health 健康检查（否则会误报 unhealthy）
+    healthcheck:
+      disable: true
     depends_on:
       - sub2api
     environment:
