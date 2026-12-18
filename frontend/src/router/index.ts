@@ -1113,6 +1113,18 @@ const routes: RouteRecordRaw[] = [
   },
 
   {
+    path: '/admin/check-in-records',
+    name: 'AdminCheckInRecords',
+    component: () => import('@/views/admin/CheckInRecordsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Check-in Activity Log',
+      titleKey: 'admin.checkInRecords.title'
+    }
+  },
+
+  {
     path: '/admin/check-in-suspicious',
     name: 'AdminCheckInSuspicious',
     component: () => import('@/views/admin/CheckInSuspiciousView.vue'),

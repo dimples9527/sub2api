@@ -56,7 +56,7 @@ export interface CheckInRedeemResult {
   balance: number
 }
 
-/** 积分流水明细中的一条（kind: checkin=签到获得 / redeem=兑换消耗） */
+/** 积分流水明细中的一条（kind: checkin=签到 / lucky=转盘翻倍 / full_month=满勤 / makeup=补签消耗 / redeem=兑换消耗） */
 export interface CheckInLedgerEntry {
   id: number
   delta: number
@@ -254,6 +254,128 @@ export async function exportSuspiciousCheckInUsers(
   return response.data
 }
 
+export interface AdminCheckInRecord {
+  id: number
+  user_id: number
+  email: string
+  username: string
+  checkin_date: string
+  reward: number
+  points_awarded: number
+  is_makeup: boolean
+  bonus_multiplier: number
+  created_at: string
+}
+
+export interface AdminCheckInRecordResult {
+  items: AdminCheckInRecord[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface AdminCheckInRecordQuery {
+  keyword?: string
+  user_id?: number
+  date_from?: string
+  date_to?: string
+  is_makeup?: 'all' | 'yes' | 'no'
+  page?: number
+  page_size?: number
+}
+
+export interface AdminCheckInLedgerEntry {
+  id: number
+  user_id: number
+  email: string
+  username: string
+  delta: number
+  balance_after: number
+  kind: 'checkin' | 'redeem' | string
+  ref: string
+  amount: number
+  created_at: string
+}
+
+export interface AdminCheckInLedgerResult {
+  items: AdminCheckInLedgerEntry[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface AdminCheckInLedgerQuery {
+  keyword?: string
+  user_id?: number
+  kind?: 'all' | 'checkin' | 'lucky' | 'full_month' | 'makeup' | 'redeem'
+  date_from?: string
+  date_to?: string
+  page?: number
+  page_size?: number
+}
+
+export interface AdminCheckInCompositionItem {
+  user_id: number
+  email: string
+  username: string
+  date: string
+  checkin_points: number
+  lucky_points: number
+  full_month_points: number
+  makeup_points: number
+  redeem_points: number
+  net_points: number
+}
+
+export interface AdminCheckInCompositionResult {
+  items: AdminCheckInCompositionItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface AdminCheckInCompositionQuery {
+  keyword?: string
+  user_id?: number
+  date_from?: string
+  date_to?: string
+  page?: number
+  page_size?: number
+}
+
+/** 管理端：分页查询全平台签到记录 */
+export async function getAdminCheckInRecords(
+  query: AdminCheckInRecordQuery
+): Promise<AdminCheckInRecordResult> {
+  const { data } = await apiClient.get<AdminCheckInRecordResult>(
+    '/admin/settings/check-in/records',
+    { params: query }
+  )
+  return data
+}
+
+/** 管理端：分页查询全平台积分流水 */
+export async function getAdminCheckInPointsLedger(
+  query: AdminCheckInLedgerQuery
+): Promise<AdminCheckInLedgerResult> {
+  const { data } = await apiClient.get<AdminCheckInLedgerResult>(
+    '/admin/settings/check-in/points/ledger',
+    { params: query }
+  )
+  return data
+}
+
+/** 管理端：按用户和日期查看积分组成 */
+export async function getAdminCheckInPointsComposition(
+  query: AdminCheckInCompositionQuery
+): Promise<AdminCheckInCompositionResult> {
+  const { data } = await apiClient.get<AdminCheckInCompositionResult>(
+    '/admin/settings/check-in/points/composition',
+    { params: query }
+  )
+  return data
+}
+
 export interface QQBotBinding {
   bound: boolean
   platform?: string
@@ -348,6 +470,9 @@ export const checkInAPI = {
   updateCheckInConfig,
   getSuspiciousCheckInUsers,
   exportSuspiciousCheckInUsers,
+  getAdminCheckInRecords,
+  getAdminCheckInPointsLedger,
+  getAdminCheckInPointsComposition,
   getQQBotBinding,
   createQQBotBindCode,
   unbindQQBot,

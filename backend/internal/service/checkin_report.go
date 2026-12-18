@@ -40,9 +40,16 @@ type SuspiciousCheckInResult struct {
 	PageSize int                     `json:"page_size"`
 }
 
-// CheckInReportRepository 提供可疑用户的只读候选集查询。
+// CheckInReportRepository 提供可疑用户的只读候选集查询，
+// 以及管理端全平台签到记录、积分流水的分页查询。
 type CheckInReportRepository interface {
 	ListSuspiciousCandidates(ctx context.Context, filter SuspiciousCheckInFilter) ([]SuspiciousCheckInUser, error)
+	// ListAllCheckInRecords 分页返回全平台签到记录及满足条件的总数。
+	ListAllCheckInRecords(ctx context.Context, filter CheckInAdminRecordFilter) ([]CheckInAdminRecordItem, int64, error)
+	// ListAllPointsLedger 分页返回全平台积分流水及满足条件的总数。
+	ListAllPointsLedger(ctx context.Context, filter CheckInAdminLedgerFilter) ([]CheckInAdminLedgerItem, int64, error)
+	// ListAllPointsComposition 按用户+日期聚合返回积分组成及分组总数。
+	ListAllPointsComposition(ctx context.Context, filter CheckInAdminLedgerFilter) ([]CheckInAdminCompositionItem, int64, error)
 }
 
 func normalizeSuspiciousFilter(filter SuspiciousCheckInFilter) SuspiciousCheckInFilter {

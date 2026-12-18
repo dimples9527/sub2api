@@ -16,8 +16,10 @@ export default {
       streak: 'Streak',
       lastCheckin: 'Last check-in',
       lastRecharge: 'Last recharge',
-      state: 'Recharge status'
+      state: 'Recharge status',
+      actions: 'Actions'
     },
+    viewRecords: 'View activity',
     stateAll: 'All',
     stateNever: 'Never recharged',
     stateExhausted: 'Recharged, balance exhausted',

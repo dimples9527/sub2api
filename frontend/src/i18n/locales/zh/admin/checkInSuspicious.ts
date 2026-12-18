@@ -16,8 +16,10 @@ export default {
       streak: '连续签到',
       lastCheckin: '最后签到',
       lastRecharge: '最后充值',
-      state: '充值状态'
+      state: '充值状态',
+      actions: '操作'
     },
+    viewRecords: '查看流水',
     stateAll: '全部',
     stateNever: '从未充值',
     stateExhausted: '充值过但余额耗尽',

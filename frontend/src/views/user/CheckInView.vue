@@ -615,8 +615,8 @@
                   :key="entry.id"
                   class="ledger-item"
                 >
-                  <span class="ledger-item-icon" :class="entry.kind === 'redeem' ? 'is-out' : 'is-in'">
-                    {{ entry.kind === 'redeem' ? '💵' : '📅' }}
+                  <span class="ledger-item-icon" :class="ledgerEntryIsOut(entry) ? 'is-out' : 'is-in'">
+                    {{ ledgerEntryIcon(entry) }}
                   </span>
                   <span class="ledger-item-main">
                     <span class="ledger-item-title">{{ ledgerEntryTitle(entry) }}</span>
@@ -806,18 +806,19 @@ const redeemPresets = computed(() => {
 // 榜单提示：后端固定返回 Top N
 const leaderboardLimit = LEADERBOARD_LIMIT
 
-// 积分流水：前端按 kind 过滤当前页
+// 积分流水：前端按变动方向过滤当前页（获得含签到/转盘/满勤，消耗含补签/兑换）
 const ledgerFilterTabs = [
   { value: 'all', labelKey: 'checkin.ledger.filterAll' },
-  { value: 'checkin', labelKey: 'checkin.ledger.filterEarned' },
-  { value: 'redeem', labelKey: 'checkin.ledger.filterRedeemed' }
+  { value: 'earned', labelKey: 'checkin.ledger.filterEarned' },
+  { value: 'spent', labelKey: 'checkin.ledger.filterRedeemed' }
 ] as const
 type LedgerFilter = (typeof ledgerFilterTabs)[number]['value']
 const ledgerFilter = ref<LedgerFilter>('all')
 
 const filteredLedgerItems = computed<CheckInLedgerEntry[]>(() => {
   if (ledgerFilter.value === 'all') return ledgerItems.value
-  return ledgerItems.value.filter((entry) => entry.kind === ledgerFilter.value)
+  if (ledgerFilter.value === 'earned') return ledgerItems.value.filter((entry) => entry.delta > 0)
+  return ledgerItems.value.filter((entry) => entry.delta < 0)
 })
 
 const groupedLedgerItems = computed(() => {
@@ -851,8 +852,39 @@ function ledgerDayLabel(day: string): string {
   return day
 }
 
+// 消耗型流水：补签与兑换；其余（签到/转盘/满勤）为获得
+function ledgerEntryIsOut(entry: CheckInLedgerEntry): boolean {
+  return entry.kind === 'redeem' || entry.kind === 'makeup' || entry.delta < 0
+}
+
+function ledgerEntryIcon(entry: CheckInLedgerEntry): string {
+  switch (entry.kind) {
+    case 'lucky':
+      return '🎡'
+    case 'full_month':
+      return '🏆'
+    case 'makeup':
+      return '🔧'
+    case 'redeem':
+      return '💵'
+    default:
+      return '📅'
+  }
+}
+
 function ledgerEntryTitle(entry: CheckInLedgerEntry): string {
-  return entry.kind === 'redeem' ? t('checkin.ledger.redeemTitle') : t('checkin.ledger.checkinTitle')
+  switch (entry.kind) {
+    case 'lucky':
+      return t('checkin.ledger.luckyTitle')
+    case 'full_month':
+      return t('checkin.ledger.fullMonthTitle')
+    case 'makeup':
+      return t('checkin.ledger.makeupTitle')
+    case 'redeem':
+      return t('checkin.ledger.redeemTitle')
+    default:
+      return t('checkin.ledger.checkinTitle')
+  }
 }
 
 function ledgerEntryMeta(entry: CheckInLedgerEntry): string {
@@ -860,6 +892,9 @@ function ledgerEntryMeta(entry: CheckInLedgerEntry): string {
   if (entry.kind === 'redeem') {
     return `${time} · ${t('checkin.ledger.amountArrived', { amount: money(entry.amount) })}`
   }
+  if (entry.kind === 'lucky') return `${time} · ${t('checkin.ledger.luckyReward')}`
+  if (entry.kind === 'full_month') return `${time} · ${t('checkin.ledger.fullMonthReward')}`
+  if (entry.kind === 'makeup') return `${time} · ${t('checkin.ledger.makeupCost')}`
   return `${time} · ${t('checkin.ledger.randomReward')}`
 }
 

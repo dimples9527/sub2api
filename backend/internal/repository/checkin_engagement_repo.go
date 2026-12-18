@@ -146,6 +146,14 @@ func (r *checkInRepository) ApplyLuckyDraw(
 	`, userID, extra, balanceAfter, ref); err != nil {
 		return 0, err
 	}
+	// 同步记录当日签到的翻倍倍数，便于管理端签到记录直接查看。
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE checkin_records
+		SET bonus_multiplier = $1
+		WHERE user_id = $2 AND checkin_date = $3::date
+	`, multiplier, userID, date); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}

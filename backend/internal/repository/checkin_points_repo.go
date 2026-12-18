@@ -56,8 +56,9 @@ func (r *checkInRepository) ListPointsLedger(ctx context.Context, userID int64, 
 	return items, total, nil
 }
 
-// PointsLedgerSummary 返回积分账户余额、累计获得与累计消耗积分。
-// 累计值直接从流水按 kind 聚合，账户不存在时返回全 0。
+// PointsLedgerSummary 返回积分账户余额、累计获得与累计兑换积分。
+// 累计获得统计全部正向入账（签到、转盘翻倍、满勤奖励等），累计兑换仅统计兑换余额消耗；
+// 账户不存在时返回全 0。
 func (r *checkInRepository) PointsLedgerSummary(ctx context.Context, userID int64) (balance, earned, redeemed int64, err error) {
 	var accountBalance int64
 	if err := r.db.QueryRowContext(ctx, `
@@ -69,7 +70,7 @@ func (r *checkInRepository) PointsLedgerSummary(ctx context.Context, userID int6
 	var earnedPoints, redeemedPoints int64
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT
-			COALESCE(SUM(delta) FILTER (WHERE kind = 'checkin'), 0),
+			COALESCE(SUM(delta) FILTER (WHERE delta > 0), 0),
 			COALESCE(SUM(-delta) FILTER (WHERE kind = 'redeem'), 0)
 		FROM checkin_point_ledger
 		WHERE user_id = $1

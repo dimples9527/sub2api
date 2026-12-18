@@ -610,6 +610,10 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		adminSettings.PUT("/check-in/qq-bot", h.QQBotCheckIn.UpdateAdminConfig)
 		adminSettings.GET("/check-in/suspicious", h.CheckIn.GetSuspiciousUsers)
 		adminSettings.GET("/check-in/suspicious/export", h.CheckIn.ExportSuspiciousUsers)
+		// 签到流水查询（管理端全量签到记录与积分流水）
+		adminSettings.GET("/check-in/records", h.CheckIn.ListAdminRecords)
+		adminSettings.GET("/check-in/points/ledger", h.CheckIn.ListAdminPointsLedger)
+		adminSettings.GET("/check-in/points/composition", h.CheckIn.ListAdminPointsComposition)
 		adminSettings.POST("/test-smtp", h.Admin.Setting.TestSMTPConnection)
 		adminSettings.POST("/send-test-email", h.Admin.Setting.SendTestEmail)
 		adminSettings.GET("/email-templates", h.Admin.Setting.ListEmailTemplates)

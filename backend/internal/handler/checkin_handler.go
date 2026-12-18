@@ -288,6 +288,84 @@ func (h *CheckInHandler) ExportSuspiciousUsers(c *gin.Context) {
 	c.Data(200, "text/csv; charset=utf-8", data)
 }
 
+func parseAdminCheckInQueryInt(c *gin.Context, key string, fallback int) int {
+	raw := c.Query(key)
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 1 {
+		return fallback
+	}
+	return value
+}
+
+func parseAdminCheckInQueryInt64(c *gin.Context, key string) int64 {
+	raw := c.Query(key)
+	if raw == "" {
+		return 0
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value < 1 {
+		return 0
+	}
+	return value
+}
+
+func adminCheckInRecordFilterFromQuery(c *gin.Context) service.CheckInAdminRecordFilter {
+	return service.CheckInAdminRecordFilter{
+		Keyword:  c.Query("keyword"),
+		UserID:   parseAdminCheckInQueryInt64(c, "user_id"),
+		DateFrom: c.Query("date_from"),
+		DateTo:   c.Query("date_to"),
+		IsMakeup: c.Query("is_makeup"),
+		Page:     parseAdminCheckInQueryInt(c, "page", 1),
+		PageSize: parseAdminCheckInQueryInt(c, "page_size", 20),
+	}
+}
+
+func adminCheckInLedgerFilterFromQuery(c *gin.Context) service.CheckInAdminLedgerFilter {
+	return service.CheckInAdminLedgerFilter{
+		Keyword:  c.Query("keyword"),
+		UserID:   parseAdminCheckInQueryInt64(c, "user_id"),
+		Kind:     c.Query("kind"),
+		DateFrom: c.Query("date_from"),
+		DateTo:   c.Query("date_to"),
+		Page:     parseAdminCheckInQueryInt(c, "page", 1),
+		PageSize: parseAdminCheckInQueryInt(c, "page_size", 20),
+	}
+}
+
+// ListAdminRecords 分页返回全平台签到记录（管理端）。
+func (h *CheckInHandler) ListAdminRecords(c *gin.Context) {
+	result, err := h.service.ListAdminCheckInRecords(c.Request.Context(), adminCheckInRecordFilterFromQuery(c))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// ListAdminPointsLedger 分页返回全平台积分流水（管理端）。
+func (h *CheckInHandler) ListAdminPointsLedger(c *gin.Context) {
+	result, err := h.service.ListAdminCheckInPointsLedger(c.Request.Context(), adminCheckInLedgerFilterFromQuery(c))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// ListAdminPointsComposition 按用户和日期聚合返回积分组成（管理端）。
+func (h *CheckInHandler) ListAdminPointsComposition(c *gin.Context) {
+	result, err := h.service.ListAdminCheckInPointsComposition(c.Request.Context(), adminCheckInLedgerFilterFromQuery(c))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // GetLeaderboard 返回签到榜单，period 支持 total / month。
 func (h *CheckInHandler) GetLeaderboard(c *gin.Context) {
 	userID, ok := h.currentUserID(c)

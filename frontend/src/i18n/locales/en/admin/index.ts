@@ -7,6 +7,7 @@ import settings from './settings'
 import rechargePromo from './rechargePromo'
 import checkInConfig from './checkInConfig'
 import checkInSuspicious from './checkInSuspicious'
+import checkInRecords from './checkInRecords'
 import audit from './audit'
 import promptAudit from './promptAudit'
 import plugins from './plugins'
@@ -21,6 +22,7 @@ export default {
   ...rechargePromo,
   ...checkInConfig,
   ...checkInSuspicious,
+  ...checkInRecords,
   ...audit,
   ...promptAudit,
   ...plugins,

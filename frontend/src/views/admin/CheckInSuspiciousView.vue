@@ -53,6 +53,7 @@
                 <th class="px-4 py-3 font-medium">{{ t('admin.checkInSuspicious.columns.lastCheckin') }}</th>
                 <th class="px-4 py-3 font-medium">{{ t('admin.checkInSuspicious.columns.lastRecharge') }}</th>
                 <th class="px-4 py-3 font-medium">{{ t('admin.checkInSuspicious.columns.state') }}</th>
+                <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInSuspicious.columns.actions') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -76,9 +77,18 @@
                     {{ stateLabel(item.recharge_state) }}
                   </span>
                 </td>
+                <td class="px-4 py-3 text-right">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm whitespace-nowrap"
+                    @click="viewUserRecords(item)"
+                  >
+                    {{ t('admin.checkInSuspicious.viewRecords') }}
+                  </button>
+                </td>
               </tr>
               <tr v-if="!loading && items.length === 0">
-                <td colspan="8" class="px-4 py-12 text-center text-sm text-gray-400">
+                <td colspan="9" class="px-4 py-12 text-center text-sm text-gray-400">
                   {{ t('admin.checkInSuspicious.empty') }}
                 </td>
               </tr>
@@ -101,6 +111,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import {
   exportSuspiciousCheckInUsers,
   getSuspiciousCheckInUsers,
@@ -114,6 +125,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import { useAppStore } from '@/stores/app'
 
 const { t } = useI18n()
+const router = useRouter()
 const appStore = useAppStore()
 
 const loading = ref(false)
@@ -193,6 +205,13 @@ function stateClass(state: string): string {
   if (state === 'never') return 'bg-rose-50 text-rose-600 dark:bg-rose-900/20 dark:text-rose-300'
   if (state === 'exhausted') return 'bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-300'
   return 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-dark-300'
+}
+
+function viewUserRecords(item: SuspiciousCheckInUser): void {
+  void router.push({
+    path: '/admin/check-in-records',
+    query: { user_id: String(item.user_id) }
+  })
 }
 
 onMounted(() => load(1))

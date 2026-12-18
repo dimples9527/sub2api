@@ -9,11 +9,35 @@ import (
 )
 
 type stubCheckInReportRepo struct {
-	rows []SuspiciousCheckInUser
+	rows              []SuspiciousCheckInUser
+	recordItems       []CheckInAdminRecordItem
+	recordTotal       int64
+	recordFilter      CheckInAdminRecordFilter
+	ledgerItems       []CheckInAdminLedgerItem
+	ledgerTotal       int64
+	ledgerFilter      CheckInAdminLedgerFilter
+	compositionItems  []CheckInAdminCompositionItem
+	compositionTotal  int64
+	compositionFilter CheckInAdminLedgerFilter
 }
 
 func (r *stubCheckInReportRepo) ListSuspiciousCandidates(_ context.Context, _ SuspiciousCheckInFilter) ([]SuspiciousCheckInUser, error) {
 	return append([]SuspiciousCheckInUser(nil), r.rows...), nil
+}
+
+func (r *stubCheckInReportRepo) ListAllCheckInRecords(_ context.Context, filter CheckInAdminRecordFilter) ([]CheckInAdminRecordItem, int64, error) {
+	r.recordFilter = filter
+	return append([]CheckInAdminRecordItem(nil), r.recordItems...), r.recordTotal, nil
+}
+
+func (r *stubCheckInReportRepo) ListAllPointsLedger(_ context.Context, filter CheckInAdminLedgerFilter) ([]CheckInAdminLedgerItem, int64, error) {
+	r.ledgerFilter = filter
+	return append([]CheckInAdminLedgerItem(nil), r.ledgerItems...), r.ledgerTotal, nil
+}
+
+func (r *stubCheckInReportRepo) ListAllPointsComposition(_ context.Context, filter CheckInAdminLedgerFilter) ([]CheckInAdminCompositionItem, int64, error) {
+	r.compositionFilter = filter
+	return append([]CheckInAdminCompositionItem(nil), r.compositionItems...), r.compositionTotal, nil
 }
 
 func TestSuspiciousCheckInFilterNormalization(t *testing.T) {
