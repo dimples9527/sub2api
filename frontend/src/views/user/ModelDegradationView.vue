@@ -1678,6 +1678,9 @@ const historyGroupOptions = computed<
   for (const run of history.value) {
     // 级联：分组标签只统计当前平台下的记录，选中/计数/展开都随之收窄。
     if (!matchHistoryPlatform(run, historyPlatformFilter.value)) continue
+    // 题型级联：某个题型下没有产出的分组不上标签，切换题型时标签跟着收窄，
+    // 不会把另一个题型的分组也带出来。
+    if (!hasHistoryTypeResult(run, historyTypeFilter.value)) continue
     const bucket = groupBucketOf(run)
     const entry = buckets.get(bucket.key)
     if (entry) entry.count += 1
@@ -1827,9 +1830,9 @@ const initGroupSelectionIfNeeded = () => {
   persistGroupPrefs()
 }
 
-// 平台级联：切换平台后，旧平台的分组勾选/展开 key 已不在标签栏里，清掉避免
-// 勾选集与标签栏对不上把新平台的历史滤空。清空后按默认规则重新选可见的组。
-watch(historyPlatformFilter, () => {
+// 级联筛选：平台或题型切换后，旧选项的勾选/展开 key 已不在标签栏里，
+// 清掉避免勾选集与标签栏对不上把新筛选的历史滤空。清空后按默认规则重新选可见的组。
+const syncHistoryGroupSelection = () => {
   const valid = new Set(historyGroupOptions.value.map((opt) => opt.value))
   const keptSelected = [...selectedGroupKeys.value].filter((key) => valid.has(key))
   if (keptSelected.length === selectedGroupKeys.value.size) return
@@ -1839,7 +1842,9 @@ watch(historyPlatformFilter, () => {
     expandedOrder.value = historyGroupOptions.value.slice(0, expandWindow.value).map((o) => o.value)
   }
   persistGroupPrefs()
-})
+}
+
+watch(historyPlatformFilter, syncHistoryGroupSelection)
 
 const matchHistoryGroup = (run: ModelDegradationRun) =>
   !selectedGroupKeys.value.size || selectedGroupKeys.value.has(groupBucketOf(run).key)
@@ -1870,8 +1875,16 @@ const historyTypeOptions = computed<SelectOption[]>(() =>
   (['render', 'logic'] as const).map((value) => ({ value, label: taskTypeLabel(value) }))
 )
 
+// 当前题型是否已产出具体结果：生成题看 render_verdict，逻辑题看 logic_total；
+// 还在跑的轮次要到收尾才结算这两个字段，此时两项都为空，不算有结果。
+const hasHistoryTypeResult = (run: ModelDegradationRun, filter: ModelDegradationTaskType) =>
+  filter === 'render' ? run.render_verdict !== '' : run.logic_total > 0
+
 const matchHistoryType = (run: ModelDegradationRun, filter: ModelDegradationTaskType) =>
-  run.status === 'running' || (filter === 'render' ? run.render_verdict !== '' : run.logic_total > 0)
+  run.status === 'running' || hasHistoryTypeResult(run, filter)
+
+// 题型同样驱动分组标签：切题型后只保留该题型下有结果的分组。
+watch(historyTypeFilter, syncHistoryGroupSelection)
 
 // 「请求失败」在历史里不是一个独立的 status：整轮请求都打不通时，后端仍把这一轮
 // 记成 completed，只是整体 verdict 落成 unknown、逐题明细带上游失败前缀。
