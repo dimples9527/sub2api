@@ -31,6 +31,9 @@ const (
 	qqBotEventDedupeWindow = 60 * time.Second
 	qqBotRateWindow        = time.Minute
 	qqBotLimiterMaxEntries = 4096
+	// 邮箱账号输入的合理长度区间（RFC 5321：本地部分 64 + @ + 域名 255，实际取宽松上界 254）。
+	qqBotMinAccountInputLen = 5
+	qqBotMaxAccountInputLen = 254
 )
 
 // 机器人默认回复文案（后台 replies 未配置或留空时回退）。
@@ -140,6 +143,9 @@ type QQBotCheckInRepository interface {
 	GetBindingByOpenID(ctx context.Context, platform, openID string) (*QQBotBinding, error)
 	DeleteBindingByUser(ctx context.Context, platform string, userID int64) (bool, error)
 	BindByCode(ctx context.Context, platform, code, openID, groupOpenID string, now time.Time) (int64, bool, error)
+	// BindByAccount 按注册邮箱查找用户并建立一对一绑定；账号不存在时返回 (0, false, nil)。
+	// 覆盖写入语义与 BindByCode 一致（同 openid/同 user 的旧绑定先删除）。
+	BindByAccount(ctx context.Context, platform, email, openID, groupOpenID string, now time.Time) (int64, bool, error)
 	CreateBindCode(ctx context.Context, userID int64, code string, now, expiresAt time.Time) error
 	GetUserBalance(ctx context.Context, userID int64) (float64, error)
 	// GetUserIdentity 返回绑定账号的邮箱/用户名，用于群回复前缀展示。
@@ -363,7 +369,9 @@ func (s *QQBotCheckInService) UnbindByUser(ctx context.Context, userID int64) (b
 	return deleted, nil
 }
 
-// HandleBind 处理群内「绑定 <6位码>」：消费绑定码并建立一对一绑定。
+// HandleBind 处理群内「绑定 <绑定码或注册邮箱>」，建立一对一绑定。
+// 6 位数字按一次性绑定码处理；含 @ 的输入按注册邮箱直绑处理（该能力不在引导文案中宣传，
+// 失败统一回落绑定无效文案，避免外部据此探测/枚举账号）。
 func (s *QQBotCheckInService) HandleBind(ctx context.Context, event QQBotEvent, code string) (string, error) {
 	ev := normalizeQQBotEvent(event)
 	cfg, err := s.GetConfig(ctx)
@@ -376,10 +384,16 @@ func (s *QQBotCheckInService) HandleBind(ctx context.Context, event QQBotEvent, 
 	code = strings.TrimSpace(code)
 	replies := qqBotReplyTemplatesFor(cfg)
 	vars := qqBotReplyVars(cfg)
-	if !isQQBotBindCode(code) {
+	if !isQQBotBindCode(code) && !isQQBotAccountInput(code) {
 		return renderQQBotTemplate(replies.BindUsage, vars), nil
 	}
-	userID, ok, err := s.repo.BindByCode(ctx, QQBotPlatformOfficial, code, ev.OpenID, ev.GroupOpenID, s.now())
+	var userID int64
+	var ok bool
+	if isQQBotBindCode(code) {
+		userID, ok, err = s.repo.BindByCode(ctx, QQBotPlatformOfficial, code, ev.OpenID, ev.GroupOpenID, s.now())
+	} else {
+		userID, ok, err = s.repo.BindByAccount(ctx, QQBotPlatformOfficial, code, ev.OpenID, ev.GroupOpenID, s.now())
+	}
 	if err != nil {
 		if errors.Is(err, ErrQQBotBindConflict) {
 			return replies.BindConflict, nil
@@ -541,6 +555,20 @@ func isQQBotBindCode(code string) bool {
 		}
 	}
 	return true
+}
+
+// isQQBotAccountInput 判断输入是否为注册邮箱。宽松识别：包含单个 @、无空白字符、
+// 长度落在邮箱合理区间即可；真正的存在性与账号状态由仓储层按归一化邮箱判定。
+// 该入口刻意不写入引导文案，仅支持已在网页注册过邮箱账号的用户使用。
+func isQQBotAccountInput(code string) bool {
+	if len(code) < qqBotMinAccountInputLen || len(code) > qqBotMaxAccountInputLen {
+		return false
+	}
+	if strings.Count(code, "@") != 1 || strings.ContainsAny(code, " \t\r\n") {
+		return false
+	}
+	at := strings.IndexByte(code, '@')
+	return at > 0 && at < len(code)-1
 }
 
 func formatQQBotCheckInSuccess(replies QQBotReplyTemplates, status *CheckInStatus, points int64) string {

@@ -117,8 +117,10 @@ func ParseCommandWithTriggers(raw string, triggers TriggerWords) (Command, bool)
 	}
 	if strings.HasPrefix(text, prefix) {
 		code := strings.TrimSpace(strings.TrimPrefix(text, prefix))
-		if len(code) > 32 {
-			code = code[:32]
+		// 上限取邮箱地址长度（RFC 5321 上界 254），避免注册邮箱被截断；
+		// 服务端仍会按绑定码/账号分别校验，这里只做容量保护。
+		if len(code) > 254 {
+			code = code[:254]
 		}
 		return Command{Action: ActionBind, Code: code}, true
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -92,20 +93,7 @@ func (r *qqBotCheckInRepository) BindByCode(ctx context.Context, platform, code,
 		return 0, false, err
 	}
 
-	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM checkin_qq_bindings
-		WHERE platform = $1 AND (openid = $2 OR user_id = $3)
-	`, platform, openID, userID); err != nil {
-		return 0, false, err
-	}
-
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO checkin_qq_bindings (platform, openid, user_id, bound_group_openid, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $5)
-	`, platform, openID, userID, groupOpenID, now); err != nil {
-		if isQQBotUniqueViolation(err) {
-			return 0, false, service.ErrQQBotBindConflict
-		}
+	if err := bindQQBotUserInTx(ctx, tx, platform, openID, groupOpenID, userID, now); err != nil {
 		return 0, false, err
 	}
 
@@ -121,6 +109,81 @@ func (r *qqBotCheckInRepository) BindByCode(ctx context.Context, platform, code,
 		return 0, false, err
 	}
 	return userID, true, nil
+}
+
+// BindByAccount 按注册邮箱查找用户并建立一对一绑定。
+// 邮箱按 LOWER(TRIM()) 归一，与 users 邮箱查找保持一致；账号不存在返回 (0, false, nil)。
+func (r *qqBotCheckInRepository) BindByAccount(ctx context.Context, platform, email, openID, groupOpenID string, now time.Time) (int64, bool, error) {
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	if normalized == "" {
+		return 0, false, nil
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback()
+
+	// 归一化邮箱可能命中历史遗留的重复账号；取两条，多于一条时拒绝绑定，避免绑错人。
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id
+		FROM users
+		WHERE deleted_at IS NULL AND LOWER(TRIM(email)) = $1
+		ORDER BY id ASC
+		LIMIT 2
+	`, normalized)
+	if err != nil {
+		return 0, false, err
+	}
+	var userID int64
+	matched := 0
+	for rows.Next() {
+		matched++
+		if matched == 1 {
+			if err := rows.Scan(&userID); err != nil {
+				rows.Close()
+				return 0, false, err
+			}
+		}
+	}
+	rowsErr := rows.Err()
+	rows.Close()
+	if rowsErr != nil {
+		return 0, false, rowsErr
+	}
+	if matched == 0 || matched > 1 {
+		return 0, false, nil
+	}
+
+	if err := bindQQBotUserInTx(ctx, tx, platform, openID, groupOpenID, userID, now); err != nil {
+		return 0, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	return userID, true, nil
+}
+
+// bindQQBotUserInTx 在事务内删除冲突旧绑定并写入新的一对一绑定（供绑定码/账号绑定复用）。
+func bindQQBotUserInTx(ctx context.Context, tx *sql.Tx, platform, openID, groupOpenID string, userID int64, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM checkin_qq_bindings
+		WHERE platform = $1 AND (openid = $2 OR user_id = $3)
+	`, platform, openID, userID); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO checkin_qq_bindings (platform, openid, user_id, bound_group_openid, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $5)
+	`, platform, openID, userID, groupOpenID, now); err != nil {
+		if isQQBotUniqueViolation(err) {
+			return service.ErrQQBotBindConflict
+		}
+		return err
+	}
+	return nil
 }
 
 // CreateBindCode 使该用户旧的未使用绑定码失效，清理已过期未使用码，再写入新码。

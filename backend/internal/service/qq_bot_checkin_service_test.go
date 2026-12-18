@@ -287,6 +287,52 @@ func TestQQBotBindCodeAndBindFlow(t *testing.T) {
 	drainQQBotAudit(audit)
 }
 
+func TestQQBotBindByAccount(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _, audit := newQQBotTestFixture()
+	repo.accounts["user77@example.com"] = 77
+	repo.accounts["user88@example.com"] = 88
+	repo.identities[77] = CheckInUserIdentity{Username: "alice77"}
+	repo.identities[88] = CheckInUserIdentity{Email: "user88@example.com"}
+	drainQQBotAudit(audit)
+
+	ev := QQBotEvent{OpenID: "OPENID_ACC", GroupOpenID: "GROUP_1"}
+
+	// 账号不存在 / 非邮箱文本统一回落，不暴露「账号直绑」能力。
+	if reply, err := svc.HandleBind(ctx, ev, "nobody@example.com"); err != nil || reply != formatQQBotBindInvalid("绑定") {
+		t.Fatalf("unknown account reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleBind(ctx, ev, "not-an-email"); err != nil || reply != formatQQBotBindUsage("绑定") {
+		t.Fatalf("non-email reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleBind(ctx, ev, "a@b"); err != nil || reply != formatQQBotBindUsage("绑定") {
+		t.Fatalf("short account reply=%q err=%v", reply, err)
+	}
+
+	// 大小写 + 首尾空格归一化后按邮箱直绑成功。
+	if reply, err := svc.HandleBind(ctx, ev, "  USER77@Example.COM  "); err != nil || reply != "【a***】绑定成功！之后在群里发送「签到」即可自动签到" {
+		t.Fatalf("account bind reply=%q err=%v", reply, err)
+	}
+	if binding, err := repo.GetBindingByOpenID(ctx, QQBotPlatformOfficial, "OPENID_ACC"); err != nil || binding == nil || binding.UserID != 77 {
+		t.Fatalf("unexpected binding: %+v err=%v", binding, err)
+	}
+
+	// 同一 QQ 改绑另一账号：旧账号的一对一关系被清除。
+	if reply, err := svc.HandleBind(ctx, ev, "user88@example.com"); err != nil || !strings.Contains(reply, "绑定成功") {
+		t.Fatalf("rebind reply=%q err=%v", reply, err)
+	}
+	if binding, _ := repo.GetBindingByUser(ctx, QQBotPlatformOfficial, 77); binding != nil {
+		t.Fatalf("old account binding should be removed: %+v", binding)
+	}
+	if binding, _ := repo.GetBindingByOpenID(ctx, QQBotPlatformOfficial, "OPENID_ACC"); binding == nil || binding.UserID != 88 {
+		t.Fatalf("rebind should point to user 88: %+v", binding)
+	}
+
+	if entries := drainQQBotAudit(audit); len(entries) != 2 || entries[0].Action != "user.qq_bind" {
+		t.Fatalf("unexpected bind audits: %+v", entries)
+	}
+}
+
 func TestQQBotBindConflictAndExpiredCode(t *testing.T) {
 	ctx := context.Background()
 	svc, repo, _, _ := newQQBotTestFixture()
@@ -543,6 +589,7 @@ type stubQQBotRepo struct {
 	bindingsByOpenID map[string]*QQBotBinding
 	bindingsByUser   map[int64]*QQBotBinding
 	codes            map[string]*stubQQBotBindCode
+	accounts         map[string]int64 // 归一化邮箱 -> userID
 	balances         map[int64]float64
 	identities       map[int64]CheckInUserIdentity
 	balanceQueries   int
@@ -556,6 +603,7 @@ func newStubQQBotRepo() *stubQQBotRepo {
 		bindingsByOpenID: make(map[string]*QQBotBinding),
 		bindingsByUser:   make(map[int64]*QQBotBinding),
 		codes:            make(map[string]*stubQQBotBindCode),
+		accounts:         make(map[string]int64),
 		balances:         make(map[int64]float64),
 		identities:       make(map[int64]CheckInUserIdentity),
 	}
@@ -643,6 +691,26 @@ func (r *stubQQBotRepo) BindByCode(_ context.Context, platform, code, openID, gr
 	entry.used = true
 	r.bindUser(openID, entry.userID, groupOpenID)
 	return entry.userID, true, nil
+}
+
+func (r *stubQQBotRepo) BindByAccount(_ context.Context, platform, email, openID, groupOpenID string, _ time.Time) (int64, bool, error) {
+	if r.bindConflict {
+		return 0, false, ErrQQBotBindConflict
+	}
+	userID, ok := r.accounts[strings.ToLower(strings.TrimSpace(email))]
+	if !ok {
+		return 0, false, nil
+	}
+	if existing := r.bindingsByOpenID[openID]; existing != nil {
+		delete(r.bindingsByUser, existing.UserID)
+		delete(r.bindingsByOpenID, openID)
+	}
+	if existing := r.bindingsByUser[userID]; existing != nil {
+		delete(r.bindingsByOpenID, existing.OpenID)
+		delete(r.bindingsByUser, existing.UserID)
+	}
+	r.bindUser(openID, userID, groupOpenID)
+	return userID, true, nil
 }
 
 func (r *stubQQBotRepo) GetUserIdentity(_ context.Context, userID int64) (CheckInUserIdentity, error) {

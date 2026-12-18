@@ -85,6 +85,9 @@ func (r *handlerQQBotRepo) GetBindingByOpenID(context.Context, string, string) (
 func (r *handlerQQBotRepo) DeleteBindingByUser(context.Context, string, int64) (bool, error) {
 	return false, nil
 }
+func (r *handlerQQBotRepo) BindByAccount(context.Context, string, string, string, string, time.Time) (int64, bool, error) {
+	return 0, false, nil
+}
 func (r *handlerQQBotRepo) BindByCode(context.Context, string, string, string, string, time.Time) (int64, bool, error) {
 	return 0, false, nil
 }
