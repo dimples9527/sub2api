@@ -216,6 +216,12 @@
           </div>
         </div>
 
+        <LeaderboardPodiumPanel
+          :checked-today="Boolean(checkinStatus?.checked_today)"
+          :checkin-busy="checkinBusy"
+          @check-in="handleCheckIn"
+        />
+
         <!-- Quick Actions -->
         <div class="card p-4">
           <div class="mb-3 flex items-center justify-between">
@@ -260,24 +266,6 @@
                 </span>
               </span>
               <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-emerald-500" />
-            </button>
-            <button
-              type="button"
-              class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-violet-50 dark:bg-dark-800/50 dark:hover:bg-violet-900/20"
-              @click="router.push('/check-in')"
-            >
-              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-600 dark:bg-violet-900/30 dark:text-violet-400">
-                <Icon name="calendar" size="md" :stroke-width="2" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t('dashboard.dailyCheckIn') }}
-                </span>
-                <span class="block text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('dashboard.dailyCheckInDesc') }}
-                </span>
-              </span>
-              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-violet-500" />
             </button>
           </div>
         </div>
@@ -373,6 +361,8 @@ import { useAppStore } from '@/stores/app'
 
 const { t } = useI18n()
 import { adminAPI } from '@/api/admin'
+import { checkInNow, getCheckInStatus, type CheckInStatus } from '@/api/checkin'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import type {
   DashboardStats,
   TrendDataPoint,
@@ -387,6 +377,7 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+import LeaderboardPodiumPanel from '@/features/leaderboard/LeaderboardPodiumPanel.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 
 import {
@@ -431,6 +422,8 @@ const rankingItems = ref<UserSpendingRankingItem[]>([])
 const rankingTotalActualCost = ref(0)
 const rankingTotalRequests = ref(0)
 const rankingTotalTokens = ref(0)
+const checkinStatus = ref<CheckInStatus | null>(null)
+const checkinBusy = ref(false)
 let chartLoadSeq = 0
 let usersTrendLoadSeq = 0
 let rankingLoadSeq = 0
@@ -769,6 +762,34 @@ const loadUserSpendingRanking = async () => {
   }
 }
 
+const loadCheckinStatus = async () => {
+  try {
+    checkinStatus.value = await getCheckInStatus()
+  } catch (error) {
+    console.warn('Failed to load check-in status:', error)
+  }
+}
+
+const handleCheckIn = async () => {
+  if (checkinBusy.value || checkinStatus.value?.checked_today) return
+  checkinBusy.value = true
+  try {
+    const status = await checkInNow()
+    checkinStatus.value = status
+    appStore.showSuccess(t('checkin.mine.success', { points: status.points_awarded ?? 0 }))
+  } catch (error) {
+    const message = extractApiErrorMessage(error, t('checkin.mine.checkInFailed'))
+    if (message.toLowerCase().includes('already')) {
+      appStore.showSuccess(t('checkin.mine.alreadyDone'))
+      await loadCheckinStatus()
+    } else {
+      appStore.showError(message)
+    }
+  } finally {
+    checkinBusy.value = false
+  }
+}
+
 const loadDashboardStats = async () => {
   await Promise.all([
     loadDashboardSnapshot(true),
@@ -787,6 +808,7 @@ const loadChartData = async () => {
 
 onMounted(() => {
   void refreshBatchImageAccess()
+  void loadCheckinStatus()
   loadDashboardStats()
 })
 </script>

@@ -5,10 +5,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { DashboardStats } from '@/types'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
+const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getCheckInStatus, checkInNow } = vi.hoisted(() => ({
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
-  getUserSpendingRanking: vi.fn()
+  getUserSpendingRanking: vi.fn(),
+  getCheckInStatus: vi.fn(),
+  checkInNow: vi.fn()
 }))
 
 vi.mock('vue-chartjs', () => ({
@@ -23,6 +25,11 @@ vi.mock('@/api/admin', () => ({
       getUserSpendingRanking
     }
   }
+}))
+
+vi.mock('@/api/checkin', () => ({
+  getCheckInStatus,
+  checkInNow
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -97,7 +104,10 @@ describe('admin DashboardView', () => {
     getSnapshotV2.mockReset()
     getUserUsageTrend.mockReset()
     getUserSpendingRanking.mockReset()
+    getCheckInStatus.mockReset()
+    checkInNow.mockReset()
 
+    getCheckInStatus.mockResolvedValue({ checked_today: false })
     getSnapshotV2.mockResolvedValue({
       stats: createDashboardStats(),
       trend: [],
@@ -127,7 +137,7 @@ describe('admin DashboardView', () => {
       global: { stubs: {
         AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
         Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true,
-        TokenUsageTrend: true
+        TokenUsageTrend: true, LeaderboardPodiumPanel: true
       } }
     })
     await flushPromises()
@@ -154,6 +164,7 @@ describe('admin DashboardView', () => {
           Select: true,
           ModelDistributionChart: true,
           TokenUsageTrend: true,
+          LeaderboardPodiumPanel: true,
           Line: true
         }
       }
