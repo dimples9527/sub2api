@@ -44,27 +44,13 @@ func (h *LeaderboardHandler) GetAccess(c *gin.Context) {
 	response.Success(c, service.LeaderboardAccessStatus{Allowed: allowed})
 }
 
-// GetRechargeLeaderboard 返回充值总榜（含管理员手动调增额度）。
+// GetRechargeLeaderboard 返回充值总榜或周期充值榜（含管理员手动调增额度）。
 func (h *LeaderboardHandler) GetRechargeLeaderboard(c *gin.Context) {
 	userID, isAdmin, ok := h.currentIdentity(c)
 	if !ok {
 		return
 	}
-	board, err := h.service.GetRechargeLeaderboard(c.Request.Context(), userID, isAdmin)
-	if err != nil {
-		writeLeaderboardError(c, err)
-		return
-	}
-	response.Success(c, board)
-}
-
-// GetSignInLeaderboard 返回周榜或月榜。
-func (h *LeaderboardHandler) GetSignInLeaderboard(c *gin.Context) {
-	userID, isAdmin, ok := h.currentIdentity(c)
-	if !ok {
-		return
-	}
-	board, err := h.service.GetSignInLeaderboard(c.Request.Context(), userID, isAdmin, c.Query("period"))
+	board, err := h.service.GetRechargeLeaderboard(c.Request.Context(), userID, isAdmin, c.Query("period"))
 	if err != nil {
 		writeLeaderboardError(c, err)
 		return

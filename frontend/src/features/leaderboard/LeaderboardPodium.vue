@@ -36,7 +36,7 @@
           <div class="podium-avatar">
             <span class="podium-ribbon" :class="`podium-ribbon-${slot.rank}`">{{ slot.rank }}</span>
             <div class="podium-medallion" :class="`podium-medallion-${slot.rank}`">
-              <span class="podium-monogram">{{ monogram(slot.entry.name) }}</span>
+              <span class="podium-monogram">{{ slot.rank }}</span>
             </div>
           </div>
           <p class="podium-name-row">
@@ -87,13 +87,6 @@ const podiumSlots = computed(() =>
     entry: props.entries.find((entry) => entry.rank === rank) ?? null
   }))
 )
-
-function monogram(name: string): string {
-  const chars = Array.from((name || '').trim())
-  if (chars.length === 0) return '?'
-  const first = chars[0]
-  return /[a-z]/i.test(first) ? first.toUpperCase() : first
-}
 </script>
 
 <style scoped>
@@ -251,12 +244,13 @@ function monogram(name: string): string {
   width: 58px;
   height: 58px;
   border-color: #f3c85c;
+  background: radial-gradient(circle at 32% 24%, #fff4c8 0%, #f5c858 46%, #dd9b23 74%, #b5730d 100%);
   box-shadow:
     0 0 0 2px rgba(255, 247, 218, 0.85),
     0 0 0 4px rgba(231, 173, 60, 0.42),
     0 9px 18px -6px rgba(199, 130, 20, 0.62),
     inset 0 2px 8px rgba(255, 255, 255, 0.6),
-    inset 0 -5px 10px rgba(92, 58, 176, 0.2);
+    inset 0 -5px 10px rgba(120, 74, 8, 0.26);
 }
 
 .podium-place-1 .podium-medallion::after {
@@ -272,24 +266,26 @@ function monogram(name: string): string {
 
 .podium-medallion-2 {
   border-color: #d6ddeb;
+  background: radial-gradient(circle at 32% 24%, #ffffff 0%, #e2e9f3 44%, #b0bdd2 74%, #8796ae 100%);
   box-shadow:
     0 0 0 2px rgba(255, 255, 255, 0.72),
     0 0 0 4px rgba(160, 174, 198, 0.3),
     0 7px 15px -5px rgba(82, 95, 125, 0.45),
     inset 0 2px 7px rgba(255, 255, 255, 0.55),
-    inset 0 -4px 8px rgba(90, 58, 180, 0.18);
+    inset 0 -4px 8px rgba(55, 72, 98, 0.2);
 }
 
 .podium-medallion-3 {
   width: 46px;
   height: 46px;
   border-color: #e0a57b;
+  background: radial-gradient(circle at 32% 24%, #ffe8d2 0%, #eab186 46%, #c47c4d 74%, #99562d 100%);
   box-shadow:
     0 0 0 2px rgba(255, 245, 235, 0.75),
     0 0 0 4px rgba(190, 120, 74, 0.28),
     0 7px 15px -5px rgba(145, 84, 44, 0.48),
     inset 0 2px 7px rgba(255, 255, 255, 0.5),
-    inset 0 -4px 8px rgba(90, 58, 180, 0.18);
+    inset 0 -4px 8px rgba(110, 58, 28, 0.24);
 }
 
 .podium-monogram {
@@ -305,10 +301,19 @@ function monogram(name: string): string {
 
 .podium-place-1 .podium-monogram {
   font-size: 27px;
+  color: #5c3604;
+  text-shadow: 0 1px 0 rgba(255, 248, 222, 0.55);
+}
+
+.podium-place-2 .podium-monogram {
+  color: #334155;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 .podium-place-3 .podium-monogram {
   font-size: 19px;
+  color: #5a2a12;
+  text-shadow: 0 1px 0 rgba(255, 238, 224, 0.5);
 }
 
 .podium-name-row {
@@ -316,8 +321,12 @@ function monogram(name: string): string {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  margin-top: 7px;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
+  margin-top: 7px;
+  padding: 0 2px;
+  overflow: hidden;
 }
 
 .podium-name {
@@ -346,19 +355,28 @@ function monogram(name: string): string {
 
 .podium-points {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 1px;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   margin-top: 2px;
+  padding: 0 2px;
 }
 
 .podium-points-value {
+  display: block;
+  max-width: 100%;
   font-size: 16px;
   font-weight: 800;
   line-height: 1.15;
   color: var(--lb-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .podium-place-1 .podium-points-value {
@@ -366,18 +384,17 @@ function monogram(name: string): string {
 }
 
 .podium-points.is-amount .podium-points-value {
-  max-width: 100%;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--lb-amber);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .podium-label {
+  max-width: 100%;
   font-size: 10px;
   line-height: 1.2;
   opacity: 0.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

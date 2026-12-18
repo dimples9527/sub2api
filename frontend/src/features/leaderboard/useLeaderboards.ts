@@ -2,8 +2,8 @@ import { onMounted, ref } from 'vue'
 import {
   getPointsLeaderboard,
   getRechargeLeaderboard,
-  getSignInLeaderboard,
-  type LeaderboardScoreEntry
+  type LeaderboardScoreEntry,
+  type RechargeLeaderboardEntry
 } from './api'
 
 export const LEADERBOARD_LIMIT = 20
@@ -26,19 +26,27 @@ function mapScoreEntries(entries: LeaderboardScoreEntry[] | undefined): Leaderbo
   }))
 }
 
+function mapRechargeEntries(entries: RechargeLeaderboardEntry[] | undefined): LeaderboardEntry[] {
+  return (entries ?? []).map((entry) => ({
+    rank: entry.rank,
+    name: entry.name,
+    points: entry.total_recharged ?? 0,
+    days: 0,
+    isMe: entry.is_me
+  }))
+}
+
 export function useLeaderboards() {
   const loading = ref(true)
   const refreshing = ref(false)
 
   const weekEntries = ref<LeaderboardEntry[]>([])
   const weekMyRank = ref(0)
-  const weekMyPoints = ref(0)
-  const weekMyDays = ref(0)
+  const weekMyRecharged = ref(0)
 
   const monthEntries = ref<LeaderboardEntry[]>([])
   const monthMyRank = ref(0)
-  const monthMyPoints = ref(0)
-  const monthMyDays = ref(0)
+  const monthMyRecharged = ref(0)
 
   const pointsEntries = ref<LeaderboardEntry[]>([])
   const pointsMyRank = ref(0)
@@ -47,35 +55,6 @@ export function useLeaderboards() {
   const rechargeEntries = ref<LeaderboardEntry[]>([])
   const myRechargeRank = ref(0)
   const myTotalRecharged = ref(0)
-
-  async function loadSignIn(period: 'week' | 'month'): Promise<void> {
-    try {
-      const data = await getSignInLeaderboard(period)
-      if (period === 'week') {
-        weekEntries.value = mapScoreEntries(data.entries)
-        weekMyRank.value = data.my_rank ?? 0
-        weekMyPoints.value = data.my_points ?? 0
-        weekMyDays.value = data.my_days ?? 0
-      } else {
-        monthEntries.value = mapScoreEntries(data.entries)
-        monthMyRank.value = data.my_rank ?? 0
-        monthMyPoints.value = data.my_points ?? 0
-        monthMyDays.value = data.my_days ?? 0
-      }
-    } catch {
-      if (period === 'week') {
-        weekEntries.value = []
-        weekMyRank.value = 0
-        weekMyPoints.value = 0
-        weekMyDays.value = 0
-      } else {
-        monthEntries.value = []
-        monthMyRank.value = 0
-        monthMyPoints.value = 0
-        monthMyDays.value = 0
-      }
-    }
-  }
 
   async function loadPoints(): Promise<void> {
     try {
@@ -90,22 +69,37 @@ export function useLeaderboards() {
     }
   }
 
-  async function loadRecharge(): Promise<void> {
+  async function loadRecharge(period?: 'week' | 'month'): Promise<void> {
     try {
-      const data = await getRechargeLeaderboard()
-      rechargeEntries.value = (data.entries ?? []).map((entry) => ({
-        rank: entry.rank,
-        name: entry.name,
-        points: entry.total_recharged ?? 0,
-        days: 0,
-        isMe: entry.is_me
-      }))
-      myRechargeRank.value = data.my_rank ?? 0
-      myTotalRecharged.value = data.my_total_recharged ?? 0
+      const data = await getRechargeLeaderboard(period)
+      const entries = mapRechargeEntries(data.entries)
+      if (period === 'week') {
+        weekEntries.value = entries
+        weekMyRank.value = data.my_rank ?? 0
+        weekMyRecharged.value = data.my_total_recharged ?? 0
+      } else if (period === 'month') {
+        monthEntries.value = entries
+        monthMyRank.value = data.my_rank ?? 0
+        monthMyRecharged.value = data.my_total_recharged ?? 0
+      } else {
+        rechargeEntries.value = entries
+        myRechargeRank.value = data.my_rank ?? 0
+        myTotalRecharged.value = data.my_total_recharged ?? 0
+      }
     } catch {
-      rechargeEntries.value = []
-      myRechargeRank.value = 0
-      myTotalRecharged.value = 0
+      if (period === 'week') {
+        weekEntries.value = []
+        weekMyRank.value = 0
+        weekMyRecharged.value = 0
+      } else if (period === 'month') {
+        monthEntries.value = []
+        monthMyRank.value = 0
+        monthMyRecharged.value = 0
+      } else {
+        rechargeEntries.value = []
+        myRechargeRank.value = 0
+        myTotalRecharged.value = 0
+      }
     }
   }
 
@@ -113,7 +107,7 @@ export function useLeaderboards() {
     if (refreshing.value) return
     refreshing.value = true
     try {
-      await Promise.all([loadSignIn('week'), loadSignIn('month'), loadPoints(), loadRecharge()])
+      await Promise.all([loadRecharge('week'), loadRecharge('month'), loadPoints(), loadRecharge()])
     } finally {
       refreshing.value = false
       loading.value = false
@@ -129,12 +123,10 @@ export function useLeaderboards() {
     refreshing,
     weekEntries,
     weekMyRank,
-    weekMyPoints,
-    weekMyDays,
+    weekMyRecharged,
     monthEntries,
     monthMyRank,
-    monthMyPoints,
-    monthMyDays,
+    monthMyRecharged,
     pointsEntries,
     pointsMyRank,
     pointsMyPoints,

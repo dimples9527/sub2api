@@ -1,7 +1,7 @@
 export default {
   leaderboard: {
     title: 'Leaderboards',
-    subtitle: 'Check-in, recharge and other site-wide rankings, updated daily',
+    subtitle: 'Weekly, monthly, all-time recharge and points rankings, updated daily',
     refresh: 'Refresh',
     loading: 'Loading leaderboards…',
     myCheckInRank: 'My check-in rank',
@@ -13,7 +13,7 @@ export default {
     me: 'Me',
     dashboard: {
       title: 'Top 3 leaderboard',
-      subtitle: 'Top users across check-in, recharge and points boards',
+      subtitle: 'Top users across weekly, monthly, recharge and points boards',
       viewAll: 'View full leaderboard'
     },
     settings: {
@@ -26,16 +26,14 @@ export default {
     },
     week: {
       title: 'Weekly',
-      subtitle: 'Check-in points this week',
-      valueLabel: 'Week pts',
-      daysLabel: '{days} check-ins this week',
+      subtitle: 'Recharge amount this week',
+      valueLabel: 'Week recharge',
       empty: 'No weekly ranking data yet'
     },
     month: {
       title: 'Monthly',
-      subtitle: 'Check-in points this month',
-      valueLabel: 'Month pts',
-      daysLabel: '{days} check-ins this month',
+      subtitle: 'Recharge amount this month',
+      valueLabel: 'Month recharge',
       empty: 'No monthly ranking data yet'
     },
     points: {

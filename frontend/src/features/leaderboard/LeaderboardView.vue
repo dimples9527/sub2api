@@ -175,12 +175,10 @@ const {
   refreshing,
   weekEntries,
   weekMyRank,
-  weekMyPoints,
-  weekMyDays,
+  weekMyRecharged,
   monthEntries,
   monthMyRank,
-  monthMyPoints,
-  monthMyDays,
+  monthMyRecharged,
   pointsEntries,
   pointsMyRank,
   pointsMyPoints,
@@ -206,12 +204,12 @@ const boards = computed<LeaderboardBoard[]>(() => [
     key: 'week',
     entries: weekEntries.value,
     myRank: weekMyRank.value,
-    myPoints: weekMyPoints.value,
-    myDays: weekMyDays.value,
-    showDays: true,
-    isAmount: false,
-    iconClass: 'tone-accent',
-    valueClass: 'tone-accent',
+    myPoints: weekMyRecharged.value,
+    myDays: 0,
+    showDays: false,
+    isAmount: true,
+    iconClass: 'tone-amber',
+    valueClass: 'tone-amber',
     title: t('leaderboard.week.title'),
     subtitle: t('leaderboard.week.subtitle'),
     valueLabel: t('leaderboard.week.valueLabel'),
@@ -221,12 +219,12 @@ const boards = computed<LeaderboardBoard[]>(() => [
     key: 'month',
     entries: monthEntries.value,
     myRank: monthMyRank.value,
-    myPoints: monthMyPoints.value,
-    myDays: monthMyDays.value,
-    showDays: true,
-    isAmount: false,
-    iconClass: 'tone-accent',
-    valueClass: 'tone-accent',
+    myPoints: monthMyRecharged.value,
+    myDays: 0,
+    showDays: false,
+    isAmount: true,
+    iconClass: 'tone-amber',
+    valueClass: 'tone-amber',
     title: t('leaderboard.month.title'),
     subtitle: t('leaderboard.month.subtitle'),
     valueLabel: t('leaderboard.month.valueLabel'),
@@ -268,7 +266,7 @@ const rechargeMoney = (value: number) =>
   `$${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 const formatBoardValue = (board: LeaderboardBoard, value: number) => {
-  if (board.key === 'recharge') {
+  if (board.isAmount) {
     return rechargeMoney(value)
   }
   return Number(value || 0).toLocaleString()
@@ -276,15 +274,7 @@ const formatBoardValue = (board: LeaderboardBoard, value: number) => {
 
 const formatValueFor = (board: LeaderboardBoard) => (value: number) => formatBoardValue(board, value)
 
-const boardDaysLabel = (board: LeaderboardBoard, days: number) => {
-  if (board.key === 'week') {
-    return t('leaderboard.week.daysLabel', { days })
-  }
-  if (board.key === 'month') {
-    return t('leaderboard.month.daysLabel', { days })
-  }
-  return t('leaderboard.points.daysLabel', { days })
-}
+const boardDaysLabel = (_board: LeaderboardBoard, days: number) => t('leaderboard.points.daysLabel', { days })
 
 const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
 </script>

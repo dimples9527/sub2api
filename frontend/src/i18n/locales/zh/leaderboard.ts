@@ -1,7 +1,7 @@
 export default {
   leaderboard: {
     title: '排行榜',
-    subtitle: '签到、充值等全站榜单，每日更新',
+    subtitle: '周榜、月榜、充值总榜与积分榜，每日更新',
     refresh: '刷新',
     loading: '榜单加载中…',
     myCheckInRank: '我的签到排名',
@@ -13,7 +13,7 @@ export default {
     me: '我',
     dashboard: {
       title: '排行榜前三名',
-      subtitle: '签到、充值与积分榜单的前列用户',
+      subtitle: '周榜、月榜、充值总榜与积分榜的前列用户',
       viewAll: '查看完整排行榜'
     },
     settings: {
@@ -26,16 +26,14 @@ export default {
     },
     week: {
       title: '周榜',
-      subtitle: '本周签到积分排行',
-      valueLabel: '本周积分',
-      daysLabel: '本周签到 {days} 天',
+      subtitle: '本周充值金额排行',
+      valueLabel: '本周充值',
       empty: '暂无周榜数据'
     },
     month: {
       title: '月榜',
-      subtitle: '本月签到积分排行',
-      valueLabel: '本月积分',
-      daysLabel: '本月签到 {days} 天',
+      subtitle: '本月充值金额排行',
+      valueLabel: '本月充值',
       empty: '暂无月榜数据'
     },
     points: {

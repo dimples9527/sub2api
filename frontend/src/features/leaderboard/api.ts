@@ -9,6 +9,7 @@ export interface RechargeLeaderboardEntry {
 }
 
 export interface RechargeLeaderboard {
+  period?: 'week' | 'month'
   entries: RechargeLeaderboardEntry[]
   my_rank: number
   my_total_recharged: number
@@ -21,14 +22,6 @@ export interface LeaderboardScoreEntry {
   points: number
   days: number
   is_me: boolean
-}
-
-export interface SignInLeaderboard {
-  period: 'week' | 'month'
-  entries: LeaderboardScoreEntry[]
-  my_rank: number
-  my_points: number
-  my_days: number
 }
 
 export interface PointsLeaderboard {
@@ -55,23 +48,17 @@ export interface LeaderboardRuleSettings {
   updated_by?: number
 }
 
-/** 获取周榜或月榜（按周期内签到积分排序） */
-export async function getSignInLeaderboard(period: 'week' | 'month'): Promise<SignInLeaderboard> {
-  const { data } = await apiClient.get<SignInLeaderboard>('/leaderboards/sign-in', {
-    params: { period }
-  })
-  return data
-}
-
 /** 获取积分榜（按积分流水累计获得积分排序） */
 export async function getPointsLeaderboard(): Promise<PointsLeaderboard> {
   const { data } = await apiClient.get<PointsLeaderboard>('/leaderboards/points')
   return data
 }
 
-/** 获取充值总榜（含手动调整额度） */
-export async function getRechargeLeaderboard(): Promise<RechargeLeaderboard> {
-  const { data } = await apiClient.get<RechargeLeaderboard>('/leaderboards/recharge')
+/** 获取充值总榜；传入周期时获取对应周期的充值榜（含手动调整额度） */
+export async function getRechargeLeaderboard(period?: 'week' | 'month'): Promise<RechargeLeaderboard> {
+  const { data } = await apiClient.get<RechargeLeaderboard>('/leaderboards/recharge', {
+    params: period ? { period } : undefined
+  })
   return data
 }
 

@@ -48,21 +48,22 @@ type LeaderboardRechargeRankEntry struct {
 	IsMe           bool    `json:"is_me"`
 }
 
-// LeaderboardRechargeLeaderboard 是充值总榜响应。
+// LeaderboardRechargeLeaderboard 是充值总榜/周期充值榜响应。
 type LeaderboardRechargeLeaderboard struct {
+	Period           string                         `json:"period,omitempty"`
 	Entries          []LeaderboardRechargeRankEntry `json:"entries"`
 	MyRank           int                            `json:"my_rank"`
 	MyTotalRecharged float64                        `json:"my_total_recharged"`
 }
 
-// LeaderboardScoreRankRow 是签到周期榜/积分榜聚合结果。
+// LeaderboardScoreRankRow 是积分榜聚合结果。
 type LeaderboardScoreRankRow struct {
 	UserID int64
 	Points int64
 	Days   int
 }
 
-// LeaderboardScoreEntry 是签到周期榜/积分榜中的一行。
+// LeaderboardScoreEntry 是积分榜中的一行。
 type LeaderboardScoreEntry struct {
 	Rank   int    `json:"rank"`
 	UserID int64  `json:"user_id"`
@@ -70,15 +71,6 @@ type LeaderboardScoreEntry struct {
 	Points int64  `json:"points"`
 	Days   int    `json:"days"`
 	IsMe   bool   `json:"is_me"`
-}
-
-// LeaderboardSignInBoard 是周榜/月榜响应（按周期内签到积分排序）。
-type LeaderboardSignInBoard struct {
-	Period   string                  `json:"period"`
-	Entries  []LeaderboardScoreEntry `json:"entries"`
-	MyRank   int                     `json:"my_rank"`
-	MyPoints int64                   `json:"my_points"`
-	MyDays   int                     `json:"my_days"`
 }
 
 // LeaderboardPointsBoard 是积分榜响应（按累计获得积分排序）。
@@ -128,10 +120,8 @@ type LeaderboardRuleSettingsView struct {
 
 // LeaderboardRepository 抽象排行榜查询与排行榜可见性配置持久化。
 type LeaderboardRepository interface {
-	RechargeRank(ctx context.Context, limit int) ([]LeaderboardRechargeRankRow, error)
-	RechargeRankAndTotal(ctx context.Context, userID int64) (rank int, total float64, err error)
-	SignInRank(ctx context.Context, period string, limit int) ([]LeaderboardScoreRankRow, error)
-	SignInRankOfUser(ctx context.Context, userID int64, period string) (rank int, points int64, days int, err error)
+	RechargeRank(ctx context.Context, period string, limit int) ([]LeaderboardRechargeRankRow, error)
+	RechargeRankAndTotal(ctx context.Context, userID int64, period string) (rank int, total float64, err error)
 	PointsRank(ctx context.Context, limit int) ([]LeaderboardScoreRankRow, error)
 	PointsRankOfUser(ctx context.Context, userID int64) (rank int, points int64, err error)
 	ListUserIdentities(ctx context.Context, userIDs []int64) (map[int64]LeaderboardUserIdentity, error)
@@ -163,8 +153,11 @@ func (s *LeaderboardService) CanAccess(ctx context.Context, userID int64, isAdmi
 	return leaderboardSettingsAllows(settings, userID), nil
 }
 
-// GetRechargeLeaderboard 返回充值总榜（含管理员手动调增额度）和当前用户排名。
-func (s *LeaderboardService) GetRechargeLeaderboard(ctx context.Context, userID int64, isAdmin bool) (*LeaderboardRechargeLeaderboard, error) {
+// GetRechargeLeaderboard 返回充值总榜或周期充值榜（含管理员手动调增额度）和当前用户排名。
+func (s *LeaderboardService) GetRechargeLeaderboard(ctx context.Context, userID int64, isAdmin bool, period string) (*LeaderboardRechargeLeaderboard, error) {
+	if period != "week" && period != "month" {
+		period = ""
+	}
 	if err := s.requireAccess(ctx, userID, isAdmin); err != nil {
 		return nil, err
 	}
@@ -173,7 +166,7 @@ func (s *LeaderboardService) GetRechargeLeaderboard(ctx context.Context, userID 
 		return nil, err
 	}
 
-	rows, err := s.repo.RechargeRank(ctx, leaderboardTopLimit)
+	rows, err := s.repo.RechargeRank(ctx, period, leaderboardTopLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -199,51 +192,16 @@ func (s *LeaderboardService) GetRechargeLeaderboard(ctx context.Context, userID 
 		})
 	}
 
-	myRank, myTotal, err := s.repo.RechargeRankAndTotal(ctx, userID)
+	myRank, myTotal, err := s.repo.RechargeRankAndTotal(ctx, userID, period)
 	if err != nil {
 		return nil, err
 	}
 
 	return &LeaderboardRechargeLeaderboard{
+		Period:           period,
 		Entries:          entries,
 		MyRank:           myRank,
 		MyTotalRecharged: myTotal,
-	}, nil
-}
-
-// GetSignInLeaderboard 返回周榜或月榜（按周期内签到积分排序）。
-func (s *LeaderboardService) GetSignInLeaderboard(ctx context.Context, userID int64, isAdmin bool, period string) (*LeaderboardSignInBoard, error) {
-	if period != "month" {
-		period = "week"
-	}
-	if err := s.requireAccess(ctx, userID, isAdmin); err != nil {
-		return nil, err
-	}
-	prefixLength, err := s.maskPrefixLength(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	rows, err := s.repo.SignInRank(ctx, period, leaderboardTopLimit)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := s.buildScoreEntries(ctx, rows, userID, prefixLength)
-	if err != nil {
-		return nil, err
-	}
-
-	myRank, myPoints, myDays, err := s.repo.SignInRankOfUser(ctx, userID, period)
-	if err != nil {
-		return nil, err
-	}
-
-	return &LeaderboardSignInBoard{
-		Period:   period,
-		Entries:  entries,
-		MyRank:   myRank,
-		MyPoints: myPoints,
-		MyDays:   myDays,
 	}, nil
 }
 

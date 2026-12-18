@@ -22,22 +22,29 @@ func NewLeaderboardRepository(db *sql.DB) service.LeaderboardRepository {
 	return &leaderboardRepository{db: db}
 }
 
-// rechargeTotalsCTE 汇总用户累计充值：与后台余额历史口径一致，
+// rechargeTotalsCTE 汇总用户充值：与后台余额历史口径一致，
 // 取已使用的正向余额类记录（balance 为充值/兑换码，admin_balance 为管理员手动调账）。
-const rechargeTotalsCTE = `
-	SELECT rc.used_by AS user_id, SUM(rc.value) AS total
-	FROM redeem_codes rc
-	JOIN users u ON u.id = rc.used_by AND u.deleted_at IS NULL
-	WHERE rc.used_by IS NOT NULL
-	  AND rc.status = 'used'
-	  AND rc.value > 0
-	  AND rc.type IN ('balance', 'admin_balance')
-	GROUP BY rc.used_by
-`
+// period 为 week/month 时仅统计该周期内入账的记录。
+func rechargeTotalsCTE(period string) string {
+	periodFilter := ""
+	if period == "week" || period == "month" {
+		periodFilter = "\n\t  AND rc.used_at >= " + leaderboardPeriodStartSQL(period)
+	}
+	return `
+		SELECT rc.used_by AS user_id, SUM(rc.value) AS total
+		FROM redeem_codes rc
+		JOIN users u ON u.id = rc.used_by AND u.deleted_at IS NULL
+		WHERE rc.used_by IS NOT NULL
+		  AND rc.status = 'used'
+		  AND rc.value > 0
+		  AND rc.type IN ('balance', 'admin_balance')` + periodFilter + `
+		GROUP BY rc.used_by
+	`
+}
 
-func (r *leaderboardRepository) RechargeRank(ctx context.Context, limit int) ([]service.LeaderboardRechargeRankRow, error) {
+func (r *leaderboardRepository) RechargeRank(ctx context.Context, period string, limit int) ([]service.LeaderboardRechargeRankRow, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		WITH totals AS (`+rechargeTotalsCTE+`)
+		WITH totals AS (`+rechargeTotalsCTE(period)+`)
 		SELECT user_id, total::double precision
 		FROM totals
 		ORDER BY total DESC, user_id ASC
@@ -59,11 +66,11 @@ func (r *leaderboardRepository) RechargeRank(ctx context.Context, limit int) ([]
 	return result, rows.Err()
 }
 
-func (r *leaderboardRepository) RechargeRankAndTotal(ctx context.Context, userID int64) (int, float64, error) {
+func (r *leaderboardRepository) RechargeRankAndTotal(ctx context.Context, userID int64, period string) (int, float64, error) {
 	var rank int
 	var total float64
 	err := r.db.QueryRowContext(ctx, `
-		WITH totals AS (`+rechargeTotalsCTE+`),
+		WITH totals AS (`+rechargeTotalsCTE(period)+`),
 		ranked AS (
 			SELECT user_id, total, ROW_NUMBER() OVER (ORDER BY total DESC, user_id ASC) AS rank
 			FROM totals
@@ -79,70 +86,11 @@ func (r *leaderboardRepository) RechargeRankAndTotal(ctx context.Context, userID
 }
 
 func leaderboardPeriodStartSQL(period string) string {
+	unit := "week"
 	if period == "month" {
-		return "date_trunc('month', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'))::date"
+		unit = "month"
 	}
-	return "date_trunc('week', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'))::date"
-}
-
-func (r *leaderboardRepository) SignInRank(ctx context.Context, period string, limit int) ([]service.LeaderboardScoreRankRow, error) {
-	start := leaderboardPeriodStartSQL(period)
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT user_id, points, days
-		FROM (
-			SELECT user_id,
-			       COALESCE(SUM(points_awarded) FILTER (WHERE checkin_date >= `+start+`), 0)::bigint AS points,
-			       COUNT(*) FILTER (WHERE checkin_date >= `+start+`)::int AS days
-			FROM checkin_records
-			GROUP BY user_id
-		) aggregated
-		WHERE points > 0
-		ORDER BY points DESC, days DESC, user_id ASC
-		LIMIT $1
-	`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	result := make([]service.LeaderboardScoreRankRow, 0)
-	for rows.Next() {
-		var row service.LeaderboardScoreRankRow
-		if err := rows.Scan(&row.UserID, &row.Points, &row.Days); err != nil {
-			return nil, err
-		}
-		result = append(result, row)
-	}
-	return result, rows.Err()
-}
-
-func (r *leaderboardRepository) SignInRankOfUser(ctx context.Context, userID int64, period string) (int, int64, int, error) {
-	start := leaderboardPeriodStartSQL(period)
-	var rank int
-	var points int64
-	var days int
-	err := r.db.QueryRowContext(ctx, `
-		WITH aggregated AS (
-			SELECT user_id,
-			       COALESCE(SUM(points_awarded) FILTER (WHERE checkin_date >= `+start+`), 0)::bigint AS points,
-			       COUNT(*) FILTER (WHERE checkin_date >= `+start+`)::int AS days
-			FROM checkin_records
-			GROUP BY user_id
-		),
-		ranked AS (
-			SELECT user_id, points, days,
-			       ROW_NUMBER() OVER (ORDER BY points DESC, days DESC, user_id ASC) AS rank
-			FROM aggregated
-			WHERE points > 0
-		)
-		SELECT COALESCE(MAX(rank), 0), COALESCE(MAX(points), 0), COALESCE(MAX(days), 0)
-		FROM ranked
-		WHERE user_id = $1
-	`, userID).Scan(&rank, &points, &days)
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	return rank, points, days, nil
+	return "date_trunc('" + unit + "', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'"
 }
 
 func (r *leaderboardRepository) PointsRank(ctx context.Context, limit int) ([]service.LeaderboardScoreRankRow, error) {

@@ -24,7 +24,6 @@ func RegisterLeaderboardRoutes(
 	leaderboard := authenticated.Group("/leaderboards")
 	{
 		leaderboard.GET("/access", h.Leaderboard.GetAccess)
-		leaderboard.GET("/sign-in", h.Leaderboard.GetSignInLeaderboard)
 		leaderboard.GET("/points", h.Leaderboard.GetPointsLeaderboard)
 		leaderboard.GET("/recharge", h.Leaderboard.GetRechargeLeaderboard)
 	}
