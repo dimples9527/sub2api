@@ -248,6 +248,7 @@ import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
+import { useLeaderboardAccess } from '@/features/leaderboard/access'
 
 interface NavItem {
   path: string
@@ -313,6 +314,11 @@ const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
+const {
+  canViewLeaderboards,
+  ensureLeaderboardAccessLoaded,
+  resetLeaderboardAccess
+} = useLeaderboardAccess()
 
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
@@ -440,6 +446,21 @@ const CalendarIcon = {
           'stroke-linecap': 'round',
           'stroke-linejoin': 'round',
           d: 'M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5m-9-6.75h.008v.008H12V8.25zm0 3.75h.008v.008H12V12zm0 3.75h.008v.008H12v-.008zm3.75-3.75h.008v.008H15.75V12zm0 3.75h.008v.008H15.75v-.008zm-7.5-3.75h.008v.008H8.25V12zm0 3.75h.008v.008H8.25v-.008z'
+        })
+      ]
+    )
+}
+
+const TrophyIcon = {
+  render: () =>
+    h(
+      'svg',
+      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
+      [
+        h('path', {
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          d: 'M16.5 18.75h-9m9 0a3 3 0 013 3h-15a3 3 0 013-3m9 0v-4.5A3.375 3.375 0 0012.75 11.25h-1.5A3.375 3.375 0 008.25 14.25v4.5m8.25-12V6.75a.75.75 0 00-.75-.75h-1.5a.75.75 0 00-.75.75v1.5m0 0V9a.75.75 0 01-.75.75H9.75A.75.75 0 019 9V8.25m0 0V6.75a.75.75 0 00-.75-.75h-1.5a.75.75 0 00-.75.75v1.5m12 0h.008v.008h-.008V8.25zm-12 0h.008v.008H5.25V8.25z'
         })
       ]
     )
@@ -844,6 +865,7 @@ const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 const flagBatchImageAccess = () => canUseBatchImage.value
+const flagLeaderboardAccess = () => canViewLeaderboards.value
 
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
@@ -887,6 +909,7 @@ function buildSelfNavItems(options: {
     { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/check-in', label: t('nav.checkIn'), icon: CalendarIcon, hideInSimpleMode: true },
+    { path: '/leaderboards', label: t('leaderboard.title'), icon: TrophyIcon, hideInSimpleMode: true, featureFlag: flagLeaderboardAccess },
     { path: '/theme', label: t('nav.themeWorkshop'), icon: ThemeIcon },
     { path: '/help', label: t('nav.helpCenter'), icon: DocsIcon },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
@@ -1020,6 +1043,7 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/qq-bot-checkin', label: t('admin.checkInConfig.qqTitle'), icon: CogIcon }
       ]
     },
+    { path: '/admin/leaderboards/access', label: t('leaderboard.access.title'), icon: TrophyIcon, hideInSimpleMode: true },
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
     {
@@ -1176,6 +1200,20 @@ watch(
   (v) => {
     if (v) {
       adminSettingsStore.fetch()
+    }
+  },
+  { immediate: true }
+)
+
+watch(
+  () => [authStore.isAuthenticated, authStore.user?.id, authStore.isAdmin] as const,
+  ([authenticated, , admin]) => {
+    if (!authenticated) {
+      resetLeaderboardAccess()
+      return
+    }
+    if (!admin) {
+      void ensureLeaderboardAccessLoaded()
     }
   },
   { immediate: true }

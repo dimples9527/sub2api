@@ -81,6 +81,9 @@ func RegisterAdminRoutes(
 		// 系统设置
 		registerSettingsRoutes(admin, h, stepUpAuth)
 
+		// 排行榜可见性配置
+		registerLeaderboardAdminRoutes(admin, h)
+
 		// 数据管理
 		registerDataManagementRoutes(admin, h, stepUpAuth)
 

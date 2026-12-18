@@ -130,6 +130,7 @@ var ProviderSet = wire.NewSet(
 	NewSupplierCostDeviationSettingRepository,
 	SupplierUpstreamSessionSettingWiringSet,
 	SupplierDashboardWiringSet,
+	LeaderboardWiringSet,
 	NewSupplierAutomationRepository,
 	NewSupplierAccountRateGuardRepository,
 	NewSupplierAccountHealthGuardRepository,

@@ -11,6 +11,7 @@
 - 模型降智检测相关的后端路由、处理器、服务、仓储、迁移与测试（`backend/internal/**/model_degradation*`、`model_audit_runs` / `model_audit_items` 表及其 `model_audit_*` 迁移），以及 `frontend/src/views/user/ModelDegradationView.vue`、`frontend/src/api/modelDegradation.ts` 与 `modelDegradation` 命名空间下的文案，均按非框架业务代码管理。该类改动若必须触碰框架共享文件（如全局 i18n 文案、路由注册），只允许保留最小接入，并在改动说明中写明原因与范围。
 - 供应商管理相关的后端路由、处理器、服务、仓储、测试，以及 `frontend/src/views/admin/supplier-management`、供应商管理 API，均按非框架业务代码管理。
 - 模型广场相关的后端处理器、路由、测试，以及模型广场前端组件、视图、API 和测试，均按非框架业务代码管理；其中管理端模型广场当前位于 `frontend/src/views/admin/upstream-management/ModelSquareView.vue`，不得仅因目录名称将其误判为框架代码。
+- 排行榜相关的后端仓储、服务、处理器、路由、迁移与测试（`backend/internal/**/leaderboard*`、`leaderboard_access_settings` 表及其迁移），以及 `frontend/src/features/leaderboard`、`frontend/src/i18n/locales/{zh,en}/leaderboard.ts` 与 `leaderboard` 命名空间下的文案，均按非框架业务代码管理。排行榜接入共享框架文件（路由注册、侧边栏菜单入口、Wire 注册、i18n 入口）时，只允许保留最小接入，并在改动说明中写明原因与范围。
 - 新增功能应优先放入对应的非框架业务模块，避免把业务规则、业务数据、页面和模块专用组件写入框架代码。只有在现有程序没有扩展点时，才允许保留最小的框架接入代码，并在改动说明中明确接入原因和范围。
 - 不得把非框架模块的业务逻辑泛化为全局框架能力；不得为了接入一个非框架模块而修改原有框架数据表、核心枚举或无关模块。
 - 复查改动时，必须逐项区分“非框架业务代码”和“框架接入代码”，并优先评估是否可以通过模块内路由、服务、仓储、页面或既有配置入口迁移出框架。

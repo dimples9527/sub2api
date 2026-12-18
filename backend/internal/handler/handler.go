@@ -71,6 +71,7 @@ type Handlers struct {
 	Auth             *AuthHandler
 	User             *UserHandler
 	CheckIn          *CheckInHandler
+	Leaderboard      *LeaderboardHandler
 	QQBotCheckIn     *QQBotCheckInHandler
 	MCPOAuth         *MCPOAuthHandler
 	APIKey           *APIKeyHandler

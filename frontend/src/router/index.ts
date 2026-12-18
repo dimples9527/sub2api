@@ -295,6 +295,19 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/leaderboards',
+    name: 'Leaderboards',
+    component: () => import('@/features/leaderboard/LeaderboardView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      requiresLeaderboardAccess: true,
+      title: 'Leaderboards',
+      titleKey: 'leaderboard.title',
+      descriptionKey: 'leaderboard.subtitle'
+    }
+  },
+  {
     path: '/theme',
     name: 'ThemeWorkshop',
     component: () => import('@/views/user/ThemeWorkshopView.vue'),
@@ -1149,6 +1162,19 @@ const routes: RouteRecordRaw[] = [
     }
   },
 
+  {
+    path: '/admin/leaderboards/access',
+    name: 'AdminLeaderboardAccessConfig',
+    component: () => import('@/features/leaderboard/admin/LeaderboardAccessConfigView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Leaderboard visibility settings',
+      titleKey: 'leaderboard.access.title',
+      descriptionKey: 'leaderboard.access.description'
+    }
+  },
+
   // ==================== 404 Not Found ====================
   {
     path: '/:pathMatch(.*)*',
@@ -1335,6 +1361,15 @@ router.beforeEach(async (to, _from, next) => {
           adminComplianceStore.requireAcknowledgement(err.metadata)
         }
       }
+    }
+  }
+
+  if (to.meta.requiresLeaderboardAccess === true && !authStore.isAdmin) {
+    const { ensureLeaderboardAccessLoaded } = await import('@/features/leaderboard/access')
+    const allowed = await ensureLeaderboardAccessLoaded(true)
+    if (!allowed) {
+      next('/dashboard')
+      return
     }
   }
 
