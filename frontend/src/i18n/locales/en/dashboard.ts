@@ -910,6 +910,14 @@ export default {
       },
       // Group filter: filters by the platform group a key matched; records without a
       // match are bucketed by upstream host (same rule as the card ribbon).
+      // Platform filter is a cascade applied before groups: picking a platform
+      // narrows the group tags to that platform. Third-party upstream runs that
+      // match no group are collected under "Ungrouped".
+      platformFilterLabel: 'Platform',
+      platformFilter: {
+        all: 'All platforms',
+        ungrouped: 'Ungrouped'
+      },
       groupFilterLabel: 'Group',
       groupFilter: {
         all: 'All groups',

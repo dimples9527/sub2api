@@ -35,7 +35,7 @@ const modelDegradationRunColumns = `r.id, r.user_id, r.base_url, r.model_id, r.p
 // 分组倍率走实时 JOIN：分组可能改倍率 / 被删除，历史墙展示分组当前的倍率，
 // 不存快照。LEFT JOIN 保证第三方上游记录（group_id 为空）仍能查出来，倍率为 0。
 const modelDegradationRunSelect = `SELECT ` + modelDegradationRunColumns + `, COALESCE(u.email, ''),
-       COALESCE(g.rate_multiplier, 0)
+       COALESCE(g.rate_multiplier, 0), COALESCE(g.platform, '')
 FROM model_audit_runs r
 LEFT JOIN users u ON u.id = r.user_id
 LEFT JOIN groups g ON g.id = r.group_id`
@@ -274,7 +274,7 @@ ORDER BY r.created_at DESC, r.id DESC`,
 	return runs, nil
 }
 
-// scanModelDegradationRun 按 modelDegradationRunColumns + owner email + 分组倍率 的固定列序扫描一行。
+// scanModelDegradationRun 按 modelDegradationRunColumns + owner email + 分组倍率 + 分组平台 的固定列序扫描一行。
 // GetRun 与列表查询共用，避免新增列时两处 Scan 顺序漏改。
 func scanModelDegradationRun(scanner interface {
 	Scan(dest ...any) error
@@ -312,6 +312,7 @@ func scanModelDegradationRun(scanner interface {
 		&run.FailureCategory,
 		&run.OwnerEmail,
 		&run.GroupRateMultiplier,
+		&run.GroupPlatform,
 	); err != nil {
 		return nil, err
 	}

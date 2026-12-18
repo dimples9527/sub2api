@@ -172,8 +172,11 @@ type ModelDegradationRun struct {
 	// 不落库：分组会改倍率 / 改名甚至删除，历史墙展示的是分组现在的倍率；
 	// 未命中分组（第三方上游 Key）时为 0，和「免费分组」同值 —— 展示侧靠 GroupName 是否为空区分。
 	GroupRateMultiplier float64
-	BaseURL             string
-	ModelID             string
+	// GroupPlatform 是命中分组所属平台，由仓储 LEFT JOIN groups 带出，未命中分组时为空。
+	// 历史墙据此做平台级联筛选；与倍率一样取实时值，不存快照。
+	GroupPlatform string
+	BaseURL       string
+	ModelID       string
 	// Protocol 本次检测使用的上游协议；取值见 ModelDegradationProtocol*，空串按 chat_completions 处理。
 	Protocol string
 	// ReasoningEffort 本次检测使用的思考等级；空串表示未指定。

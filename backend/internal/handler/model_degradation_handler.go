@@ -132,6 +132,8 @@ type modelDegradationRunResponse struct {
 	// GroupRateMultiplier 命中分组的当前倍率；历史墙据此排序并在分组上显示倍率。
 	// 未命中分组时为 0，前端靠 group_name 是否为空区分。
 	GroupRateMultiplier float64 `json:"group_rate_multiplier"`
+	// GroupPlatform 命中分组所属平台；历史墙据此做平台级联筛选，未命中分组时为空串。
+	GroupPlatform string `json:"group_platform"`
 	// IsOwner 表示这条是不是当前登录者自己发起的。前端据此决定是否给「中止」入口，
 	// 后端 MarkRunCancelled 另有 user_id 过滤兜底，不依赖这个字段做鉴权。
 	IsOwner bool `json:"is_owner"`
@@ -537,6 +539,7 @@ func modelDegradationRunToResponse(run *service.ModelDegradationRun, viewerID in
 		GroupID:              run.GroupID,
 		GroupName:            run.GroupName,
 		GroupRateMultiplier:  run.GroupRateMultiplier,
+		GroupPlatform:        run.GroupPlatform,
 		IsOwner:              isOwner,
 		TriggerSource:        run.TriggerSource,
 		ScheduleID:           run.ScheduleID,

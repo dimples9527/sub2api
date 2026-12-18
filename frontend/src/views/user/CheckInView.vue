@@ -339,7 +339,10 @@
                   <span v-if="slot.rank === 1" class="podium-crown">👑</span>
                   <span v-else class="podium-crown-space"></span>
                   <span class="podium-medal" :class="`podium-medal-${slot.rank}`">{{ slot.rank }}</span>
-                  <p class="podium-name" :title="slot.entry.name">{{ slot.entry.name }}</p>
+                  <p class="podium-name-row">
+                    <span class="podium-name" :title="slot.entry.name">{{ slot.entry.name }}</span>
+                    <span v-if="slot.entry.isMe" class="me-badge">{{ t('checkin.leaderboard.me') }}</span>
+                  </p>
                   <p class="podium-points tabular-nums">{{ slot.entry.points.toLocaleString() }}</p>
                   <p class="podium-label">
                     {{ rankTab === 'total' ? t('checkin.leaderboard.totalPoints') : t('checkin.leaderboard.monthPoints') }}
@@ -376,7 +379,10 @@
               :class="{ 'is-me': entry.isMe }"
             >
               <span class="rank-badge rank-plain">{{ entry.rank }}</span>
-              <span class="min-w-0 truncate" :title="entry.name">{{ entry.name }}</span>
+              <span class="flex min-w-0 items-center gap-1" :title="entry.name">
+                <span class="min-w-0 truncate">{{ entry.name }}</span>
+                <span v-if="entry.isMe" class="me-badge">{{ t('checkin.leaderboard.me') }}</span>
+              </span>
               <span class="text-right tabular-nums">{{ entry.streak }}{{ t('checkin.unit.day') }}</span>
               <span class="text-right font-semibold tabular-nums">{{ entry.total }}{{ t('checkin.unit.day') }}</span>
               <span class="text-right font-semibold tabular-nums tone-violet">{{ entry.points }}</span>
@@ -1583,13 +1589,37 @@ onUnmounted(stopQQTimer)
 .podium-medal-1 { background: linear-gradient(145deg, #ffd977, #e8932a); width: 40px; height: 40px; font-size: 17px; }
 .podium-medal-2 { background: linear-gradient(145deg, #dfe4ee, #909aae); }
 .podium-medal-3 { background: linear-gradient(145deg, #e8b98f, #b5764a); }
-.podium-name {
+.podium-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   margin-top: 6px;
+  max-width: 100%;
+}
+
+.podium-name {
+  min-width: 0;
   max-width: 100%;
   font-size: 11px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 「我」徽标：实心强调色胶囊，脱敏后名字都是 z*** 时也能一眼认出本人。 */
+.me-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--ci-accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
   white-space: nowrap;
 }
 .podium-points {

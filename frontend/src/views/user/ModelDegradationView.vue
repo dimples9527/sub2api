@@ -531,6 +531,15 @@
             {{ t('modelDegradation.monitor.caption', { count: BAR_COUNT }) }}
           </span>
           <div class="ma-gallery-filter">
+            <span class="ma-label">{{ t('modelDegradation.history.platformFilterLabel') }}</span>
+            <span class="ma-platform-filter">
+              <Select
+                v-model="historyPlatformFilter"
+                :options="historyPlatformOptions"
+                :aria-label="t('modelDegradation.history.platformFilterLabel')"
+                :searchable="false"
+              />
+            </span>
             <span class="ma-label">{{ t('modelDegradation.history.typeFilterLabel') }}</span>
             <Select
               v-model="historyTypeFilter"
@@ -964,6 +973,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime, formatReasoningEffort } from '@/utils/format'
 import { formatMultiplier } from '@/utils/formatters'
+import { platformLabel } from '@/utils/platformColors'
 import ModelDegradationWave from './ModelDegradationWave.vue'
 import ModelDegradationMascot from './ModelDegradationMascot.vue'
 
@@ -1514,6 +1524,9 @@ const historyFilterOptions = computed<SelectOption[]>(() =>
 // 归桶 —— 与卡片缎带同一口径，筛选列表与归类展示里每条记录都有明确归属，
 // 不会把各个第三方上游全堆进同一个「未知」桶。
 const GROUP_BUCKET_NONE = '__none__'
+// 平台级联筛选：未命中分组的第三方上游记录统一归入这个桶。
+const HISTORY_PLATFORM_UNGROUPED = '__ungrouped__'
+const HISTORY_PLATFORM_ALL = 'all'
 
 interface HistoryGroupBucket {
   key: string
@@ -1522,7 +1535,13 @@ interface HistoryGroupBucket {
   hasGroup: boolean
   /** 分组倍率；未命中分组的第三方上游桶为 0。免费分组也是 0，但会照常显示 0x。 */
   rate: number
+  /** 命中分组所属平台；未命中分组时为未分组桶。 */
+  platform: string
 }
+
+/** 平台桶 key：命中分组用后端带出的平台，未命中分组统一归「未分组」。 */
+const historyPlatformOf = (run: ModelDegradationRun): string =>
+  run.group_platform || HISTORY_PLATFORM_UNGROUPED
 
 const groupBucketOf = (run: ModelDegradationRun): HistoryGroupBucket => {
   if (run.group_name) {
@@ -1530,18 +1549,59 @@ const groupBucketOf = (run: ModelDegradationRun): HistoryGroupBucket => {
       key: 'g:' + run.group_name,
       label: run.group_name,
       hasGroup: true,
-      rate: run.group_rate_multiplier ?? 0
+      rate: run.group_rate_multiplier ?? 0,
+      platform: historyPlatformOf(run)
     }
   }
   const host = run.base_url.replace(/^https?:\/\//i, '').split('/')[0]
-  if (host) return { key: 'u:' + host, label: host, hasGroup: false, rate: 0 }
+  if (host) {
+    return {
+      key: 'u:' + host,
+      label: host,
+      hasGroup: false,
+      rate: 0,
+      platform: HISTORY_PLATFORM_UNGROUPED
+    }
+  }
   return {
     key: GROUP_BUCKET_NONE,
     label: t('modelDegradation.history.groupFilter.none'),
     hasGroup: false,
-    rate: 0
+    rate: 0,
+    platform: HISTORY_PLATFORM_UNGROUPED
   }
 }
+
+// 平台选项从已加载历史现算：命中分组的用分组平台，未命中分组的并到「未分组」。
+// 展示名走平台清单（与项目其他页面一致），顺序按记录数倒序 —— 有数据的排前面。
+const historyPlatformOptions = computed<SelectOption[]>(() => {
+  const counts = new Map<string, number>()
+  for (const run of history.value) {
+    const platform = historyPlatformOf(run)
+    counts.set(platform, (counts.get(platform) ?? 0) + 1)
+  }
+  const sorted = [...counts.entries()].sort(
+    (a, b) =>
+      b[1] - a[1] ||
+      platformLabel(a[0]).localeCompare(platformLabel(b[0]), 'zh-CN')
+  )
+  return [
+    { value: HISTORY_PLATFORM_ALL, label: t('modelDegradation.history.platformFilter.all') },
+    ...sorted.map(([platform]) => ({
+      value: platform,
+      label:
+        platform === HISTORY_PLATFORM_UNGROUPED
+          ? t('modelDegradation.history.platformFilter.ungrouped')
+          : platformLabel(platform)
+    }))
+  ]
+})
+
+// 平台筛选：级联先于分组生效。选了具体平台后分组标签只显示该平台的组，
+// 历史记录也按同一平台收窄；「未分组」桶包含所有第三方上游记录。
+const historyPlatformFilter = ref<string>(HISTORY_PLATFORM_ALL)
+const matchHistoryPlatform = (run: ModelDegradationRun, filter: string) =>
+  filter === HISTORY_PLATFORM_ALL || historyPlatformOf(run) === filter
 
 // 分组按倍率升序排（与其他页面的倍率口径一致）；倍率相同按记录数倒序、
 // 再按名称稳定排序。标签栏与看板列共用，保证两处顺序一致。
@@ -1616,6 +1676,8 @@ const historyGroupOptions = computed<
     { label: string; hasGroup: boolean; rate: number; count: number }
   >()
   for (const run of history.value) {
+    // 级联：分组标签只统计当前平台下的记录，选中/计数/展开都随之收窄。
+    if (!matchHistoryPlatform(run, historyPlatformFilter.value)) continue
     const bucket = groupBucketOf(run)
     const entry = buckets.get(bucket.key)
     if (entry) entry.count += 1
@@ -1765,6 +1827,20 @@ const initGroupSelectionIfNeeded = () => {
   persistGroupPrefs()
 }
 
+// 平台级联：切换平台后，旧平台的分组勾选/展开 key 已不在标签栏里，清掉避免
+// 勾选集与标签栏对不上把新平台的历史滤空。清空后按默认规则重新选可见的组。
+watch(historyPlatformFilter, () => {
+  const valid = new Set(historyGroupOptions.value.map((opt) => opt.value))
+  const keptSelected = [...selectedGroupKeys.value].filter((key) => valid.has(key))
+  if (keptSelected.length === selectedGroupKeys.value.size) return
+  selectedGroupKeys.value = new Set(keptSelected.length ? keptSelected : valid)
+  expandedOrder.value = expandedOrder.value.filter((key) => valid.has(key))
+  if (!expandedOrder.value.length) {
+    expandedOrder.value = historyGroupOptions.value.slice(0, expandWindow.value).map((o) => o.value)
+  }
+  persistGroupPrefs()
+})
+
 const matchHistoryGroup = (run: ModelDegradationRun) =>
   !selectedGroupKeys.value.size || selectedGroupKeys.value.has(groupBucketOf(run).key)
 
@@ -1836,6 +1912,7 @@ const filteredHistory = computed(() =>
     (run) =>
       matchHistoryType(run, historyTypeFilter.value) &&
       matchHistoryFilter(run, historyFilter.value) &&
+      matchHistoryPlatform(run, historyPlatformFilter.value) &&
       matchHistoryGroup(run) &&
       matchHistorySource(run, historySourceFilter.value)
   )
@@ -2160,7 +2237,7 @@ const prefetchTileDetails = async () => {
 // 都要 items 才画得出来，而列表接口不带 items。
 // 首屏那一次由 loadHistory 直接调，这里的 watch 只管后续筛选。
 watch(
-  [historyTypeFilter, historyFilter, historySourceFilter, selectedGroupKeys],
+  [historyTypeFilter, historyFilter, historySourceFilter, historyPlatformFilter, selectedGroupKeys],
   () => {
     void prefetchTileDetails()
   }
@@ -4513,9 +4590,18 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-/* 筛选框本身窄一点就够：只有四个固定选项，不跟着 .ma-selects 的宽度走。 */
+/* 筛选框本身窄一点就够：判定/来源/题型选项固定，不跟着 .ma-selects 的宽度走。 */
 .ma-gallery-filter :deep(.select-trigger) {
   width: 148px;
+}
+
+/* 平台是动态清单（各上游平台 + 未分组），名字较长，单独放宽，避免被截断。 */
+.ma-platform-filter {
+  display: inline-flex;
+}
+
+.ma-platform-filter :deep(.select-trigger) {
+  width: 168px;
 }
 
 /* ============ 分组多选标签栏 ============ */

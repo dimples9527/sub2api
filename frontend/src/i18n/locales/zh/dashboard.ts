@@ -908,6 +908,13 @@ export default {
         unknown: '无法判定',
         failed: '请求失败'
       },
+      // 平台筛选：级联先于分组生效，选了平台后分组标签只显示该平台的组；
+      // 没命中分组的第三方上游记录统一归到「未分组」。
+      platformFilterLabel: '平台',
+      platformFilter: {
+        all: '全部平台',
+        ungrouped: '未分组'
+      },
       // 分组筛选：按命中的平台分组筛；没命中分组的记录按上游主机名归桶
       //（与卡片缎带同一口径），每条记录都有明确的归属。
       groupFilterLabel: '分组',
