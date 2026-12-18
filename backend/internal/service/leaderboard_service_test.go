@@ -11,6 +11,13 @@ type stubLeaderboardRepo struct {
 	rankRows          []LeaderboardRechargeRankRow
 	myRank            int
 	myTotal           float64
+	signInRows        []LeaderboardScoreRankRow
+	mySignInRank      int
+	mySignInPoints    int64
+	mySignInDays      int
+	pointsRows        []LeaderboardScoreRankRow
+	myPointsRank      int
+	myPoints          int64
 	identities        map[int64]LeaderboardUserIdentity
 	accessSettings    LeaderboardAccessSettings
 	savedDefaultAllow bool
@@ -18,6 +25,10 @@ type stubLeaderboardRepo struct {
 	savedDenyUserIDs  []int64
 	savedBy           int64
 	saveCalls         int
+	ruleSettings      LeaderboardRuleSettings
+	savedMaskPrefix   int
+	ruleUpdatedBy     int64
+	ruleSaveCalls     int
 }
 
 func newStubLeaderboardRepo() *stubLeaderboardRepo {
@@ -27,6 +38,9 @@ func newStubLeaderboardRepo() *stubLeaderboardRepo {
 			DefaultAllowed: false,
 			AllowUserIDs:   []int64{},
 			DenyUserIDs:    []int64{},
+		},
+		ruleSettings: LeaderboardRuleSettings{
+			MaskPrefixLength: leaderboardDefaultMaskPrefix,
 		},
 	}
 }
@@ -43,12 +57,52 @@ func (r *stubLeaderboardRepo) RechargeRankAndTotal(_ context.Context, _ int64) (
 	return r.myRank, r.myTotal, nil
 }
 
+func (r *stubLeaderboardRepo) SignInRank(_ context.Context, _ string, limit int) ([]LeaderboardScoreRankRow, error) {
+	rows := append([]LeaderboardScoreRankRow(nil), r.signInRows...)
+	if limit > 0 && len(rows) > limit {
+		rows = rows[:limit]
+	}
+	return rows, nil
+}
+
+func (r *stubLeaderboardRepo) SignInRankOfUser(_ context.Context, _ int64, _ string) (int, int64, int, error) {
+	return r.mySignInRank, r.mySignInPoints, r.mySignInDays, nil
+}
+
+func (r *stubLeaderboardRepo) PointsRank(_ context.Context, limit int) ([]LeaderboardScoreRankRow, error) {
+	rows := append([]LeaderboardScoreRankRow(nil), r.pointsRows...)
+	if limit > 0 && len(rows) > limit {
+		rows = rows[:limit]
+	}
+	return rows, nil
+}
+
+func (r *stubLeaderboardRepo) PointsRankOfUser(_ context.Context, _ int64) (int, int64, error) {
+	return r.myPointsRank, r.myPoints, nil
+}
+
 func (r *stubLeaderboardRepo) ListUserIdentities(_ context.Context, _ []int64) (map[int64]LeaderboardUserIdentity, error) {
 	return r.identities, nil
 }
 
 func (r *stubLeaderboardRepo) GetAccessSettings(_ context.Context) (LeaderboardAccessSettings, error) {
 	return r.accessSettings, nil
+}
+
+func (r *stubLeaderboardRepo) GetRuleSettings(_ context.Context) (LeaderboardRuleSettings, error) {
+	return r.ruleSettings, nil
+}
+
+func (r *stubLeaderboardRepo) SaveRuleSettings(_ context.Context, maskPrefixLength int, updatedBy int64) error {
+	r.ruleSaveCalls++
+	r.savedMaskPrefix = maskPrefixLength
+	r.ruleUpdatedBy = updatedBy
+	r.ruleSettings = LeaderboardRuleSettings{
+		MaskPrefixLength: maskPrefixLength,
+		UpdatedAt:        time.Now().UTC(),
+		UpdatedBy:        &updatedBy,
+	}
+	return nil
 }
 
 func (r *stubLeaderboardRepo) SaveAccessSettings(_ context.Context, defaultAllowed bool, allowUserIDs, denyUserIDs []int64, updatedBy int64) error {
@@ -65,6 +119,138 @@ func (r *stubLeaderboardRepo) SaveAccessSettings(_ context.Context, defaultAllow
 		UpdatedBy:      &updatedBy,
 	}
 	return nil
+}
+
+func TestLeaderboardSignInAndPointsBoards(t *testing.T) {
+	repo := newStubLeaderboardRepo()
+	repo.accessSettings.DefaultAllowed = true
+	repo.identities = map[int64]LeaderboardUserIdentity{
+		1: {Email: "31851233208@qq.com"},
+		2: {Username: "zhongyijun"},
+	}
+	repo.signInRows = []LeaderboardScoreRankRow{
+		{UserID: 1, Points: 320, Days: 6},
+		{UserID: 2, Points: 180, Days: 4},
+	}
+	repo.mySignInRank = 9
+	repo.mySignInPoints = 45
+	repo.mySignInDays = 2
+	repo.pointsRows = []LeaderboardScoreRankRow{
+		{UserID: 2, Points: 980, Days: 20},
+		{UserID: 1, Points: 760, Days: 18},
+	}
+	repo.myPointsRank = 6
+	repo.myPoints = 300
+	svc := NewLeaderboardService(repo)
+	ctx := context.Background()
+
+	weekBoard, err := svc.GetSignInLeaderboard(ctx, 1, false, "week")
+	if err != nil {
+		t.Fatalf("GetSignInLeaderboard week: %v", err)
+	}
+	if weekBoard.Period != "week" || len(weekBoard.Entries) != 2 {
+		t.Fatalf("unexpected week board: %+v", weekBoard)
+	}
+	if weekBoard.Entries[0].Name != "318***@qq.***" || weekBoard.Entries[0].Points != 320 ||
+		weekBoard.Entries[0].Days != 6 || !weekBoard.Entries[0].IsMe {
+		t.Fatalf("unexpected week entry: %+v", weekBoard.Entries[0])
+	}
+	if weekBoard.MyRank != 9 || weekBoard.MyPoints != 45 || weekBoard.MyDays != 2 {
+		t.Fatalf("unexpected week my stats: %+v", weekBoard)
+	}
+
+	monthBoard, err := svc.GetSignInLeaderboard(ctx, 1, false, "month")
+	if err != nil {
+		t.Fatalf("GetSignInLeaderboard month: %v", err)
+	}
+	if monthBoard.Period != "month" {
+		t.Fatalf("month period = %q", monthBoard.Period)
+	}
+
+	defaultBoard, err := svc.GetSignInLeaderboard(ctx, 1, false, "unknown")
+	if err != nil {
+		t.Fatalf("GetSignInLeaderboard default: %v", err)
+	}
+	if defaultBoard.Period != "week" {
+		t.Fatalf("unknown period should default to week, got %q", defaultBoard.Period)
+	}
+
+	pointsBoard, err := svc.GetPointsLeaderboard(ctx, 1, false)
+	if err != nil {
+		t.Fatalf("GetPointsLeaderboard: %v", err)
+	}
+	if len(pointsBoard.Entries) != 2 || pointsBoard.Entries[0].Name != "zho***" ||
+		pointsBoard.Entries[0].Points != 980 || pointsBoard.Entries[0].Days != 20 {
+		t.Fatalf("unexpected points entries: %+v", pointsBoard.Entries)
+	}
+	if pointsBoard.Entries[1].Name != "318***@qq.***" || !pointsBoard.Entries[1].IsMe {
+		t.Fatalf("unexpected points second entry: %+v", pointsBoard.Entries[1])
+	}
+	if pointsBoard.MyRank != 6 || pointsBoard.MyPoints != 300 {
+		t.Fatalf("unexpected points my stats: %+v", pointsBoard)
+	}
+}
+
+func TestLeaderboardScoreBoardsRequireAccess(t *testing.T) {
+	repo := newStubLeaderboardRepo()
+	svc := NewLeaderboardService(repo)
+	ctx := context.Background()
+
+	if _, err := svc.GetSignInLeaderboard(ctx, 10, false, "week"); !errors.Is(err, ErrLeaderboardAccessDenied) {
+		t.Fatalf("sign-in err = %v, want ErrLeaderboardAccessDenied", err)
+	}
+	if _, err := svc.GetPointsLeaderboard(ctx, 10, false); !errors.Is(err, ErrLeaderboardAccessDenied) {
+		t.Fatalf("points err = %v, want ErrLeaderboardAccessDenied", err)
+	}
+	if _, err := svc.GetPointsLeaderboard(ctx, 10, true); err != nil {
+		t.Fatalf("admin should access points board: %v", err)
+	}
+}
+
+func TestLeaderboardRuleSettings(t *testing.T) {
+	repo := newStubLeaderboardRepo()
+	repo.accessSettings.DefaultAllowed = true
+	repo.identities = map[int64]LeaderboardUserIdentity{
+		1: {Email: "31851233208@qq.com"},
+		2: {Username: "zhongyijun"},
+	}
+	repo.rankRows = []LeaderboardRechargeRankRow{
+		{UserID: 1, TotalRecharged: 100},
+		{UserID: 2, TotalRecharged: 50},
+	}
+	svc := NewLeaderboardService(repo)
+	ctx := context.Background()
+
+	initial, err := svc.GetRuleSettings(ctx)
+	if err != nil {
+		t.Fatalf("GetRuleSettings: %v", err)
+	}
+	if initial.MaskPrefixLength != 3 {
+		t.Fatalf("default mask prefix = %d, want 3", initial.MaskPrefixLength)
+	}
+	if _, err := svc.UpdateRuleSettings(ctx, 0, 9); !errors.Is(err, ErrLeaderboardInvalidMaskPrefix) {
+		t.Fatalf("update prefix 0 err = %v, want ErrLeaderboardInvalidMaskPrefix", err)
+	}
+	if _, err := svc.UpdateRuleSettings(ctx, 11, 9); !errors.Is(err, ErrLeaderboardInvalidMaskPrefix) {
+		t.Fatalf("update prefix 11 err = %v, want ErrLeaderboardInvalidMaskPrefix", err)
+	}
+
+	updated, err := svc.UpdateRuleSettings(ctx, 2, 9)
+	if err != nil {
+		t.Fatalf("UpdateRuleSettings: %v", err)
+	}
+	if updated.MaskPrefixLength != 2 || repo.savedMaskPrefix != 2 || repo.ruleUpdatedBy != 9 || repo.ruleSaveCalls != 1 {
+		t.Fatalf("unexpected updated rule settings: view=%+v saved=%d updatedBy=%d calls=%d",
+			updated, repo.savedMaskPrefix, repo.ruleUpdatedBy, repo.ruleSaveCalls)
+	}
+
+	board, err := svc.GetRechargeLeaderboard(ctx, 1, false)
+	if err != nil {
+		t.Fatalf("GetRechargeLeaderboard: %v", err)
+	}
+	if board.Entries[0].Name != "31***@qq***" || board.Entries[1].Name != "zh***" {
+		t.Fatalf("unexpected prefix-2 masked names: %+v", board.Entries)
+	}
 }
 
 func TestLeaderboardRechargeMasksUserAndShowsTotal(t *testing.T) {
@@ -91,11 +277,11 @@ func TestLeaderboardRechargeMasksUserAndShowsTotal(t *testing.T) {
 	if len(board.Entries) != 3 {
 		t.Fatalf("entries = %d, want 3", len(board.Entries))
 	}
-	if board.Entries[0].Rank != 1 || board.Entries[0].Name != "3***@q***" ||
+	if board.Entries[0].Rank != 1 || board.Entries[0].Name != "318***@qq.***" ||
 		board.Entries[0].TotalRecharged != 1288.5 || !board.Entries[0].IsMe {
 		t.Fatalf("unexpected first entry: %+v", board.Entries[0])
 	}
-	if board.Entries[1].Name != "z***" || board.Entries[1].TotalRecharged != 666 {
+	if board.Entries[1].Name != "zho***" || board.Entries[1].TotalRecharged != 666 {
 		t.Fatalf("unexpected username masked entry: %+v", board.Entries[1])
 	}
 	if board.Entries[2].Name != "用户***" || board.Entries[2].TotalRecharged != 100 || board.Entries[2].Rank != 3 {

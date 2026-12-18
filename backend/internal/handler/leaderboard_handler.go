@@ -52,14 +52,46 @@ func (h *LeaderboardHandler) GetRechargeLeaderboard(c *gin.Context) {
 	}
 	board, err := h.service.GetRechargeLeaderboard(c.Request.Context(), userID, isAdmin)
 	if err != nil {
-		if errors.Is(err, service.ErrLeaderboardAccessDenied) {
-			response.Forbidden(c, "排行榜页面暂未开放访问")
-			return
-		}
-		response.ErrorFrom(c, err)
+		writeLeaderboardError(c, err)
 		return
 	}
 	response.Success(c, board)
+}
+
+// GetSignInLeaderboard 返回周榜或月榜。
+func (h *LeaderboardHandler) GetSignInLeaderboard(c *gin.Context) {
+	userID, isAdmin, ok := h.currentIdentity(c)
+	if !ok {
+		return
+	}
+	board, err := h.service.GetSignInLeaderboard(c.Request.Context(), userID, isAdmin, c.Query("period"))
+	if err != nil {
+		writeLeaderboardError(c, err)
+		return
+	}
+	response.Success(c, board)
+}
+
+// GetPointsLeaderboard 返回积分榜。
+func (h *LeaderboardHandler) GetPointsLeaderboard(c *gin.Context) {
+	userID, isAdmin, ok := h.currentIdentity(c)
+	if !ok {
+		return
+	}
+	board, err := h.service.GetPointsLeaderboard(c.Request.Context(), userID, isAdmin)
+	if err != nil {
+		writeLeaderboardError(c, err)
+		return
+	}
+	response.Success(c, board)
+}
+
+func writeLeaderboardError(c *gin.Context, err error) {
+	if errors.Is(err, service.ErrLeaderboardAccessDenied) {
+		response.Forbidden(c, "排行榜页面暂未开放访问")
+		return
+	}
+	response.ErrorFrom(c, err)
 }
 
 // AdminGetAccessSettings 读取排行榜可见性配置。
@@ -97,6 +129,41 @@ func (h *LeaderboardHandler) AdminUpdateAccessSettings(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, service.ErrLeaderboardInvalidAccessUserID) ||
 			errors.Is(err, service.ErrLeaderboardTooManyAccessUsers) {
+			response.BadRequest(c, err.Error())
+			return
+		}
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, settings)
+}
+
+// AdminGetRuleSettings 读取排行榜脱敏规则配置。
+func (h *LeaderboardHandler) AdminGetRuleSettings(c *gin.Context) {
+	settings, err := h.service.GetRuleSettings(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, settings)
+}
+
+// AdminUpdateRuleSettings 保存排行榜脱敏规则配置。
+func (h *LeaderboardHandler) AdminUpdateRuleSettings(c *gin.Context) {
+	userID, _, ok := h.currentIdentity(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		MaskPrefixLength int `json:"mask_prefix_length"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "排行榜脱敏规则配置格式无效")
+		return
+	}
+	settings, err := h.service.UpdateRuleSettings(c.Request.Context(), req.MaskPrefixLength, userID)
+	if err != nil {
+		if errors.Is(err, service.ErrLeaderboardInvalidMaskPrefix) {
 			response.BadRequest(c, err.Error())
 			return
 		}

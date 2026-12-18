@@ -120,3 +120,39 @@ func TestLeaderboardAccessStackedRulesMigration(t *testing.T) {
 	require.Contains(t, dropSQL, "DROP COLUMN IF EXISTS mode")
 	require.Contains(t, dropSQL, "DROP COLUMN IF EXISTS user_ids")
 }
+
+// TestLeaderboardRuleSettingsMigration 校验排行榜脱敏规则使用独立配置表并默认保留前 3 个字符。
+func TestLeaderboardRuleSettingsMigration(t *testing.T) {
+	content, err := FS.ReadFile("277_create_leaderboard_rule_settings.sql")
+	require.NoError(t, err)
+
+	var body strings.Builder
+	for _, line := range strings.Split(string(content), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
+			continue
+		}
+		body.WriteString(trimmed)
+		body.WriteString(" ")
+	}
+
+	var stmts []string
+	for _, stmt := range strings.Split(strings.TrimSpace(body.String()), ";") {
+		if trimmed := strings.TrimSpace(stmt); trimmed != "" {
+			stmts = append(stmts, trimmed)
+		}
+	}
+	require.Len(t, stmts, 2, "迁移应包含建表与默认配置写入两条语句")
+
+	createSQL := stmts[0]
+	require.Contains(t, createSQL, "CREATE TABLE IF NOT EXISTS leaderboard_rule_settings")
+	require.Contains(t, createSQL, "mask_prefix_length SMALLINT NOT NULL DEFAULT 3")
+	require.Contains(t, createSQL, "CHECK (mask_prefix_length BETWEEN 1 AND 10)")
+	require.NotContains(t, createSQL, "INTO settings", "排行榜配置不得复用系统 settings 表")
+	require.NotContains(t, createSQL, "FROM settings", "排行榜配置不得复用系统 settings 表")
+
+	insertSQL := stmts[1]
+	require.Contains(t, insertSQL, "INSERT INTO leaderboard_rule_settings")
+	require.Contains(t, insertSQL, "VALUES (1, 3)")
+	require.Contains(t, insertSQL, "ON CONFLICT (id) DO NOTHING")
+}

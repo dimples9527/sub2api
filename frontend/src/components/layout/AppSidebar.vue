@@ -1044,7 +1044,17 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/check-in-engagement', label: t('admin.checkInEngagement.title'), icon: CogIcon }
       ]
     },
-    { path: '/admin/leaderboards/access', label: t('leaderboard.access.title'), icon: TrophyIcon, hideInSimpleMode: true },
+    {
+      path: '/admin/leaderboards',
+      label: t('leaderboard.settings.title'),
+      icon: TrophyIcon,
+      hideInSimpleMode: true,
+      expandOnly: true,
+      children: [
+        { path: '/admin/leaderboards/access', label: t('leaderboard.access.menu'), icon: ShieldIcon },
+        { path: '/admin/leaderboards/rules', label: t('leaderboard.rules.menu'), icon: CogIcon }
+      ]
+    },
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
     {

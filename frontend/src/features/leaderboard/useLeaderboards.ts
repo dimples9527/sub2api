@@ -1,60 +1,92 @@
-import { computed, onMounted, ref, watch } from 'vue'
-import { getCheckInLeaderboard, getCheckInStatus, type CheckInStatus } from '@/api/checkin'
-import { getRechargeLeaderboard } from './api'
+import { onMounted, ref } from 'vue'
+import {
+  getPointsLeaderboard,
+  getRechargeLeaderboard,
+  getSignInLeaderboard,
+  type LeaderboardScoreEntry
+} from './api'
 
 export const LEADERBOARD_LIMIT = 20
 
-export type LeaderboardPeriod = 'total' | 'month'
-
-export interface SignInLeaderboardEntry {
+export interface LeaderboardEntry {
   rank: number
   name: string
-  total: number
-  month: number
   points: number
-  streak: number
+  days: number
   isMe: boolean
 }
 
-export interface RechargeLeaderboardEntry {
-  rank: number
-  name: string
-  totalRecharged: number
-  isMe: boolean
+function mapScoreEntries(entries: LeaderboardScoreEntry[] | undefined): LeaderboardEntry[] {
+  return (entries ?? []).map((entry) => ({
+    rank: entry.rank,
+    name: entry.name,
+    points: entry.points ?? 0,
+    days: entry.days ?? 0,
+    isMe: entry.is_me
+  }))
 }
 
 export function useLeaderboards() {
-  const rankTab = ref<LeaderboardPeriod>('total')
   const loading = ref(true)
   const refreshing = ref(false)
-  const signInEntries = ref<SignInLeaderboardEntry[]>([])
-  const mySignInRank = ref(0)
-  const rechargeEntries = ref<RechargeLeaderboardEntry[]>([])
+
+  const weekEntries = ref<LeaderboardEntry[]>([])
+  const weekMyRank = ref(0)
+  const weekMyPoints = ref(0)
+  const weekMyDays = ref(0)
+
+  const monthEntries = ref<LeaderboardEntry[]>([])
+  const monthMyRank = ref(0)
+  const monthMyPoints = ref(0)
+  const monthMyDays = ref(0)
+
+  const pointsEntries = ref<LeaderboardEntry[]>([])
+  const pointsMyRank = ref(0)
+  const pointsMyPoints = ref(0)
+
+  const rechargeEntries = ref<LeaderboardEntry[]>([])
   const myRechargeRank = ref(0)
   const myTotalRecharged = ref(0)
-  const status = ref<CheckInStatus | null>(null)
 
-  const streak = computed(() => status.value?.streak ?? 0)
-  const totalDays = computed(() => status.value?.total_days ?? 0)
-  const pointsEarned = computed(() => status.value?.points_earned ?? 0)
-  const monthPoints = computed(() => status.value?.month_points ?? 0)
-
-  async function loadSignIn(): Promise<void> {
+  async function loadSignIn(period: 'week' | 'month'): Promise<void> {
     try {
-      const data = await getCheckInLeaderboard(rankTab.value)
-      signInEntries.value = (data.entries ?? []).map((entry) => ({
-        rank: entry.rank,
-        name: entry.name,
-        total: entry.total,
-        month: entry.month,
-        points: entry.points ?? 0,
-        streak: entry.streak,
-        isMe: entry.is_me
-      }))
-      mySignInRank.value = data.my_rank ?? 0
+      const data = await getSignInLeaderboard(period)
+      if (period === 'week') {
+        weekEntries.value = mapScoreEntries(data.entries)
+        weekMyRank.value = data.my_rank ?? 0
+        weekMyPoints.value = data.my_points ?? 0
+        weekMyDays.value = data.my_days ?? 0
+      } else {
+        monthEntries.value = mapScoreEntries(data.entries)
+        monthMyRank.value = data.my_rank ?? 0
+        monthMyPoints.value = data.my_points ?? 0
+        monthMyDays.value = data.my_days ?? 0
+      }
     } catch {
-      signInEntries.value = []
-      mySignInRank.value = 0
+      if (period === 'week') {
+        weekEntries.value = []
+        weekMyRank.value = 0
+        weekMyPoints.value = 0
+        weekMyDays.value = 0
+      } else {
+        monthEntries.value = []
+        monthMyRank.value = 0
+        monthMyPoints.value = 0
+        monthMyDays.value = 0
+      }
+    }
+  }
+
+  async function loadPoints(): Promise<void> {
+    try {
+      const data = await getPointsLeaderboard()
+      pointsEntries.value = mapScoreEntries(data.entries)
+      pointsMyRank.value = data.my_rank ?? 0
+      pointsMyPoints.value = data.my_points ?? 0
+    } catch {
+      pointsEntries.value = []
+      pointsMyRank.value = 0
+      pointsMyPoints.value = 0
     }
   }
 
@@ -64,7 +96,8 @@ export function useLeaderboards() {
       rechargeEntries.value = (data.entries ?? []).map((entry) => ({
         rank: entry.rank,
         name: entry.name,
-        totalRecharged: entry.total_recharged ?? 0,
+        points: entry.total_recharged ?? 0,
+        days: 0,
         isMe: entry.is_me
       }))
       myRechargeRank.value = data.my_rank ?? 0
@@ -76,19 +109,11 @@ export function useLeaderboards() {
     }
   }
 
-  async function loadStatus(): Promise<void> {
-    try {
-      status.value = await getCheckInStatus()
-    } catch {
-      // 个人摘要数据失败不影响榜单展示
-    }
-  }
-
   async function refresh(): Promise<void> {
     if (refreshing.value) return
     refreshing.value = true
     try {
-      await Promise.all([loadSignIn(), loadRecharge(), loadStatus()])
+      await Promise.all([loadSignIn('week'), loadSignIn('month'), loadPoints(), loadRecharge()])
     } finally {
       refreshing.value = false
       loading.value = false
@@ -99,23 +124,23 @@ export function useLeaderboards() {
     void refresh()
   })
 
-  watch(rankTab, () => {
-    void loadSignIn()
-  })
-
   return {
-    rankTab,
     loading,
     refreshing,
-    signInEntries,
-    mySignInRank,
+    weekEntries,
+    weekMyRank,
+    weekMyPoints,
+    weekMyDays,
+    monthEntries,
+    monthMyRank,
+    monthMyPoints,
+    monthMyDays,
+    pointsEntries,
+    pointsMyRank,
+    pointsMyPoints,
     rechargeEntries,
     myRechargeRank,
     myTotalRecharged,
-    streak,
-    totalDays,
-    pointsEarned,
-    monthPoints,
     refresh
   }
 }

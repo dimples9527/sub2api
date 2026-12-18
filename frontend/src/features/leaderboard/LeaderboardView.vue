@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="leaderboard-page mx-auto max-w-[1440px]">
+    <div class="leaderboard-page w-full">
       <!-- 顶部概览 -->
       <section class="lb-hero relative overflow-hidden px-5 py-5 sm:px-7">
         <div class="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
@@ -16,8 +16,16 @@
 
           <div class="flex flex-wrap items-center gap-2.5">
             <div class="hero-stat">
-              <span class="hero-stat-label">{{ t('leaderboard.myCheckInRank') }}</span>
-              <span class="hero-stat-value">{{ rankText(mySignInRank) }}</span>
+              <span class="hero-stat-label">{{ t('leaderboard.myWeekRank') }}</span>
+              <span class="hero-stat-value">{{ rankText(weekMyRank) }}</span>
+            </div>
+            <div class="hero-stat">
+              <span class="hero-stat-label">{{ t('leaderboard.myMonthRank') }}</span>
+              <span class="hero-stat-value">{{ rankText(monthMyRank) }}</span>
+            </div>
+            <div class="hero-stat">
+              <span class="hero-stat-label">{{ t('leaderboard.myPointsRank') }}</span>
+              <span class="hero-stat-value">{{ rankText(pointsMyRank) }}</span>
             </div>
             <div class="hero-stat">
               <span class="hero-stat-label">{{ t('leaderboard.myRechargeRank') }}</span>
@@ -43,41 +51,32 @@
         <span class="hero-orb hero-orb-b" aria-hidden="true"></span>
       </section>
 
-      <!-- 榜单卡片 -->
-      <div class="mt-4 grid gap-4 xl:grid-cols-2">
-        <!-- 签到榜单 -->
-        <section class="lb-panel flex flex-col p-4 sm:p-5">
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
+      <!-- 四列榜单 -->
+      <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <section
+          v-for="board in boards"
+          :key="board.key"
+          class="lb-panel flex min-w-0 flex-col p-4"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
               <h2 class="flex items-center gap-2 text-sm font-semibold">
-                <Icon name="trophy" size="sm" class="tone-accent" />
-                {{ t('checkin.leaderboard.title') }}
+                <Icon name="trophy" size="sm" :class="board.iconClass" />
+                {{ board.title }}
               </h2>
-              <p class="mt-1 text-[11px] opacity-55">
-                {{ t('checkin.leaderboard.updateHint') }} · {{ t('checkin.leaderboard.limitHint', { count: leaderboardLimit }) }}
+              <p class="mt-1 truncate text-[11px] opacity-55" :title="board.subtitle">
+                {{ board.subtitle }} · {{ t('leaderboard.recharge.limitHint', { count: leaderboardLimit }) }}
               </p>
-            </div>
-            <div class="tab-switch flex shrink-0 p-0.5">
-              <button
-                v-for="tab in (['total', 'month'] as const)"
-                :key="tab"
-                type="button"
-                class="tab-button"
-                :class="{ 'is-active': rankTab === tab }"
-                @click="rankTab = tab"
-              >
-                {{ t(`checkin.leaderboard.${tab}Tab`) }}
-              </button>
             </div>
           </div>
 
-          <div v-if="signInEntries.length" class="podium-stage mt-4">
-            <template v-for="slot in signInPodiumSlots" :key="slot.rank">
+          <div v-if="board.entries.length" class="podium-stage mt-4">
+            <template v-for="slot in board.podium" :key="slot.rank">
               <div
                 v-if="slot.entry"
                 class="podium-col"
                 :class="[`podium-place-${slot.rank}`, { 'is-me': slot.entry.isMe }]"
-                :aria-label="t('checkin.leaderboard.topThree', { rank: slot.rank })"
+                :aria-label="`${t('leaderboard.columns.rank')} ${slot.rank}`"
               >
                 <div class="podium-winner">
                   <span v-if="slot.rank === 1" class="podium-crown">👑</span>
@@ -85,12 +84,16 @@
                   <span class="podium-medal" :class="`podium-medal-${slot.rank}`">{{ slot.rank }}</span>
                   <p class="podium-name-row">
                     <span class="podium-name" :title="slot.entry.name">{{ slot.entry.name }}</span>
-                    <span v-if="slot.entry.isMe" class="me-badge">{{ t('checkin.leaderboard.me') }}</span>
+                    <span v-if="slot.entry.isMe" class="me-badge">{{ t('leaderboard.me') }}</span>
                   </p>
-                  <p class="podium-points tabular-nums">{{ slot.entry.points.toLocaleString() }}</p>
-                  <p class="podium-label">
-                    {{ rankTab === 'total' ? t('checkin.leaderboard.totalPoints') : t('checkin.leaderboard.monthPoints') }}
+                  <p
+                    class="podium-points tabular-nums"
+                    :class="{ 'is-amount': board.isAmount }"
+                    :title="formatBoardValue(board, slot.entry.points)"
+                  >
+                    {{ formatBoardValue(board, slot.entry.points) }}
                   </p>
+                  <p class="podium-label">{{ board.valueLabel }}</p>
                 </div>
                 <div class="podium-block" :class="`podium-block-${slot.rank}`">
                   <span class="podium-block-top"></span>
@@ -103,131 +106,60 @@
           </div>
 
           <div
-            v-if="signInRestEntries.length"
-            class="mt-4 grid grid-cols-[30px_minmax(0,1fr)_44px_46px_60px] gap-1 border-b pb-2 text-[10px] opacity-55 cell-divider"
+            v-if="board.restEntries.length"
+            class="mt-4 grid grid-cols-[28px_minmax(0,1fr)_auto] gap-2 border-b pb-2 text-[10px] opacity-55 cell-divider"
           >
-            <span>{{ t('checkin.leaderboard.rank') }}</span>
-            <span>{{ t('checkin.leaderboard.user') }}</span>
-            <span class="text-right">{{ t('checkin.leaderboard.streak') }}</span>
-            <span class="text-right">{{ t('checkin.leaderboard.total') }}</span>
-            <span class="text-right">
-              {{ rankTab === 'total' ? t('checkin.leaderboard.totalPoints') : t('checkin.leaderboard.monthPoints') }}
-            </span>
+            <span>{{ t('leaderboard.columns.rank') }}</span>
+            <span>{{ t('leaderboard.columns.user') }}</span>
+            <span class="text-right">{{ board.valueLabel }}</span>
           </div>
 
           <div class="mt-1 flex-1">
             <div
-              v-for="entry in signInRestEntries"
+              v-for="entry in board.restEntries"
               :key="entry.rank"
-              class="rank-row grid grid-cols-[30px_minmax(0,1fr)_44px_46px_60px] items-center gap-1 py-2 text-xs"
+              class="rank-row grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-2 py-2 text-xs"
               :class="{ 'is-me': entry.isMe }"
             >
               <span class="rank-badge rank-plain">{{ entry.rank }}</span>
-              <span class="flex min-w-0 items-center gap-1" :title="entry.name">
-                <span class="min-w-0 truncate">{{ entry.name }}</span>
-                <span v-if="entry.isMe" class="me-badge">{{ t('checkin.leaderboard.me') }}</span>
+              <span class="min-w-0">
+                <span class="flex min-w-0 items-center gap-1" :title="entry.name">
+                  <span class="min-w-0 truncate">{{ entry.name }}</span>
+                  <span v-if="entry.isMe" class="me-badge">{{ t('leaderboard.me') }}</span>
+                </span>
+                <span v-if="board.showDays" class="mt-0.5 block truncate text-[10px] opacity-55">
+                  {{ boardDaysLabel(board, entry.days) }}
+                </span>
               </span>
-              <span class="text-right tabular-nums">{{ entry.streak }}{{ t('checkin.unit.day') }}</span>
-              <span class="text-right font-semibold tabular-nums">{{ entry.total }}{{ t('checkin.unit.day') }}</span>
-              <span class="text-right font-semibold tabular-nums tone-accent">{{ entry.points }}</span>
-            </div>
-            <p v-if="!signInEntries.length" class="py-8 text-center text-xs opacity-50">
-              {{ loading ? t('leaderboard.loading') : t('checkin.leaderboard.empty') }}
-            </p>
-          </div>
-
-          <div
-            v-if="!loading && !signInEntries.some((entry) => entry.isMe) && (mySignInRank > 0 || totalDays > 0)"
-            class="my-rank mt-2 grid grid-cols-[30px_minmax(0,1fr)_44px_46px_60px] items-center gap-1 rounded-xl px-2 py-2 text-xs"
-          >
-            <span class="rank-badge rank-plain">{{ rankText(mySignInRank) }}</span>
-            <span class="min-w-0 truncate font-semibold">{{ t('checkin.leaderboard.me') }}</span>
-            <span class="text-right tabular-nums">{{ streak }}{{ t('checkin.unit.day') }}</span>
-            <span class="text-right font-semibold tabular-nums">{{ totalDays }}{{ t('checkin.unit.day') }}</span>
-            <span class="text-right font-semibold tabular-nums tone-accent">
-              {{ rankTab === 'total' ? pointsEarned : monthPoints }}
-            </span>
-          </div>
-        </section>
-
-        <!-- 充值总榜 -->
-        <section class="lb-panel flex flex-col p-4 sm:p-5">
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 class="flex items-center gap-2 text-sm font-semibold">
-                <Icon name="trophy" size="sm" class="tone-amber" />
-                {{ t('leaderboard.recharge.title') }}
-              </h2>
-              <p class="mt-1 text-[11px] opacity-55">
-                {{ t('leaderboard.recharge.subtitle') }} · {{ t('leaderboard.recharge.limitHint', { count: leaderboardLimit }) }}
-              </p>
-            </div>
-          </div>
-
-          <div v-if="rechargeEntries.length" class="podium-stage mt-4">
-            <template v-for="slot in rechargePodiumSlots" :key="slot.rank">
-              <div
-                v-if="slot.entry"
-                class="podium-col"
-                :class="[`podium-place-${slot.rank}`, { 'is-me': slot.entry.isMe }]"
-                :aria-label="t('checkin.leaderboard.topThree', { rank: slot.rank })"
+              <span
+                class="whitespace-nowrap text-right font-semibold tabular-nums"
+                :class="board.valueClass"
               >
-                <div class="podium-winner">
-                  <span v-if="slot.rank === 1" class="podium-crown">👑</span>
-                  <span v-else class="podium-crown-space"></span>
-                  <span class="podium-medal" :class="`podium-medal-${slot.rank}`">{{ slot.rank }}</span>
-                  <p class="podium-name-row">
-                    <span class="podium-name" :title="slot.entry.name">{{ slot.entry.name }}</span>
-                    <span v-if="slot.entry.isMe" class="me-badge">{{ t('leaderboard.recharge.me') }}</span>
-                  </p>
-                  <p class="podium-points is-amount tabular-nums">{{ rechargeMoney(slot.entry.totalRecharged) }}</p>
-                  <p class="podium-label">{{ t('leaderboard.recharge.total') }}</p>
-                </div>
-                <div class="podium-block" :class="`podium-block-${slot.rank}`">
-                  <span class="podium-block-top"></span>
-                  <span class="podium-block-side"></span>
-                  <span class="podium-block-num">{{ slot.rank }}</span>
-                </div>
-              </div>
-              <div v-else class="podium-col podium-empty" aria-hidden="true"></div>
-            </template>
-          </div>
-
-          <div
-            v-if="rechargeRestEntries.length"
-            class="mt-4 grid grid-cols-[30px_minmax(0,1fr)_104px] gap-1 border-b pb-2 text-[10px] opacity-55 cell-divider"
-          >
-            <span>{{ t('checkin.leaderboard.rank') }}</span>
-            <span>{{ t('checkin.leaderboard.user') }}</span>
-            <span class="text-right">{{ t('leaderboard.recharge.total') }}</span>
-          </div>
-
-          <div class="mt-1 flex-1">
-            <div
-              v-for="entry in rechargeRestEntries"
-              :key="entry.rank"
-              class="rank-row grid grid-cols-[30px_minmax(0,1fr)_104px] items-center gap-1 py-2 text-xs"
-              :class="{ 'is-me': entry.isMe }"
-            >
-              <span class="rank-badge rank-plain">{{ entry.rank }}</span>
-              <span class="flex min-w-0 items-center gap-1" :title="entry.name">
-                <span class="min-w-0 truncate">{{ entry.name }}</span>
-                <span v-if="entry.isMe" class="me-badge">{{ t('leaderboard.recharge.me') }}</span>
+                {{ formatBoardValue(board, entry.points) }}
               </span>
-              <span class="text-right font-semibold tabular-nums tone-amber">{{ rechargeMoney(entry.totalRecharged) }}</span>
             </div>
-            <p v-if="!rechargeEntries.length" class="py-8 text-center text-xs opacity-50">
-              {{ loading ? t('leaderboard.loading') : t('leaderboard.recharge.empty') }}
+            <p v-if="!board.entries.length" class="py-12 text-center text-xs opacity-50">
+              {{ loading ? t('leaderboard.loading') : board.emptyText }}
             </p>
           </div>
 
           <div
-            v-if="!loading && !rechargeEntries.some((entry) => entry.isMe) && (myRechargeRank > 0 || myTotalRecharged > 0)"
-            class="my-rank mt-2 grid grid-cols-[30px_minmax(0,1fr)_104px] items-center gap-1 rounded-xl px-2 py-2 text-xs"
+            v-if="!loading && !board.hasMe && (board.myRank > 0 || board.myPoints > 0)"
+            class="my-rank mt-2 grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-2 rounded-xl px-2 py-2 text-xs"
           >
-            <span class="rank-badge rank-plain">{{ rankText(myRechargeRank) }}</span>
-            <span class="min-w-0 truncate font-semibold">{{ t('leaderboard.recharge.me') }}</span>
-            <span class="text-right font-semibold tabular-nums tone-amber">{{ rechargeMoney(myTotalRecharged) }}</span>
+            <span class="rank-badge rank-plain">{{ rankText(board.myRank) }}</span>
+            <span class="min-w-0">
+              <span class="block truncate font-semibold">{{ t('leaderboard.me') }}</span>
+              <span v-if="board.showDays && board.myDays > 0" class="mt-0.5 block truncate text-[10px] opacity-55">
+                {{ boardDaysLabel(board, board.myDays) }}
+              </span>
+            </span>
+            <span
+              class="whitespace-nowrap text-right font-semibold tabular-nums"
+              :class="board.valueClass"
+            >
+              {{ formatBoardValue(board, board.myPoints) }}
+            </span>
           </div>
         </section>
       </div>
@@ -240,45 +172,152 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { LEADERBOARD_LIMIT, useLeaderboards } from './useLeaderboards'
+import { LEADERBOARD_LIMIT, useLeaderboards, type LeaderboardEntry } from './useLeaderboards'
+
+type BoardKey = 'week' | 'month' | 'recharge' | 'points'
+
+interface PodiumSlot {
+  rank: number
+  entry: LeaderboardEntry | null
+}
+
+interface LeaderboardBoard {
+  key: BoardKey
+  entries: LeaderboardEntry[]
+  podium: PodiumSlot[]
+  restEntries: LeaderboardEntry[]
+  hasMe: boolean
+  myRank: number
+  myPoints: number
+  myDays: number
+  showDays: boolean
+  isAmount: boolean
+  iconClass: string
+  valueClass: string
+  title: string
+  subtitle: string
+  valueLabel: string
+  emptyText: string
+}
 
 const { t } = useI18n()
 const {
-  rankTab,
   loading,
   refreshing,
-  signInEntries,
-  mySignInRank,
+  weekEntries,
+  weekMyRank,
+  weekMyPoints,
+  weekMyDays,
+  monthEntries,
+  monthMyRank,
+  monthMyPoints,
+  monthMyDays,
+  pointsEntries,
+  pointsMyRank,
+  pointsMyPoints,
   rechargeEntries,
   myRechargeRank,
   myTotalRecharged,
-  streak,
-  totalDays,
-  pointsEarned,
-  monthPoints,
   refresh
 } = useLeaderboards()
 
 const leaderboardLimit = LEADERBOARD_LIMIT
 
-const signInPodiumSlots = computed(() => [
-  { rank: 2, entry: signInEntries.value.find((entry) => entry.rank === 2) ?? null },
-  { rank: 1, entry: signInEntries.value.find((entry) => entry.rank === 1) ?? null },
-  { rank: 3, entry: signInEntries.value.find((entry) => entry.rank === 3) ?? null }
+function createBoard(options: Omit<LeaderboardBoard, 'podium' | 'restEntries' | 'hasMe'>): LeaderboardBoard {
+  const entries = options.entries
+  return {
+    ...options,
+    podium: [2, 1, 3].map((rank) => ({
+      rank,
+      entry: entries.find((entry) => entry.rank === rank) ?? null
+    })),
+    restEntries: entries.filter((entry) => entry.rank > 3),
+    hasMe: entries.some((entry) => entry.isMe)
+  }
+}
+
+const boards = computed<LeaderboardBoard[]>(() => [
+  createBoard({
+    key: 'week',
+    entries: weekEntries.value,
+    myRank: weekMyRank.value,
+    myPoints: weekMyPoints.value,
+    myDays: weekMyDays.value,
+    showDays: true,
+    isAmount: false,
+    iconClass: 'tone-accent',
+    valueClass: 'tone-accent',
+    title: t('leaderboard.week.title'),
+    subtitle: t('leaderboard.week.subtitle'),
+    valueLabel: t('leaderboard.week.valueLabel'),
+    emptyText: t('leaderboard.week.empty')
+  }),
+  createBoard({
+    key: 'month',
+    entries: monthEntries.value,
+    myRank: monthMyRank.value,
+    myPoints: monthMyPoints.value,
+    myDays: monthMyDays.value,
+    showDays: true,
+    isAmount: false,
+    iconClass: 'tone-accent',
+    valueClass: 'tone-accent',
+    title: t('leaderboard.month.title'),
+    subtitle: t('leaderboard.month.subtitle'),
+    valueLabel: t('leaderboard.month.valueLabel'),
+    emptyText: t('leaderboard.month.empty')
+  }),
+  createBoard({
+    key: 'recharge',
+    entries: rechargeEntries.value,
+    myRank: myRechargeRank.value,
+    myPoints: myTotalRecharged.value,
+    myDays: 0,
+    showDays: false,
+    isAmount: true,
+    iconClass: 'tone-amber',
+    valueClass: 'tone-amber',
+    title: t('leaderboard.recharge.title'),
+    subtitle: t('leaderboard.recharge.subtitle'),
+    valueLabel: t('leaderboard.recharge.total'),
+    emptyText: t('leaderboard.recharge.empty')
+  }),
+  createBoard({
+    key: 'points',
+    entries: pointsEntries.value,
+    myRank: pointsMyRank.value,
+    myPoints: pointsMyPoints.value,
+    myDays: 0,
+    showDays: true,
+    isAmount: false,
+    iconClass: 'tone-accent',
+    valueClass: 'tone-accent',
+    title: t('leaderboard.points.title'),
+    subtitle: t('leaderboard.points.subtitle'),
+    valueLabel: t('leaderboard.points.valueLabel'),
+    emptyText: t('leaderboard.points.empty')
+  })
 ])
-
-const signInRestEntries = computed(() => signInEntries.value.filter((entry) => entry.rank > 3))
-
-const rechargePodiumSlots = computed(() => [
-  { rank: 2, entry: rechargeEntries.value.find((entry) => entry.rank === 2) ?? null },
-  { rank: 1, entry: rechargeEntries.value.find((entry) => entry.rank === 1) ?? null },
-  { rank: 3, entry: rechargeEntries.value.find((entry) => entry.rank === 3) ?? null }
-])
-
-const rechargeRestEntries = computed(() => rechargeEntries.value.filter((entry) => entry.rank > 3))
 
 const rechargeMoney = (value: number) =>
   `$${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+const formatBoardValue = (board: LeaderboardBoard, value: number) => {
+  if (board.key === 'recharge') {
+    return rechargeMoney(value)
+  }
+  return Number(value || 0).toLocaleString()
+}
+
+const boardDaysLabel = (board: LeaderboardBoard, days: number) => {
+  if (board.key === 'week') {
+    return t('leaderboard.week.daysLabel', { days })
+  }
+  if (board.key === 'month') {
+    return t('leaderboard.month.daysLabel', { days })
+  }
+  return t('leaderboard.points.daysLabel', { days })
+}
 
 const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
 </script>
@@ -459,27 +498,6 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   color: var(--lb-amber);
 }
 
-.tab-switch {
-  border-radius: 999px;
-  background: var(--lb-accent-tint);
-}
-
-.tab-button {
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  opacity: 0.6;
-  transition: all 0.25s ease;
-}
-
-.tab-button.is-active {
-  color: #fff;
-  opacity: 1;
-  background: var(--lb-accent);
-  box-shadow: 0 6px 14px -8px rgba(124, 77, 219, 0.9);
-}
-
 .cell-divider {
   border-color: var(--lb-line);
 }
@@ -519,8 +537,8 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
-  gap: 8px;
-  padding: 4px 4px 0;
+  gap: 4px;
+  padding: 4px 2px 0;
 }
 
 .podium-col {
@@ -622,7 +640,7 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
 
 .podium-block {
   position: relative;
-  width: calc(100% - 14px);
+  width: calc(100% - 10px);
   border-radius: 4px 4px 0 0;
   display: flex;
   align-items: flex-start;
@@ -647,9 +665,9 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
 
 .podium-block-side {
   position: absolute;
-  right: -14px;
+  right: -10px;
   top: -8px;
-  width: 14px;
+  width: 10px;
   transform: skewY(-42deg);
   transform-origin: left top;
   border-radius: 0 4px 0 0;

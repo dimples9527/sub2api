@@ -24,15 +24,25 @@ func RegisterLeaderboardRoutes(
 	leaderboard := authenticated.Group("/leaderboards")
 	{
 		leaderboard.GET("/access", h.Leaderboard.GetAccess)
+		leaderboard.GET("/sign-in", h.Leaderboard.GetSignInLeaderboard)
+		leaderboard.GET("/points", h.Leaderboard.GetPointsLeaderboard)
 		leaderboard.GET("/recharge", h.Leaderboard.GetRechargeLeaderboard)
 	}
 }
 
-// registerLeaderboardAdminRoutes 注册排行榜可见性配置的管理端路由。
+// registerLeaderboardAdminRoutes 注册排行榜可见性与展示规则配置的管理端路由。
 func registerLeaderboardAdminRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
-	leaderboard := admin.Group("/leaderboards/access")
+	leaderboard := admin.Group("/leaderboards")
 	{
-		leaderboard.GET("", h.Leaderboard.AdminGetAccessSettings)
-		leaderboard.PUT("", h.Leaderboard.AdminUpdateAccessSettings)
+		access := leaderboard.Group("/access")
+		{
+			access.GET("", h.Leaderboard.AdminGetAccessSettings)
+			access.PUT("", h.Leaderboard.AdminUpdateAccessSettings)
+		}
+		rules := leaderboard.Group("/rules")
+		{
+			rules.GET("", h.Leaderboard.AdminGetRuleSettings)
+			rules.PUT("", h.Leaderboard.AdminUpdateRuleSettings)
+		}
 	}
 }

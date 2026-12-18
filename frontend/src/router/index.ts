@@ -1187,6 +1187,18 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'leaderboard.access.description'
     }
   },
+  {
+    path: '/admin/leaderboards/rules',
+    name: 'AdminLeaderboardRuleConfig',
+    component: () => import('@/features/leaderboard/admin/LeaderboardRuleConfigView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Leaderboard masking rules',
+      titleKey: 'leaderboard.rules.title',
+      descriptionKey: 'leaderboard.rules.description'
+    }
+  },
 
   // ==================== 404 Not Found ====================
   {
