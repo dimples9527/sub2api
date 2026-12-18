@@ -33,6 +33,7 @@ const (
 	qqBotMaxBindCodeTTLMinutes     = 60
 	qqBotMaxTriggerWordsPerAction  = 20
 	qqBotMaxTriggerWordLength      = 32
+	qqBotMaxReplyTemplateLength    = 500
 )
 
 // QQBotTriggerWords 是群内文本触发词配置：网关按它把群消息映射到对应动作接口。
@@ -59,15 +60,180 @@ func DefaultQQBotTriggerWords() QQBotTriggerWords {
 	}
 }
 
+// QQBotReplyTemplates 是群内回复文案模板，字段留空时回退默认文案。
+// 可用占位符：{prefix} 绑定前缀、{checkin_trigger} 首个签到触发词、{points} 本次签到积分、
+// {streak} 连续签到天数、{points_earned} 累计获得积分、{month_points} 本月积分、
+// {total_days} 累计签到天数、{month_days} 本月签到天数、{days_to_next} 距下一档天数、
+// {next_points} 下一档积分、{next_hint} 档位提示、{points_balance} 当前积分、
+// {balance} 当前余额、{state} 今日状态（已签到/未签到）。
+type QQBotReplyTemplates struct {
+	BindGuide         string `json:"bind_guide"`
+	BindUsage         string `json:"bind_usage"`
+	BindInvalid       string `json:"bind_invalid"`
+	BindSuccess       string `json:"bind_success"`
+	BindConflict      string `json:"bind_conflict"`
+	CheckInSuccess    string `json:"checkin_success"`
+	CheckInAlready    string `json:"checkin_already"`
+	Status            string `json:"status"`
+	Balance           string `json:"balance"`
+	UnbindSuccess     string `json:"unbind_success"`
+	UnbindNotFound    string `json:"unbind_not_found"`
+	NextMilestoneHint string `json:"next_milestone_hint"`
+	AllUnlockedHint   string `json:"all_unlocked_hint"`
+}
+
+const (
+	qqBotBindGuideTemplate         = "该 QQ 尚未绑定账号。绑定步骤：1）打开 sub2api 网页并登录；2）进入「签到中心」→「QQ 群签到」；3）点击「生成绑定码」；4）在本群发送「{prefix} 你的6位绑定码」（例如：{prefix} 123456）。"
+	qqBotBindUsageTemplate         = "绑定步骤：1）打开 sub2api 网页并登录；2）进入「签到中心」→「QQ 群签到」；3）点击「生成绑定码」；4）在本群发送「{prefix} 你的6位绑定码」（例如：{prefix} 123456）。"
+	qqBotBindInvalidTemplate       = "绑定码无效或已过期，请到 sub2api 签到中心 →「QQ 群签到」重新生成绑定码，再在本群发送「{prefix} 你的6位绑定码」（例如：{prefix} 123456）。"
+	qqBotBindSuccessTemplate       = "绑定成功！之后在群里发送「{checkin_trigger}」即可自动签到"
+	qqBotCheckInSuccessTemplate    = "签到成功 +{points} 积分，已连续 {streak} 天，累计获得 {points_earned} 积分（本月 {month_points} 积分），{next_hint}"
+	qqBotCheckInAlreadyTemplate    = "今天已经签过啦，已连续 {streak} 天，明天再来～"
+	qqBotStatusTemplate            = "今日{state} · 连续 {streak} 天 · 累计 {total_days} 天 · 本月 {month_days} 天 · {next_hint} · 积分 {points_balance} · 余额 ${balance}"
+	qqBotBalanceTemplate           = "当前账户余额：${balance}"
+	qqBotNextMilestoneHintTemplate = "再签 {days_to_next} 天可领 {next_points} 积分"
+	qqBotAllUnlockedHintTemplate   = "已解锁全部签到档位"
+)
+
+// DefaultQQBotReplyTemplates 返回默认回复文案模板（与既有硬编码文案保持一致）。
+func DefaultQQBotReplyTemplates() QQBotReplyTemplates {
+	return QQBotReplyTemplates{
+		BindGuide:         qqBotBindGuideTemplate,
+		BindUsage:         qqBotBindUsageTemplate,
+		BindInvalid:       qqBotBindInvalidTemplate,
+		BindSuccess:       qqBotBindSuccessTemplate,
+		BindConflict:      qqBotBindConflictReply,
+		CheckInSuccess:    qqBotCheckInSuccessTemplate,
+		CheckInAlready:    qqBotCheckInAlreadyTemplate,
+		Status:            qqBotStatusTemplate,
+		Balance:           qqBotBalanceTemplate,
+		UnbindSuccess:     qqBotUnbindSuccessReply,
+		UnbindNotFound:    qqBotUnbindNotFoundReply,
+		NextMilestoneHint: qqBotNextMilestoneHintTemplate,
+		AllUnlockedHint:   qqBotAllUnlockedHintTemplate,
+	}
+}
+
+func firstNonEmptyTemplate(value, fallback string) string {
+	if trimmed := strings.TrimSpace(value); trimmed != "" {
+		return trimmed
+	}
+	return fallback
+}
+
+// qqBotReplyTemplatesOrDefault 逐字段补齐空模板（兼容旧配置与直接构造的配置）。
+func qqBotReplyTemplatesOrDefault(input QQBotReplyTemplates) QQBotReplyTemplates {
+	defaults := DefaultQQBotReplyTemplates()
+	return QQBotReplyTemplates{
+		BindGuide:         firstNonEmptyTemplate(input.BindGuide, defaults.BindGuide),
+		BindUsage:         firstNonEmptyTemplate(input.BindUsage, defaults.BindUsage),
+		BindInvalid:       firstNonEmptyTemplate(input.BindInvalid, defaults.BindInvalid),
+		BindSuccess:       firstNonEmptyTemplate(input.BindSuccess, defaults.BindSuccess),
+		BindConflict:      firstNonEmptyTemplate(input.BindConflict, defaults.BindConflict),
+		CheckInSuccess:    firstNonEmptyTemplate(input.CheckInSuccess, defaults.CheckInSuccess),
+		CheckInAlready:    firstNonEmptyTemplate(input.CheckInAlready, defaults.CheckInAlready),
+		Status:            firstNonEmptyTemplate(input.Status, defaults.Status),
+		Balance:           firstNonEmptyTemplate(input.Balance, defaults.Balance),
+		UnbindSuccess:     firstNonEmptyTemplate(input.UnbindSuccess, defaults.UnbindSuccess),
+		UnbindNotFound:    firstNonEmptyTemplate(input.UnbindNotFound, defaults.UnbindNotFound),
+		NextMilestoneHint: firstNonEmptyTemplate(input.NextMilestoneHint, defaults.NextMilestoneHint),
+		AllUnlockedHint:   firstNonEmptyTemplate(input.AllUnlockedHint, defaults.AllUnlockedHint),
+	}
+}
+
+func normalizeQQBotReplyTemplates(input QQBotReplyTemplates) (QQBotReplyTemplates, error) {
+	defaults := DefaultQQBotReplyTemplates()
+	normalize := func(label, raw, fallback string) (string, error) {
+		text := strings.TrimSpace(raw)
+		if text == "" {
+			return fallback, nil
+		}
+		if utf8.RuneCountInString(text) > qqBotMaxReplyTemplateLength {
+			return "", fmt.Errorf("%s回复模板过长（最多 %d 个字符）", label, qqBotMaxReplyTemplateLength)
+		}
+		return text, nil
+	}
+
+	bindGuide, err := normalize("绑定引导", input.BindGuide, defaults.BindGuide)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	bindUsage, err := normalize("绑定格式提示", input.BindUsage, defaults.BindUsage)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	bindInvalid, err := normalize("绑定码无效", input.BindInvalid, defaults.BindInvalid)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	bindSuccess, err := normalize("绑定成功", input.BindSuccess, defaults.BindSuccess)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	bindConflict, err := normalize("绑定冲突", input.BindConflict, defaults.BindConflict)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	checkInSuccess, err := normalize("签到成功", input.CheckInSuccess, defaults.CheckInSuccess)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	checkInAlready, err := normalize("重复签到", input.CheckInAlready, defaults.CheckInAlready)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	status, err := normalize("状态查询", input.Status, defaults.Status)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	balance, err := normalize("余额查询", input.Balance, defaults.Balance)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	unbindSuccess, err := normalize("解绑成功", input.UnbindSuccess, defaults.UnbindSuccess)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	unbindNotFound, err := normalize("未绑定提示", input.UnbindNotFound, defaults.UnbindNotFound)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	nextMilestoneHint, err := normalize("档位提示", input.NextMilestoneHint, defaults.NextMilestoneHint)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+	allUnlockedHint, err := normalize("档位全部解锁", input.AllUnlockedHint, defaults.AllUnlockedHint)
+	if err != nil {
+		return QQBotReplyTemplates{}, err
+	}
+
+	return QQBotReplyTemplates{
+		BindGuide:         bindGuide,
+		BindUsage:         bindUsage,
+		BindInvalid:       bindInvalid,
+		BindSuccess:       bindSuccess,
+		BindConflict:      bindConflict,
+		CheckInSuccess:    checkInSuccess,
+		CheckInAlready:    checkInAlready,
+		Status:            status,
+		Balance:           balance,
+		UnbindSuccess:     unbindSuccess,
+		UnbindNotFound:    unbindNotFound,
+		NextMilestoneHint: nextMilestoneHint,
+		AllUnlockedHint:   allUnlockedHint,
+	}, nil
+}
+
 // QQBotCheckInConfig 是 QQ 官方机器人签到的后台配置（设置键 qq_bot_checkin_config）。
 type QQBotCheckInConfig struct {
-	Enabled              bool              `json:"enabled"`
-	BotToken             string            `json:"bot_token"`
-	GroupWhitelist       []string          `json:"group_whitelist"`
-	CooldownSeconds      int               `json:"cooldown_seconds"`
-	MaxRequestsPerMinute int               `json:"max_requests_per_minute"`
-	BindCodeTTLMinutes   int               `json:"bind_code_ttl_minutes"`
-	Triggers             QQBotTriggerWords `json:"triggers"`
+	Enabled              bool                `json:"enabled"`
+	BotToken             string              `json:"bot_token"`
+	GroupWhitelist       []string            `json:"group_whitelist"`
+	CooldownSeconds      int                 `json:"cooldown_seconds"`
+	MaxRequestsPerMinute int                 `json:"max_requests_per_minute"`
+	BindCodeTTLMinutes   int                 `json:"bind_code_ttl_minutes"`
+	Triggers             QQBotTriggerWords   `json:"triggers"`
+	Replies              QQBotReplyTemplates `json:"replies"`
 }
 
 // DefaultQQBotCheckInConfig 返回默认配置：关闭、空白名单（fail-closed）。
@@ -80,6 +246,7 @@ func DefaultQQBotCheckInConfig() *QQBotCheckInConfig {
 		MaxRequestsPerMinute: qqBotDefaultMaxRequestsPerMin,
 		BindCodeTTLMinutes:   qqBotDefaultBindCodeTTLMinutes,
 		Triggers:             DefaultQQBotTriggerWords(),
+		Replies:              DefaultQQBotReplyTemplates(),
 	}
 }
 
@@ -250,6 +417,10 @@ func normalizeQQBotCheckInConfig(cfg *QQBotCheckInConfig) (*QQBotCheckInConfig, 
 	if err != nil {
 		return nil, err
 	}
+	replies, err := normalizeQQBotReplyTemplates(cfg.Replies)
+	if err != nil {
+		return nil, err
+	}
 
 	return &QQBotCheckInConfig{
 		Enabled:              cfg.Enabled,
@@ -259,6 +430,7 @@ func normalizeQQBotCheckInConfig(cfg *QQBotCheckInConfig) (*QQBotCheckInConfig, 
 		MaxRequestsPerMinute: cfg.MaxRequestsPerMinute,
 		BindCodeTTLMinutes:   cfg.BindCodeTTLMinutes,
 		Triggers:             triggers,
+		Replies:              replies,
 	}, nil
 }
 
@@ -305,13 +477,14 @@ func (s *QQBotCheckInService) UpdateConfig(ctx context.Context, cfg *QQBotCheckI
 
 // QQBotCheckInConfigView 是管理端返回的脱敏配置（不回显令牌明文）。
 type QQBotCheckInConfigView struct {
-	Enabled              bool              `json:"enabled"`
-	BotTokenSet          bool              `json:"bot_token_set"`
-	GroupWhitelist       []string          `json:"group_whitelist"`
-	CooldownSeconds      int               `json:"cooldown_seconds"`
-	MaxRequestsPerMinute int               `json:"max_requests_per_minute"`
-	BindCodeTTLMinutes   int               `json:"bind_code_ttl_minutes"`
-	Triggers             QQBotTriggerWords `json:"triggers"`
+	Enabled              bool                `json:"enabled"`
+	BotTokenSet          bool                `json:"bot_token_set"`
+	GroupWhitelist       []string            `json:"group_whitelist"`
+	CooldownSeconds      int                 `json:"cooldown_seconds"`
+	MaxRequestsPerMinute int                 `json:"max_requests_per_minute"`
+	BindCodeTTLMinutes   int                 `json:"bind_code_ttl_minutes"`
+	Triggers             QQBotTriggerWords   `json:"triggers"`
+	Replies              QQBotReplyTemplates `json:"replies"`
 }
 
 // BuildQQBotCheckInConfigView 将完整配置转为管理端脱敏视图。
@@ -335,5 +508,6 @@ func BuildQQBotCheckInConfigView(cfg *QQBotCheckInConfig) QQBotCheckInConfigView
 		MaxRequestsPerMinute: cfg.MaxRequestsPerMinute,
 		BindCodeTTLMinutes:   cfg.BindCodeTTLMinutes,
 		Triggers:             cloneQQBotTriggerWords(triggers),
+		Replies:              qqBotReplyTemplatesOrDefault(cfg.Replies),
 	}
 }

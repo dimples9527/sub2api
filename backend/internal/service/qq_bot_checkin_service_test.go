@@ -257,7 +257,7 @@ func TestQQBotBindCodeAndBindFlow(t *testing.T) {
 		t.Fatalf("wrong code reply=%q err=%v", reply, err)
 	}
 	// 正确绑定。
-	if reply, err := svc.HandleBind(ctx, ev, second.Code); err != nil || reply != "【zh****un】"+qqBotBindSuccessReply {
+	if reply, err := svc.HandleBind(ctx, ev, second.Code); err != nil || reply != "【zh****un】绑定成功！之后在群里发送「签到」即可自动签到" {
 		t.Fatalf("bind reply=%q err=%v", reply, err)
 	}
 	binding, err := repo.GetBindingByOpenID(ctx, QQBotPlatformOfficial, "OPENID_A")
@@ -656,6 +656,133 @@ func (r *stubQQBotRepo) GetUserBalance(_ context.Context, userID int64) (float64
 		return 0, nil
 	}
 	return balance, nil
+}
+
+func TestQQBotReplyTemplatesConfig(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, settings, _ := newQQBotTestFixture()
+	repo.bindUser("OPENID_R", 91, "GROUP_1")
+	repo.balances[91] = 12.34
+	repo.identities[91] = CheckInUserIdentity{Username: "alice_wang"}
+
+	// 未配置 replies 时默认模板生效，视图返回完整默认文案。
+	cfg, err := svc.GetConfig(ctx)
+	if err != nil {
+		t.Fatalf("GetConfig: %v", err)
+	}
+	if cfg.Replies != DefaultQQBotReplyTemplates() {
+		t.Fatalf("default replies mismatch: %+v", cfg.Replies)
+	}
+	if view := BuildQQBotCheckInConfigView(cfg); view.Replies != DefaultQQBotReplyTemplates() {
+		t.Fatalf("view replies mismatch: %+v", view.Replies)
+	}
+
+	// 自定义回复模板与占位符。
+	custom := *qqBotTestConfig()
+	custom.Triggers = DefaultQQBotTriggerWords()
+	custom.Triggers.CheckIn = []string{"打卡", "签到"}
+	custom.Replies = QQBotReplyTemplates{
+		BindGuide:         "请先绑定[{prefix}]",
+		BindUsage:         "用法[{prefix}]",
+		BindInvalid:       "码错[{prefix}]",
+		BindSuccess:       "绑定完成[{checkin_trigger}]",
+		BindConflict:      "冲突了",
+		CheckInSuccess:    "成功{points}/{streak}/{points_earned}/{month_points}/{next_hint}",
+		CheckInAlready:    "重复{streak}",
+		Status:            "状态{state}|{streak}|{total_days}|{month_days}|{next_hint}|{points_balance}|{balance}",
+		Balance:           "余额[{balance}]",
+		UnbindSuccess:     "解绑完成",
+		UnbindNotFound:    "未绑定",
+		NextMilestoneHint: "还差{days_to_next}天得{next_points}",
+		AllUnlockedHint:   "全解锁",
+	}
+	updated, err := svc.UpdateConfig(ctx, &custom)
+	if err != nil {
+		t.Fatalf("UpdateConfig custom replies: %v", err)
+	}
+	if updated.Replies != custom.Replies {
+		t.Fatalf("updated replies mismatch: %+v", updated.Replies)
+	}
+	reloaded, err := svc.GetConfig(ctx)
+	if err != nil || reloaded.Replies != custom.Replies {
+		t.Fatalf("reloaded replies mismatch: %+v err=%v", reloaded.Replies, err)
+	}
+
+	ev := QQBotEvent{OpenID: "OPENID_R", GroupOpenID: "GROUP_1"}
+	if reply, err := svc.HandleCheckIn(ctx, QQBotEvent{OpenID: "OPENID_NONE", GroupOpenID: "GROUP_1"}); err != nil || reply != "请先绑定[绑定]" {
+		t.Fatalf("unbound guide reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleBind(ctx, ev, "12ab"); err != nil || reply != "用法[绑定]" {
+		t.Fatalf("bind usage reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleBind(ctx, ev, "000000"); err != nil || reply != "码错[绑定]" {
+		t.Fatalf("bind invalid reply=%q err=%v", reply, err)
+	}
+	// 91 号用户已绑定，先解绑再重新绑定以覆盖成功文案。
+	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != "【al****ng】解绑完成" {
+		t.Fatalf("unbind reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != "未绑定" {
+		t.Fatalf("repeat unbind reply=%q err=%v", reply, err)
+	}
+	code, err := svc.CreateBindCode(ctx, 91)
+	if err != nil {
+		t.Fatalf("CreateBindCode: %v", err)
+	}
+	if reply, err := svc.HandleBind(ctx, ev, code.Code); err != nil || reply != "【al****ng】绑定完成[打卡]" {
+		t.Fatalf("bind success reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleCheckIn(ctx, ev); err != nil || reply != "【al****ng】成功50/1/50/50/还差6天得600" {
+		t.Fatalf("checkin success reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleCheckIn(ctx, ev); err != nil || reply != "【al****ng】重复1" {
+		t.Fatalf("checkin repeat reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleStatus(ctx, ev); err != nil || reply != "【al****ng】状态已签到|1|1|1|还差6天得600|50|12.34" {
+		t.Fatalf("status reply=%q err=%v", reply, err)
+	}
+	if reply, err := svc.HandleBalance(ctx, ev); err != nil || reply != "【al****ng】余额[12.34]" {
+		t.Fatalf("balance reply=%q err=%v", reply, err)
+	}
+	// 冲突文案。
+	custom.Replies.BindConflict = "冲突了"
+	repo.bindConflict = true
+	repo.bindingsByOpenID = map[string]*QQBotBinding{}
+	repo.bindingsByUser = map[int64]*QQBotBinding{}
+	if reply, err := svc.HandleBind(ctx, ev, "123456"); err != nil || reply != "冲突了" {
+		t.Fatalf("bind conflict reply=%q err=%v", reply, err)
+	}
+	repo.bindConflict = false
+
+	// 留空字段回落默认模板。
+	empty := *qqBotTestConfig()
+	empty.Replies = QQBotReplyTemplates{}
+	normalized, err := svc.UpdateConfig(ctx, &empty)
+	if err != nil || normalized.Replies != DefaultQQBotReplyTemplates() {
+		t.Fatalf("empty replies should fall back to defaults: %+v err=%v", normalized, err)
+	}
+
+	// 过长模板被拒绝。
+	tooLong := *qqBotTestConfig()
+	tooLong.Replies = DefaultQQBotReplyTemplates()
+	tooLong.Replies.Balance = strings.Repeat("长", qqBotMaxReplyTemplateLength+1)
+	if _, err := svc.UpdateConfig(ctx, &tooLong); err == nil {
+		t.Fatalf("too long reply template should be rejected")
+	}
+
+	// 旧 JSON（无 replies）读取回落默认模板。
+	settings.values[SettingKeyQQBotCheckInConfig] = `{"enabled":true,"bot_token":"` + qqBotTestToken + `","group_whitelist":["GROUP_1"],"cooldown_seconds":0,"max_requests_per_minute":100,"bind_code_ttl_minutes":10}`
+	legacy, err := svc.GetConfig(ctx)
+	if err != nil || legacy.Replies != DefaultQQBotReplyTemplates() {
+		t.Fatalf("legacy config should default replies: %+v err=%v", legacy.Replies, err)
+	}
+}
+
+func TestQQBotReplyTemplateRenderOnce(t *testing.T) {
+	got := renderQQBotTemplate("A{prefix}B{balance}", map[string]string{"prefix": "【{balance}】", "balance": "9"})
+	if got != "A【{balance}】B9" {
+		t.Fatalf("render should be single pass, got %q", got)
+	}
 }
 
 func TestQQBotReplyNameFallback(t *testing.T) {

@@ -305,3 +305,27 @@ func TestQQBotAdminTriggerWordsAndBotCommands(t *testing.T) {
 	require.Equal(t, []string{"打卡", "签到"}, envelope.Data.Triggers.CheckIn)
 	require.NotContains(t, recorder.Body.String(), testQQBotToken)
 }
+
+func TestQQBotAdminReplyTemplates(t *testing.T) {
+	h, settings := newQQBotHandlerFixture(t, nil)
+
+	body := `{"enabled":true,"bot_token":"","group_whitelist":["GROUP_1"],"cooldown_seconds":0,"max_requests_per_minute":20,"bind_code_ttl_minutes":10,"replies":{"balance":"余额[{balance}]","checkin_success":"签到 +{points}"}}`
+	recorder := doQQBotRequest(h.UpdateAdminConfig, http.MethodPut, "/api/v1/admin/settings/check-in/qq-bot", body, nil)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var saved service.QQBotCheckInConfig
+	require.NoError(t, json.Unmarshal([]byte(settings.values[service.SettingKeyQQBotCheckInConfig]), &saved))
+	require.Equal(t, "余额[{balance}]", saved.Replies.Balance)
+	require.Equal(t, "签到 +{points}", saved.Replies.CheckInSuccess)
+	// 未提交的模板字段回落默认文案。
+	require.Equal(t, service.DefaultQQBotReplyTemplates().BindGuide, saved.Replies.BindGuide)
+	require.Contains(t, recorder.Body.String(), `"balance":"余额[{balance}]"`)
+
+	recorder = doQQBotRequest(h.GetAdminConfig, http.MethodGet, "/api/v1/admin/settings/check-in/qq-bot", "", nil)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Contains(t, recorder.Body.String(), `"checkin_success":"签到 +{points}"`)
+
+	// 过长模板 → 400。
+	tooLong := `{"enabled":true,"bot_token":"","group_whitelist":["GROUP_1"],"cooldown_seconds":0,"max_requests_per_minute":20,"bind_code_ttl_minutes":10,"replies":{"balance":"` + strings.Repeat("长", 501) + `"}}`
+	recorder = doQQBotRequest(h.UpdateAdminConfig, http.MethodPut, "/api/v1/admin/settings/check-in/qq-bot", tooLong, nil)
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+}

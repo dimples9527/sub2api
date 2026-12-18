@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,10 +33,9 @@ const (
 	qqBotLimiterMaxEntries = 4096
 )
 
-// 机器人回复文案（群内中文，金额沿用签到页 $x.xx 格式）。
+// 机器人默认回复文案（后台 replies 未配置或留空时回退）。
 const (
 	qqBotDefaultBindPrefix   = "绑定"
-	qqBotBindSuccessReply    = "绑定成功！之后在群里发送「签到」即可自动签到"
 	qqBotBindConflictReply   = "绑定失败，请稍后重试"
 	qqBotUnbindNotFoundReply = "当前 QQ 尚未绑定账号"
 	qqBotUnbindSuccessReply  = "已解绑，之后不再自动签到"
@@ -51,20 +51,64 @@ func qqBotBindPrefixFor(cfg *QQBotCheckInConfig) string {
 	return qqBotDefaultBindPrefix
 }
 
-func qqBotBindExample(prefix string) string {
-	return fmt.Sprintf("「%s 你的6位绑定码」（例如：%s 123456）", prefix, prefix)
+// qqBotReplyTemplatesFor 取逐字段补齐后的回复模板。
+func qqBotReplyTemplatesFor(cfg *QQBotCheckInConfig) QQBotReplyTemplates {
+	if cfg == nil {
+		return DefaultQQBotReplyTemplates()
+	}
+	return qqBotReplyTemplatesOrDefault(cfg.Replies)
+}
+
+// qqBotReplyVars 是各回复模板共享的全局占位符（绑定前缀、首个签到触发词）。
+func qqBotReplyVars(cfg *QQBotCheckInConfig) map[string]string {
+	trigger := "签到"
+	if cfg != nil {
+		for _, word := range cfg.Triggers.CheckIn {
+			if trimmed := normalizeQQBotTriggerWord(word); trimmed != "" {
+				trigger = trimmed
+				break
+			}
+		}
+	}
+	return map[string]string{
+		"prefix":          qqBotBindPrefixFor(cfg),
+		"checkin_trigger": trigger,
+	}
+}
+
+// renderQQBotTemplate 一次性替换模板中的 {key} 占位符（替换结果不再二次展开）。
+func renderQQBotTemplate(tmpl string, vars map[string]string) string {
+	if tmpl == "" || len(vars) == 0 {
+		return tmpl
+	}
+	pairs := make([]string, 0, len(vars)*2)
+	for key, value := range vars {
+		pairs = append(pairs, "{"+key+"}", value)
+	}
+	return strings.NewReplacer(pairs...).Replace(tmpl)
 }
 
 func formatQQBotBindGuide(prefix string) string {
-	return "该 QQ 尚未绑定账号。绑定步骤：1）打开 sub2api 网页并登录；2）进入「签到中心」→「QQ 群签到」；3）点击「生成绑定码」；4）在本群发送" + qqBotBindExample(prefix) + "。"
+	return renderQQBotTemplate(qqBotBindGuideTemplate, map[string]string{"prefix": prefix})
 }
 
 func formatQQBotBindUsage(prefix string) string {
-	return "绑定步骤：1）打开 sub2api 网页并登录；2）进入「签到中心」→「QQ 群签到」；3）点击「生成绑定码」；4）在本群发送" + qqBotBindExample(prefix) + "。"
+	return renderQQBotTemplate(qqBotBindUsageTemplate, map[string]string{"prefix": prefix})
 }
 
 func formatQQBotBindInvalid(prefix string) string {
-	return "绑定码无效或已过期，请到 sub2api 签到中心 →「QQ 群签到」重新生成绑定码，再在本群发送" + qqBotBindExample(prefix) + "。"
+	return renderQQBotTemplate(qqBotBindInvalidTemplate, map[string]string{"prefix": prefix})
+}
+
+// qqBotNextHint 生成档位提示：未解锁完时用 next_milestone_hint，解锁完用 all_unlocked_hint。
+func qqBotNextHint(replies QQBotReplyTemplates, status *CheckInStatus) string {
+	if status.NextMilestone != nil {
+		return renderQQBotTemplate(replies.NextMilestoneHint, map[string]string{
+			"days_to_next": strconv.Itoa(status.DaysToNext),
+			"next_points":  strconv.FormatInt(status.NextMilestone.Points, 10),
+		})
+	}
+	return replies.AllUnlockedHint
 }
 
 // QQBotBinding 是 QQ openid 与 sub2api 用户的一对一绑定关系。
@@ -330,22 +374,23 @@ func (s *QQBotCheckInService) HandleBind(ctx context.Context, event QQBotEvent, 
 		return "", nil
 	}
 	code = strings.TrimSpace(code)
-	bindPrefix := qqBotBindPrefixFor(cfg)
+	replies := qqBotReplyTemplatesFor(cfg)
+	vars := qqBotReplyVars(cfg)
 	if !isQQBotBindCode(code) {
-		return formatQQBotBindUsage(bindPrefix), nil
+		return renderQQBotTemplate(replies.BindUsage, vars), nil
 	}
 	userID, ok, err := s.repo.BindByCode(ctx, QQBotPlatformOfficial, code, ev.OpenID, ev.GroupOpenID, s.now())
 	if err != nil {
 		if errors.Is(err, ErrQQBotBindConflict) {
-			return qqBotBindConflictReply, nil
+			return replies.BindConflict, nil
 		}
 		return "", err
 	}
 	if !ok {
-		return formatQQBotBindInvalid(bindPrefix), nil
+		return renderQQBotTemplate(replies.BindInvalid, vars), nil
 	}
 	s.recordAudit(userID, "user.qq_bind", ev)
-	return s.replyPrefix(ctx, userID) + qqBotBindSuccessReply, nil
+	return s.replyPrefix(ctx, userID) + renderQQBotTemplate(replies.BindSuccess, vars), nil
 }
 
 // HandleCheckIn 处理群内「签到」：为绑定账号执行当日签到并复用现有发奖/防重逻辑。
@@ -363,21 +408,22 @@ func (s *QQBotCheckInService) HandleCheckIn(ctx context.Context, event QQBotEven
 		return "", err
 	}
 	if binding == nil {
-		return formatQQBotBindGuide(qqBotBindPrefixFor(cfg)), nil
+		return renderQQBotTemplate(qqBotReplyTemplatesFor(cfg).BindGuide, qqBotReplyVars(cfg)), nil
 	}
 	prefix := s.replyPrefix(ctx, binding.UserID)
+	replies := qqBotReplyTemplatesFor(cfg)
 	status, points, err := s.checkIn.CheckInByBot(ctx, binding.UserID, ev.OpenID, ev.GroupOpenID)
 	if errors.Is(err, ErrAlreadyCheckedIn) {
 		status, err = s.checkIn.GetStatus(ctx, binding.UserID)
 		if err != nil {
 			return "", err
 		}
-		return prefix + formatQQBotAlreadyCheckedIn(status), nil
+		return prefix + formatQQBotAlreadyCheckedIn(replies, status), nil
 	}
 	if err != nil {
 		return "", err
 	}
-	return prefix + formatQQBotCheckInSuccess(status, points), nil
+	return prefix + formatQQBotCheckInSuccess(replies, status, points), nil
 }
 
 // HandleStatus 处理群内「查询 / 我的签到」：返回签到状态摘要与余额。
@@ -395,7 +441,7 @@ func (s *QQBotCheckInService) HandleStatus(ctx context.Context, event QQBotEvent
 		return "", err
 	}
 	if binding == nil {
-		return formatQQBotBindGuide(qqBotBindPrefixFor(cfg)), nil
+		return renderQQBotTemplate(qqBotReplyTemplatesFor(cfg).BindGuide, qqBotReplyVars(cfg)), nil
 	}
 	status, err := s.checkIn.GetStatus(ctx, binding.UserID)
 	if err != nil {
@@ -405,7 +451,7 @@ func (s *QQBotCheckInService) HandleStatus(ctx context.Context, event QQBotEvent
 	if err != nil {
 		return "", err
 	}
-	return s.replyPrefix(ctx, binding.UserID) + formatQQBotStatus(status, balance), nil
+	return s.replyPrefix(ctx, binding.UserID) + formatQQBotStatus(qqBotReplyTemplatesFor(cfg), status, balance), nil
 }
 
 // HandleBalance 处理群内「余额 / 查询余额」：严格只读，仅返回绑定账号的余额文案。
@@ -423,13 +469,16 @@ func (s *QQBotCheckInService) HandleBalance(ctx context.Context, event QQBotEven
 		return "", err
 	}
 	if binding == nil {
-		return formatQQBotBindGuide(qqBotBindPrefixFor(cfg)), nil
+		return renderQQBotTemplate(qqBotReplyTemplatesFor(cfg).BindGuide, qqBotReplyVars(cfg)), nil
 	}
 	balance, err := s.repo.GetUserBalance(ctx, binding.UserID)
 	if err != nil {
 		return "", err
 	}
-	return s.replyPrefix(ctx, binding.UserID) + fmt.Sprintf("当前账户余额：$%.2f", balance), nil
+	balanceReply := renderQQBotTemplate(qqBotReplyTemplatesFor(cfg).Balance, map[string]string{
+		"balance": fmt.Sprintf("%.2f", balance),
+	})
+	return s.replyPrefix(ctx, binding.UserID) + balanceReply, nil
 }
 
 // HandleUnbind 处理群内「解绑」：仅删除当前 openid 的绑定关系。
@@ -446,18 +495,19 @@ func (s *QQBotCheckInService) HandleUnbind(ctx context.Context, event QQBotEvent
 	if err != nil {
 		return "", err
 	}
+	replies := qqBotReplyTemplatesFor(cfg)
 	if binding == nil {
-		return qqBotUnbindNotFoundReply, nil
+		return replies.UnbindNotFound, nil
 	}
 	deleted, err := s.repo.DeleteBindingByUser(ctx, QQBotPlatformOfficial, binding.UserID)
 	if err != nil {
 		return "", err
 	}
 	if !deleted {
-		return qqBotUnbindNotFoundReply, nil
+		return replies.UnbindNotFound, nil
 	}
 	s.recordAudit(binding.UserID, "user.qq_unbind", ev)
-	return s.replyPrefix(ctx, binding.UserID) + qqBotUnbindSuccessReply, nil
+	return s.replyPrefix(ctx, binding.UserID) + replies.UnbindSuccess, nil
 }
 
 // replyPrefix 生成群回复前缀「【脱敏账号】」，身份查询失败时省略前缀以免影响主流程。
@@ -492,36 +542,36 @@ func isQQBotBindCode(code string) bool {
 	return true
 }
 
-func formatQQBotCheckInSuccess(status *CheckInStatus, points int64) string {
-	base := fmt.Sprintf("签到成功 +%d 积分，已连续 %d 天，累计获得 %d 积分（本月 %d 积分）", points, status.Streak, status.PointsEarned, status.MonthPoints)
-	if status.NextMilestone != nil {
-		return fmt.Sprintf("%s，再签 %d 天可领 %d 积分", base, status.DaysToNext, status.NextMilestone.Points)
-	}
-	return base + "，已解锁全部签到档位"
+func formatQQBotCheckInSuccess(replies QQBotReplyTemplates, status *CheckInStatus, points int64) string {
+	return renderQQBotTemplate(replies.CheckInSuccess, map[string]string{
+		"points":        strconv.FormatInt(points, 10),
+		"streak":        strconv.Itoa(status.Streak),
+		"points_earned": strconv.FormatInt(status.PointsEarned, 10),
+		"month_points":  strconv.FormatInt(status.MonthPoints, 10),
+		"next_hint":     qqBotNextHint(replies, status),
+	})
 }
 
-func formatQQBotAlreadyCheckedIn(status *CheckInStatus) string {
-	return fmt.Sprintf("今天已经签过啦，已连续 %d 天，明天再来～", status.Streak)
+func formatQQBotAlreadyCheckedIn(replies QQBotReplyTemplates, status *CheckInStatus) string {
+	return renderQQBotTemplate(replies.CheckInAlready, map[string]string{
+		"streak": strconv.Itoa(status.Streak),
+	})
 }
 
-func formatQQBotStatus(status *CheckInStatus, balance float64) string {
-	state := "今日未签到"
+func formatQQBotStatus(replies QQBotReplyTemplates, status *CheckInStatus, balance float64) string {
+	state := "未签到"
 	if status.CheckedToday {
-		state = "今日已签到"
+		state = "已签到"
 	}
-	parts := []string{
-		state,
-		fmt.Sprintf("连续 %d 天", status.Streak),
-		fmt.Sprintf("累计 %d 天", status.TotalDays),
-		fmt.Sprintf("本月 %d 天", status.MonthDays),
-	}
-	if status.NextMilestone != nil {
-		parts = append(parts, fmt.Sprintf("再签 %d 天可领 %d 积分", status.DaysToNext, status.NextMilestone.Points))
-	} else {
-		parts = append(parts, "已解锁全部签到档位")
-	}
-	parts = append(parts, fmt.Sprintf("积分 %d", status.PointsBalance), fmt.Sprintf("余额 $%.2f", balance))
-	return strings.Join(parts, " · ")
+	return renderQQBotTemplate(replies.Status, map[string]string{
+		"state":          state,
+		"streak":         strconv.Itoa(status.Streak),
+		"total_days":     strconv.Itoa(status.TotalDays),
+		"month_days":     strconv.Itoa(status.MonthDays),
+		"next_hint":      qqBotNextHint(replies, status),
+		"points_balance": strconv.FormatInt(status.PointsBalance, 10),
+		"balance":        fmt.Sprintf("%.2f", balance),
+	})
 }
 
 // recordAudit 记录机器人触发的绑定/解绑审计（审计服务不可用时静默跳过）。

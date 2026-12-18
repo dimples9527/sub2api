@@ -83,6 +83,7 @@ CREATE INDEX IF NOT EXISTS checkin_qq_bind_codes_user_idx
 
 - 校验：`bot_token` 去空白；`group_whitelist` 去空、去重、≤200 项；`cooldown_seconds` 0–60；`max_requests_per_minute` 1–120；`bind_code_ttl_minutes` 1–60；`enabled=true` 时要求 `bot_token` 非空且长度 ≥16。
 - 触发词校验：各类去空、去重、长度 ≤32 字符、每类 ≤20 个；跨动作不可重复；`checkin` 至少保留 1 个；`bind_prefix` 必填且不得与完整触发词相同（`bind_guide` 允许与 `bind_prefix` 相同）；`bind_guide` 是绑定引导触发词（命中后回复绑定步骤，不消耗绑定码，默认「绑定 / 怎么绑定 / 绑定教程」）；`status/balance/unbind` 允许留空表示停用该指令。旧配置缺少 `triggers`（零值）时回落默认触发词，升级行为不变；绑定引导文案会跟随配置的绑定前缀生成。
+- 回复模板校验（`replies`）：共 13 项模板（`bind_guide` / `bind_usage` / `bind_invalid` / `bind_success` / `bind_conflict` / `checkin_success` / `checkin_already` / `status` / `balance` / `unbind_success` / `unbind_not_found` / `next_milestone_hint` / `all_unlocked_hint`），单项去首尾空白后 ≤500 字符；留空或旧配置缺少该字段时逐项回落 `DefaultQQBotReplyTemplates()` 默认文案。支持占位符 `{prefix}`、`{checkin_trigger}`、`{points}`、`{streak}`、`{points_earned}`、`{month_points}`、`{total_days}`、`{month_days}`、`{days_to_next}`、`{next_points}`、`{next_hint}`、`{points_balance}`、`{balance}`、`{state}`；模板由 sub2api 单次替换渲染（不递归展开），网关不感知文案。`【脱敏账号】`前缀由服务端在模板结果前追加，未绑定引导与绑定码格式/无效提示不加前缀。
 - 管理端 GET 只返回 `bot_token_set: true/false`（不回显明文）；PUT 时 `bot_token` 为空表示保持原值，非空则覆盖。
 - 服务读取配置可加 10 秒内存缓存（后台保存后最迟 10 秒生效，可接受；或复用 SettingRepository 无缓存直接读，实现时按简单优先）。
 

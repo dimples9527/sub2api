@@ -275,6 +275,22 @@ export interface QQBotTriggerWords {
   bind_prefix: string
 }
 
+export interface QQBotReplyTemplates {
+  bind_guide: string
+  bind_usage: string
+  bind_invalid: string
+  bind_success: string
+  bind_conflict: string
+  checkin_success: string
+  checkin_already: string
+  status: string
+  balance: string
+  unbind_success: string
+  unbind_not_found: string
+  next_milestone_hint: string
+  all_unlocked_hint: string
+}
+
 export interface QQBotCheckInConfig {
   enabled: boolean
   bot_token_set?: boolean
@@ -284,6 +300,7 @@ export interface QQBotCheckInConfig {
   max_requests_per_minute: number
   bind_code_ttl_minutes: number
   triggers: QQBotTriggerWords
+  replies: QQBotReplyTemplates
 }
 
 /** 用户端：读取当前账号的 QQ 机器人绑定状态 */

@@ -106,13 +106,14 @@ func (h *QQBotCheckInHandler) GetAdminConfig(c *gin.Context) {
 }
 
 type qqBotConfigUpdateRequest struct {
-	Enabled              bool                      `json:"enabled"`
-	BotToken             string                    `json:"bot_token"`
-	GroupWhitelist       []string                  `json:"group_whitelist"`
-	CooldownSeconds      int                       `json:"cooldown_seconds"`
-	MaxRequestsPerMinute int                       `json:"max_requests_per_minute"`
-	BindCodeTTLMinutes   int                       `json:"bind_code_ttl_minutes"`
-	Triggers             service.QQBotTriggerWords `json:"triggers"`
+	Enabled              bool                        `json:"enabled"`
+	BotToken             string                      `json:"bot_token"`
+	GroupWhitelist       []string                    `json:"group_whitelist"`
+	CooldownSeconds      int                         `json:"cooldown_seconds"`
+	MaxRequestsPerMinute int                         `json:"max_requests_per_minute"`
+	BindCodeTTLMinutes   int                         `json:"bind_code_ttl_minutes"`
+	Triggers             service.QQBotTriggerWords   `json:"triggers"`
+	Replies              service.QQBotReplyTemplates `json:"replies"`
 }
 
 // UpdateAdminConfig 校验并保存 QQ 机器人配置；bot_token 留空表示保持原值。
@@ -139,6 +140,7 @@ func (h *QQBotCheckInHandler) UpdateAdminConfig(c *gin.Context) {
 		MaxRequestsPerMinute: req.MaxRequestsPerMinute,
 		BindCodeTTLMinutes:   req.BindCodeTTLMinutes,
 		Triggers:             req.Triggers,
+		Replies:              req.Replies,
 	})
 	if err != nil {
 		response.BadRequest(c, err.Error())
