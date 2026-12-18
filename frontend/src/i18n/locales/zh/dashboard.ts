@@ -58,7 +58,10 @@ export default {
     redeemCode: '兑换码',
     addBalanceWithCode: '使用兑换码充值',
     dailyCheckIn: '每日签到',
-    dailyCheckInDesc: '签到领 50–100 积分，可兑换余额'
+    dailyCheckInDesc: '签到领 50–100 积分，可兑换余额',
+    checkInStreak: '连续签到 {days} 天',
+    checkInPoints: '可用积分 {points}',
+    checkInCenter: '签到中心'
   },
 
   // Groups (shared)

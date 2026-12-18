@@ -58,7 +58,10 @@ export default {
     redeemCode: 'Redeem Code',
     addBalanceWithCode: 'Add balance with a code',
     dailyCheckIn: 'Daily Check-in',
-    dailyCheckInDesc: 'Earn 50–100 points to redeem for balance'
+    dailyCheckInDesc: 'Earn 50–100 points to redeem for balance',
+    checkInStreak: '{days}-day streak',
+    checkInPoints: '{points} points',
+    checkInCenter: 'Check-in Center'
   },
 
   // Groups (shared)
