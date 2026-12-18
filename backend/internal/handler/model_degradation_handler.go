@@ -129,6 +129,9 @@ type modelDegradationRunResponse struct {
 	// （填的是第三方上游 Key，或该 Key 未绑分组）。
 	GroupID   *int64 `json:"group_id,omitempty"`
 	GroupName string `json:"group_name"`
+	// GroupRateMultiplier 命中分组的当前倍率；历史墙据此排序并在分组上显示倍率。
+	// 未命中分组时为 0，前端靠 group_name 是否为空区分。
+	GroupRateMultiplier float64 `json:"group_rate_multiplier"`
 	// IsOwner 表示这条是不是当前登录者自己发起的。前端据此决定是否给「中止」入口，
 	// 后端 MarkRunCancelled 另有 user_id 过滤兜底，不依赖这个字段做鉴权。
 	IsOwner bool `json:"is_owner"`
@@ -533,6 +536,7 @@ func modelDegradationRunToResponse(run *service.ModelDegradationRun, viewerID in
 		OwnerEmail:           maskEmail(run.OwnerEmail),
 		GroupID:              run.GroupID,
 		GroupName:            run.GroupName,
+		GroupRateMultiplier:  run.GroupRateMultiplier,
 		IsOwner:              isOwner,
 		TriggerSource:        run.TriggerSource,
 		ScheduleID:           run.ScheduleID,

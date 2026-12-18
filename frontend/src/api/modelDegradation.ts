@@ -117,6 +117,8 @@ export interface ModelDegradationRun {
   group_name: string
   /** 命中的分组 ID；没识别出分组时后端不下发这个字段。 */
   group_id?: number
+  /** 命中分组的当前倍率（后端 JOIN groups 实时带出）；未命中分组时为 0。 */
+  group_rate_multiplier: number
   /** 这条是不是当前登录者自己发起的；非本人不给「中止」入口。 */
   is_owner: boolean
   /** 本轮来源：manual（手动）/ scheduled（定时鹈鹕测试）。 */

@@ -573,6 +573,8 @@
               @click="toggleGroupTag(opt.value)"
             >
               <span class="ma-group-tag-label">{{ opt.label }}</span>
+              <span v-if="opt.hasGroup" class="ma-group-tag-rate">{{ formatMultiplier(opt.rate) }}x</span>
+              <span class="ma-group-tag-count">{{ opt.count }}</span>
             </button>
           </div>
           <button type="button" class="ma-group-quick" @click="selectAllGroups">
@@ -625,6 +627,7 @@
               >
                 <Icon :name="expandedGroupKeys.has(group.key) ? 'chevronDown' : 'chevronRight'" size="sm" />
                 <h3 class="ma-group-name" :class="{ 'ma-group-name-hidden': group.hidden }">{{ group.label }}</h3>
+                <span v-if="group.hasGroup" class="ma-group-rate">{{ formatMultiplier(group.rate) }}x</span>
                 <span
                   v-if="group.hidden"
                   class="ma-group-hidden"
@@ -960,6 +963,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime, formatReasoningEffort } from '@/utils/format'
+import { formatMultiplier } from '@/utils/formatters'
 import ModelDegradationWave from './ModelDegradationWave.vue'
 import ModelDegradationMascot from './ModelDegradationMascot.vue'
 
@@ -1511,12 +1515,43 @@ const historyFilterOptions = computed<SelectOption[]>(() =>
 // 不会把各个第三方上游全堆进同一个「未知」桶。
 const GROUP_BUCKET_NONE = '__none__'
 
-const groupBucketOf = (run: ModelDegradationRun): { key: string; label: string } => {
-  if (run.group_name) return { key: 'g:' + run.group_name, label: run.group_name }
-  const host = run.base_url.replace(/^https?:\/\//i, '').split('/')[0]
-  if (host) return { key: 'u:' + host, label: host }
-  return { key: GROUP_BUCKET_NONE, label: t('modelDegradation.history.groupFilter.none') }
+interface HistoryGroupBucket {
+  key: string
+  label: string
+  /** 是否命中了平台分组；第三方上游桶 / 未识别桶没有倍率可显示。 */
+  hasGroup: boolean
+  /** 分组倍率；未命中分组的第三方上游桶为 0。免费分组也是 0，但会照常显示 0x。 */
+  rate: number
 }
+
+const groupBucketOf = (run: ModelDegradationRun): HistoryGroupBucket => {
+  if (run.group_name) {
+    return {
+      key: 'g:' + run.group_name,
+      label: run.group_name,
+      hasGroup: true,
+      rate: run.group_rate_multiplier ?? 0
+    }
+  }
+  const host = run.base_url.replace(/^https?:\/\//i, '').split('/')[0]
+  if (host) return { key: 'u:' + host, label: host, hasGroup: false, rate: 0 }
+  return {
+    key: GROUP_BUCKET_NONE,
+    label: t('modelDegradation.history.groupFilter.none'),
+    hasGroup: false,
+    rate: 0
+  }
+}
+
+// 分组按倍率升序排（与其他页面的倍率口径一致）；倍率相同按记录数倒序、
+// 再按名称稳定排序。标签栏与看板列共用，保证两处顺序一致。
+const compareHistoryGroupsByRate = (
+  a: { label: string; rate: number; count: number },
+  b: { label: string; rate: number; count: number }
+) =>
+  a.rate - b.rate ||
+  b.count - a.count ||
+  a.label.localeCompare(b.label, 'zh-CN')
 
 // 与后端 hidden host 的匹配口径一致：小写，去 scheme、路径、端口。
 const normalizedHostOf = (baseUrl: string): string => {
@@ -1570,20 +1605,36 @@ const hiddenBucketKeys = computed(() => {
 
 // 未命中分组的第三方上游记录（用户自己填别人地址测的）由后端按查看者过滤：
 // 普通用户只会收到自己发起的那些，管理员能收到全部。这里直接用接口返回的列表。
-// 分组多选：选项从已加载的历史现算，按记录条数倒序（最常测的排最上面）。
+// 分组多选：选项从已加载的历史现算，按分组倍率升序排（倍率相同的按记录数倒序）。
 // 与原来的单选相比，勾选决定「哪些组上墙」，展开窗口决定「哪些组的卡片铺开」，
 // 两者分开：勾选不限量，但只有最近操作的若干组展开，页面不会被撑爆。
-const historyGroupOptions = computed<{ value: string; label: string }[]>(() => {
-  const buckets = new Map<string, { label: string; count: number }>()
+const historyGroupOptions = computed<
+  { value: string; label: string; hasGroup: boolean; rate: number; count: number }[]
+>(() => {
+  const buckets = new Map<
+    string,
+    { label: string; hasGroup: boolean; rate: number; count: number }
+  >()
   for (const run of history.value) {
     const bucket = groupBucketOf(run)
     const entry = buckets.get(bucket.key)
     if (entry) entry.count += 1
-    else buckets.set(bucket.key, { label: bucket.label, count: 1 })
+    else {
+      buckets.set(bucket.key, {
+        label: bucket.label,
+        hasGroup: bucket.hasGroup,
+        rate: bucket.rate,
+        count: 1
+      })
+    }
   }
   return [...buckets.entries()]
-    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
-    .map(([value, entry]) => ({ value, label: entry.label }))
+    .sort((a, b) =>
+      a[1].rate - b[1].rate ||
+      b[1].count - a[1].count ||
+      a[1].label.localeCompare(b[1].label)
+    )
+    .map(([value, entry]) => ({ value, ...entry }))
 })
 
 const EXPAND_WINDOW_MIN = 1
@@ -1802,12 +1853,14 @@ const timelineDateTimeLabel = (value: string) => {
   return `${day} ${formatDateTime(value, { hour: '2-digit', minute: '2-digit', hour12: false })}`
 }
 
-// 按分组聚成若干节：节内保持时间倒序，节与节按组首次出现（即最近一次检测）
-// 的顺序排。组内卡片铺成自适应网格，不再横向滚动，也不需要时间节点/连线。
+// 按分组聚成若干节：节内保持时间倒序，节与节按倍率升序（与标签栏同口径）。
+// 组内卡片铺成自适应网格，不再横向滚动，也不需要时间节点/连线。
 const historyGroups = computed(() => {
   const sections: {
     key: string
     label: string
+    hasGroup: boolean
+    rate: number
     runs: ModelDegradationRun[]
     hidden: boolean
   }[] = []
@@ -1816,7 +1869,14 @@ const historyGroups = computed(() => {
     const bucket = groupBucketOf(run)
     let section = index.get(bucket.key)
     if (!section) {
-      section = { key: bucket.key, label: bucket.label, runs: [], hidden: false }
+      section = {
+        key: bucket.key,
+        label: bucket.label,
+        hasGroup: bucket.hasGroup,
+        rate: bucket.rate,
+        runs: [],
+        hidden: false
+      }
       index.set(bucket.key, section)
       sections.push(section)
     }
@@ -1824,7 +1884,12 @@ const historyGroups = computed(() => {
   }
   // 标记只看整组：配置按分组 ID / 主机名隐藏，同一节里若混入同名的其它分组也一并提示。
   for (const section of sections) section.hidden = isHiddenHistoryBucket(section.runs)
-  return sections
+  return sections.sort((a, b) =>
+    compareHistoryGroupsByRate(
+      { label: a.label, rate: a.rate, count: a.runs.length },
+      { label: b.label, rate: b.rate, count: b.runs.length }
+    )
+  )
 })
 
 /* ============ 检测历史：卡片封面与悬停详情 ============ */
@@ -4494,6 +4559,21 @@ onUnmounted(() => {
   text-overflow: ellipsis;
 }
 
+/* 分组倍率与记录数：数字用等宽字形，筛选时宽度不跳。 */
+.ma-group-tag-rate,
+.ma-group-tag-count {
+  flex: none;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.ma-group-tag-rate {
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--ma-seg-bg);
+}
+
 /* 管理员视角：普通用户看不到的分组桶（可见性隐藏 / 第三方上游仅本人可见）加删除线。 */
 .ma-group-tag.is-user-hidden .ma-group-tag-label {
   text-decoration: line-through;
@@ -4657,6 +4737,17 @@ onUnmounted(() => {
 
 /* 条数：小圆角胶囊，数字用等宽字形，筛选时宽度不跳。 */
 .ma-group-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ma-seg-bg);
+  color: var(--ma-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分组倍率：与条数同款胶囊，便于一眼比较各分组成本。 */
+.ma-group-rate {
+  flex: none;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--ma-seg-bg);

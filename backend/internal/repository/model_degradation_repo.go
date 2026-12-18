@@ -32,9 +32,13 @@ const modelDegradationRunColumns = `r.id, r.user_id, r.base_url, r.model_id, r.p
 // 共享历史：不按 user_id 过滤，谁都能读到全部记录（敏感字段由 handler 脱敏后再出网）。
 // LEFT JOIN 而不是 INNER JOIN —— 用户被软删后历史记录仍在，
 // 用 INNER JOIN 会让这些记录凭空消失。
-const modelDegradationRunSelect = `SELECT ` + modelDegradationRunColumns + `, COALESCE(u.email, '')
+// 分组倍率走实时 JOIN：分组可能改倍率 / 被删除，历史墙展示分组当前的倍率，
+// 不存快照。LEFT JOIN 保证第三方上游记录（group_id 为空）仍能查出来，倍率为 0。
+const modelDegradationRunSelect = `SELECT ` + modelDegradationRunColumns + `, COALESCE(u.email, ''),
+       COALESCE(g.rate_multiplier, 0)
 FROM model_audit_runs r
-LEFT JOIN users u ON u.id = r.user_id`
+LEFT JOIN users u ON u.id = r.user_id
+LEFT JOIN groups g ON g.id = r.group_id`
 
 const modelDegradationItemColumns = `id, run_id, task_type, task_key, prompt, expected, response,
        passed, verdict, detail, source_hash, duration_ms, created_at`
@@ -270,7 +274,7 @@ ORDER BY r.created_at DESC, r.id DESC`,
 	return runs, nil
 }
 
-// scanModelDegradationRun 按 modelDegradationRunColumns + owner email 的固定列序扫描一行。
+// scanModelDegradationRun 按 modelDegradationRunColumns + owner email + 分组倍率 的固定列序扫描一行。
 // GetRun 与列表查询共用，避免新增列时两处 Scan 顺序漏改。
 func scanModelDegradationRun(scanner interface {
 	Scan(dest ...any) error
@@ -307,6 +311,7 @@ func scanModelDegradationRun(scanner interface {
 		&run.RoundID,
 		&run.FailureCategory,
 		&run.OwnerEmail,
+		&run.GroupRateMultiplier,
 	); err != nil {
 		return nil, err
 	}
