@@ -331,13 +331,13 @@ func TestCheckInLeaderboardMasksUserAndShowsPoints(t *testing.T) {
 	if len(board.Entries) != 3 {
 		t.Fatalf("entries = %d, want 3", len(board.Entries))
 	}
-	if board.Entries[0].Name != "3185****208@qq.com" || board.Entries[0].Points != 980 || !board.Entries[0].IsMe {
+	if board.Entries[0].Name != "3***@q***" || board.Entries[0].Points != 980 || !board.Entries[0].IsMe {
 		t.Fatalf("unexpected first entry: %+v", board.Entries[0])
 	}
-	if board.Entries[1].Name != "zh****un" || board.Entries[1].Points != 600 {
+	if board.Entries[1].Name != "z***" || board.Entries[1].Points != 600 {
 		t.Fatalf("unexpected username masked entry: %+v", board.Entries[1])
 	}
-	if board.Entries[2].Name != "用户 3" || board.Entries[2].Points != 140 {
+	if board.Entries[2].Name != "用户***" || board.Entries[2].Points != 140 {
 		t.Fatalf("unexpected fallback entry: %+v", board.Entries[2])
 	}
 
@@ -351,25 +351,25 @@ func TestCheckInLeaderboardMasksUserAndShowsPoints(t *testing.T) {
 }
 
 func TestMaskCheckInEmailAndIdentifier(t *testing.T) {
-	if got := maskCheckInEmail("31851233208@qq.com"); got != "3185****208@qq.com" {
+	if got := maskCheckInEmail("31851233208@qq.com"); got != "3***@q***" {
 		t.Fatalf("mask email = %q", got)
 	}
-	if got := maskCheckInEmail("ab@example.com"); got != "a****b@example.com" {
+	if got := maskCheckInEmail("ab@example.com"); got != "a***@e***" {
 		t.Fatalf("mask short email = %q", got)
 	}
-	if got := maskCheckInEmail("not-an-email"); got != "" && got == "not-an-email" {
+	if got := maskCheckInEmail("not-an-email"); got != "n***" {
 		t.Fatalf("invalid email should be masked: %q", got)
 	}
 	if got := maskCheckInEmail(""); got != "" {
 		t.Fatalf("empty email = %q", got)
 	}
-	if got := maskCheckInIdentifier("zhongyijun"); got != "zh****un" {
+	if got := maskCheckInIdentifier("zhongyijun"); got != "z***" {
 		t.Fatalf("mask username = %q", got)
 	}
-	if got := maskCheckInIdentifier("bob"); got != "b****b" {
+	if got := maskCheckInIdentifier("bob"); got != "b***" {
 		t.Fatalf("mask short username = %q", got)
 	}
-	if got := maskCheckInIdentifier("x"); got != "x****" {
+	if got := maskCheckInIdentifier("x"); got != "*" {
 		t.Fatalf("mask single username = %q", got)
 	}
 }

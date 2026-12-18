@@ -145,20 +145,20 @@ function loadRecords(userId: number): string[] {
   return defaultRecords()
 }
 
-// 服务端不可用时使用的脱敏示例榜单
+// 服务端不可用时使用的脱敏示例榜单（与服务端一致：最多只保留首字符）
 const SAMPLE_LEADERS: Array<Omit<LeaderboardEntry, 'rank' | 'isMe'>> = [
-  { name: '3185****208@qq.com', total: 47, month: 18, points: 4820, streak: 3 },
-  { name: '1056****790@qq.com', total: 45, month: 17, points: 4510, streak: 3 },
-  { name: '1394****505@qq.com', total: 44, month: 16, points: 4320, streak: 3 },
-  { name: '1238****808@qq.com', total: 41, month: 15, points: 3980, streak: 3 },
-  { name: '3390****784@qq.com', total: 38, month: 14, points: 3610, streak: 3 },
-  { name: 'jesse.****@qq.com', total: 35, month: 13, points: 3250, streak: 3 },
-  { name: 'mia.h****@qq.com', total: 33, month: 12, points: 3050, streak: 2 },
-  { name: '1389****963@qq.com', total: 31, month: 11, points: 2840, streak: 2 },
-  { name: 'john.s****@gmail.com', total: 28, month: 10, points: 2520, streak: 2 },
-  { name: '159****6789', total: 25, month: 9, points: 2200, streak: 1 },
-  { name: '186****0246', total: 22, month: 8, points: 1870, streak: 1 },
-  { name: '133****9012', total: 19, month: 7, points: 1540, streak: 1 }
+  { name: '3***@q***', total: 47, month: 18, points: 4820, streak: 3 },
+  { name: '1***@q***', total: 45, month: 17, points: 4510, streak: 3 },
+  { name: '1***@q***', total: 44, month: 16, points: 4320, streak: 3 },
+  { name: '1***@q***', total: 41, month: 15, points: 3980, streak: 3 },
+  { name: '3***@q***', total: 38, month: 14, points: 3610, streak: 3 },
+  { name: 'j***', total: 35, month: 13, points: 3250, streak: 3 },
+  { name: 'm***', total: 33, month: 12, points: 3050, streak: 2 },
+  { name: '1***@q***', total: 31, month: 11, points: 2840, streak: 2 },
+  { name: 'j***@g***', total: 28, month: 10, points: 2520, streak: 2 },
+  { name: '1***', total: 25, month: 9, points: 2200, streak: 1 },
+  { name: '1***', total: 22, month: 8, points: 1870, streak: 1 },
+  { name: '1***', total: 19, month: 7, points: 1540, streak: 1 }
 ]
 
 export function useCheckIn() {

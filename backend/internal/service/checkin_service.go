@@ -415,17 +415,35 @@ func formatCheckInUserName(userID int64) string {
 	return fmt.Sprintf("用户 %d", userID)
 }
 
-// maskCheckInUserName 生成榜单展示名：优先脱敏邮箱，其次脱敏用户名，都为空时回退「用户 ID」。
-func maskCheckInUserName(identity CheckInUserIdentity, userID int64) string {
+// maskCheckInUserName 生成榜单展示名：优先脱敏邮箱，其次脱敏用户名。
+// 榜单为公开可见区域，账号信息一律只保留首字符；无可用身份时回退固定占位，不回显用户 ID。
+func maskCheckInUserName(identity CheckInUserIdentity, _ int64) string {
 	if masked := maskCheckInEmail(identity.Email); masked != "" {
 		return masked
 	}
 	if masked := maskCheckInIdentifier(identity.Username); masked != "" {
 		return masked
 	}
-	return formatCheckInUserName(userID)
+	return maskCheckInFallbackName
 }
 
+// maskCheckInFallbackName 是公开榜单/群回复在无邮箱与用户名时的占位名称。
+// 不得包含用户 ID 等可定位到具体账号的信息。
+const maskCheckInFallbackName = "用户***"
+
+// maskCheckInSegment 对账号信息片段做严格脱敏：最多只保留首字符，其余全部以 *** 替代。
+func maskCheckInSegment(raw string) string {
+	runes := []rune(strings.TrimSpace(raw))
+	if len(runes) == 0 {
+		return ""
+	}
+	if len(runes) == 1 {
+		return "*"
+	}
+	return string(runes[:1]) + "***"
+}
+
+// maskCheckInEmail 对邮箱做严格脱敏：本地部分与域名都只保留首字符，例如 3185****208@qq.com -> 3***@q***。
 func maskCheckInEmail(raw string) string {
 	email := strings.TrimSpace(raw)
 	if email == "" {
@@ -435,36 +453,21 @@ func maskCheckInEmail(raw string) string {
 	if at <= 0 {
 		return maskCheckInIdentifier(email)
 	}
-	local := []rune(email[:at])
-	domain := email[at:]
-	var masked string
-	switch {
-	case len(local) >= 8:
-		masked = string(local[:4]) + "****" + string(local[len(local)-3:])
-	case len(local) >= 4:
-		masked = string(local[:2]) + "****" + string(local[len(local)-1:])
-	case len(local) >= 2:
-		masked = string(local[:1]) + "****" + string(local[len(local)-1:])
-	default:
-		masked = "*"
+	local := maskCheckInSegment(email[:at])
+	domain := maskCheckInSegment(email[at+1:])
+	if domain == "" {
+		return local
 	}
-	return masked + domain
+	return local + "@" + domain
 }
 
+// maskCheckInIdentifier 对用户名/标识做严格脱敏：最多只保留首字符，例如 zhongyijun -> z***。
 func maskCheckInIdentifier(raw string) string {
 	name := strings.TrimSpace(raw)
 	if name == "" {
 		return ""
 	}
-	runes := []rune(name)
-	switch {
-	case len(runes) >= 6:
-		return string(runes[:2]) + "****" + string(runes[len(runes)-2:])
-	case len(runes) >= 3:
-		return string(runes[:1]) + "****" + string(runes[len(runes)-1:])
-	default:
-		return string(runes[:1]) + "****"
-	}
+	return maskCheckInSegment(name)
 }
 
 // recordCheckInAudit 记录签到发积分审计；审计服务不可用时静默跳过。

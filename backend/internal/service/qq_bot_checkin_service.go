@@ -519,15 +519,16 @@ func (s *QQBotCheckInService) replyPrefix(ctx context.Context, userID int64) str
 	return "【" + qqBotReplyName(identity, userID) + "】"
 }
 
-// qqBotReplyName 优先展示脱敏用户名，其次脱敏邮箱，都为空时回退「用户 ID」。
-func qqBotReplyName(identity CheckInUserIdentity, userID int64) string {
+// qqBotReplyName 优先展示脱敏用户名，其次脱敏邮箱；群消息公开可见，最多只保留首字符，
+// 都为空时使用固定占位，不回显用户 ID。
+func qqBotReplyName(identity CheckInUserIdentity, _ int64) string {
 	if masked := maskCheckInIdentifier(identity.Username); masked != "" {
 		return masked
 	}
 	if masked := maskCheckInEmail(identity.Email); masked != "" {
 		return masked
 	}
-	return formatCheckInUserName(userID)
+	return maskCheckInFallbackName
 }
 
 func isQQBotBindCode(code string) bool {

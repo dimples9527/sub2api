@@ -257,7 +257,7 @@ func TestQQBotBindCodeAndBindFlow(t *testing.T) {
 		t.Fatalf("wrong code reply=%q err=%v", reply, err)
 	}
 	// 正确绑定。
-	if reply, err := svc.HandleBind(ctx, ev, second.Code); err != nil || reply != "【zh****un】绑定成功！之后在群里发送「签到」即可自动签到" {
+	if reply, err := svc.HandleBind(ctx, ev, second.Code); err != nil || reply != "【z***】绑定成功！之后在群里发送「签到」即可自动签到" {
 		t.Fatalf("bind reply=%q err=%v", reply, err)
 	}
 	binding, err := repo.GetBindingByOpenID(ctx, QQBotPlatformOfficial, "OPENID_A")
@@ -275,7 +275,7 @@ func TestQQBotBindCodeAndBindFlow(t *testing.T) {
 	}
 
 	// 群内解绑。
-	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != "【zh****un】"+qqBotUnbindSuccessReply {
+	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != "【z***】"+qqBotUnbindSuccessReply {
 		t.Fatalf("unbind reply=%q err=%v", reply, err)
 	}
 	if binding, _ := repo.GetBindingByOpenID(ctx, QQBotPlatformOfficial, "OPENID_A"); binding != nil {
@@ -331,7 +331,7 @@ func TestQQBotCheckInFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandleCheckIn: %v", err)
 	}
-	if !strings.HasPrefix(reply, "【al****ng】") || !strings.Contains(reply, "签到成功 +50 积分") || !strings.Contains(reply, "已连续 1 天") || !strings.Contains(reply, "累计获得 50 积分") || !strings.Contains(reply, "再签 6 天可领 600 积分") {
+	if !strings.HasPrefix(reply, "【a***】") || !strings.Contains(reply, "签到成功 +50 积分") || !strings.Contains(reply, "已连续 1 天") || !strings.Contains(reply, "累计获得 50 积分") || !strings.Contains(reply, "再签 6 天可领 600 积分") {
 		t.Fatalf("unexpected check-in reply: %q", reply)
 	}
 
@@ -346,7 +346,7 @@ func TestQQBotCheckInFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandleCheckIn repeat: %v", err)
 	}
-	if !strings.HasPrefix(reply, "【al****ng】") || !strings.Contains(reply, "今天已经签过啦") || !strings.Contains(reply, "已连续 1 天") {
+	if !strings.HasPrefix(reply, "【a***】") || !strings.Contains(reply, "今天已经签过啦") || !strings.Contains(reply, "已连续 1 天") {
 		t.Fatalf("unexpected already-checked reply: %q", reply)
 	}
 	if len(drainQQBotAudit(audit)) != 0 {
@@ -380,7 +380,7 @@ func TestQQBotStatusAndBalanceFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandleBalance: %v", err)
 	}
-	if reply != "【3185****208@qq.com】当前账户余额：$12.34" {
+	if reply != "【3***@q***】当前账户余额：$12.34" {
 		t.Fatalf("unexpected balance reply: %q", reply)
 	}
 	if repo.balanceQueries != 1 {
@@ -391,7 +391,7 @@ func TestQQBotStatusAndBalanceFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HandleStatus: %v", err)
 	}
-	if !strings.HasPrefix(reply, "【3185****208@qq.com】") {
+	if !strings.HasPrefix(reply, "【3***@q***】") {
 		t.Fatalf("status reply %q missing account prefix", reply)
 	}
 	for _, expect := range []string{"今日未签到", "连续 0 天", "累计 0 天", "本月 0 天", "余额 $12.34", "可领"} {
@@ -719,7 +719,7 @@ func TestQQBotReplyTemplatesConfig(t *testing.T) {
 		t.Fatalf("bind invalid reply=%q err=%v", reply, err)
 	}
 	// 91 号用户已绑定，先解绑再重新绑定以覆盖成功文案。
-	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != "【al****ng】解绑完成" {
+	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != "【a***】解绑完成" {
 		t.Fatalf("unbind reply=%q err=%v", reply, err)
 	}
 	if reply, err := svc.HandleUnbind(ctx, ev); err != nil || reply != "未绑定" {
@@ -729,19 +729,19 @@ func TestQQBotReplyTemplatesConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBindCode: %v", err)
 	}
-	if reply, err := svc.HandleBind(ctx, ev, code.Code); err != nil || reply != "【al****ng】绑定完成[打卡]" {
+	if reply, err := svc.HandleBind(ctx, ev, code.Code); err != nil || reply != "【a***】绑定完成[打卡]" {
 		t.Fatalf("bind success reply=%q err=%v", reply, err)
 	}
-	if reply, err := svc.HandleCheckIn(ctx, ev); err != nil || reply != "【al****ng】成功50/1/50/50/还差6天得600" {
+	if reply, err := svc.HandleCheckIn(ctx, ev); err != nil || reply != "【a***】成功50/1/50/50/还差6天得600" {
 		t.Fatalf("checkin success reply=%q err=%v", reply, err)
 	}
-	if reply, err := svc.HandleCheckIn(ctx, ev); err != nil || reply != "【al****ng】重复1" {
+	if reply, err := svc.HandleCheckIn(ctx, ev); err != nil || reply != "【a***】重复1" {
 		t.Fatalf("checkin repeat reply=%q err=%v", reply, err)
 	}
-	if reply, err := svc.HandleStatus(ctx, ev); err != nil || reply != "【al****ng】状态已签到|1|1|1|还差6天得600|50|12.34" {
+	if reply, err := svc.HandleStatus(ctx, ev); err != nil || reply != "【a***】状态已签到|1|1|1|还差6天得600|50|12.34" {
 		t.Fatalf("status reply=%q err=%v", reply, err)
 	}
-	if reply, err := svc.HandleBalance(ctx, ev); err != nil || reply != "【al****ng】余额[12.34]" {
+	if reply, err := svc.HandleBalance(ctx, ev); err != nil || reply != "【a***】余额[12.34]" {
 		t.Fatalf("balance reply=%q err=%v", reply, err)
 	}
 	// 冲突文案。
@@ -786,13 +786,13 @@ func TestQQBotReplyTemplateRenderOnce(t *testing.T) {
 }
 
 func TestQQBotReplyNameFallback(t *testing.T) {
-	if got := qqBotReplyName(CheckInUserIdentity{Username: "zhongyijun", Email: "31851233208@qq.com"}, 7); got != "zh****un" {
+	if got := qqBotReplyName(CheckInUserIdentity{Username: "zhongyijun", Email: "31851233208@qq.com"}, 7); got != "z***" {
 		t.Fatalf("username priority = %q", got)
 	}
-	if got := qqBotReplyName(CheckInUserIdentity{Email: "31851233208@qq.com"}, 7); got != "3185****208@qq.com" {
+	if got := qqBotReplyName(CheckInUserIdentity{Email: "31851233208@qq.com"}, 7); got != "3***@q***" {
 		t.Fatalf("email fallback = %q", got)
 	}
-	if got := qqBotReplyName(CheckInUserIdentity{}, 7); got != "用户 7" {
+	if got := qqBotReplyName(CheckInUserIdentity{}, 7); got != "用户***" {
 		t.Fatalf("id fallback = %q", got)
 	}
 }
