@@ -194,9 +194,11 @@ func (r *checkInRepository) RedeemPoints(
 		return 0, 0, 0, err
 	}
 
+	// lib/pq 以未知类型发送参数；直接写 -$2 会因负号操作符重载歧义触发
+	// "operator is not unique: - unknown"，必须显式 cast 为 bigint。
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO checkin_point_ledger (user_id, delta, balance_after, kind, ref, amount)
-		VALUES ($1, -$2, $3, 'redeem', $4, ($2::numeric / $5::numeric))
+		VALUES ($1, -($2::bigint), $3, 'redeem', $4, ($2::numeric / $5::numeric))
 	`, userID, points, after, ref, pointsPerUnit); err != nil {
 		return 0, 0, 0, err
 	}

@@ -79,10 +79,11 @@ func (r *checkInRepository) MakeupCheckIn(
 	}
 
 	// 写积分流水（补签扣减）
+	// lib/pq 参数需显式类型，裸 -$2 会报 "operator is not unique: - unknown"。
 	ref := "makeup-" + date
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO checkin_point_ledger (user_id, delta, balance_after, kind, ref)
-		VALUES ($1, -$2, $3, 'makeup', $4)
+		VALUES ($1, -($2::bigint), $3, 'makeup', $4)
 	`, userID, cost, balanceAfter, ref); err != nil {
 		return result, err
 	}
