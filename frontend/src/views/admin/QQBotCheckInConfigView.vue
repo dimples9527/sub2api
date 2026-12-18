@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-[900px] space-y-6">
+    <div class="mx-auto max-w-[1300px] space-y-6">
       <div class="card p-6">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
