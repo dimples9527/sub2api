@@ -2749,17 +2749,23 @@ const handleStart = async () => {
     )
     return
   }
-  if (selectedQuestions.value.length === 0) {
+  const questions = selectedQuestions.value
+  if (questions.length === 0) {
     appStore.showError(t('modelDegradation.errors.needQuestion'))
     return
   }
   // 逻辑题靠「回答里出现期望数字」判分，自定义题漏填期望答案就没法判，先拦在本地。
-  if (customEnabled.logic && customPrompt.logic.trim() && !customExpected.value.trim()) {
+  // 只按本次实际提交的题目判断：页签切走后，逻辑题页签里保留的自定义状态不该
+  // 拦住生成题检测。
+  if (
+    questions.some(
+      (question) =>
+        question.task_type === 'logic' && !question.key?.trim() && !question.expected?.trim()
+    )
+  ) {
     appStore.showError(t('modelDegradation.errors.needCustomExpected'))
     return
   }
-
-  const questions = selectedQuestions.value
 
   running.value = true
   currentRun.value = null
