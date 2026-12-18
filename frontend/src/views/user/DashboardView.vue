@@ -59,7 +59,10 @@
         <UserDashboardStats :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas" />
         <UserDashboardCharts v-model:startDate="startDate" v-model:endDate="endDate" v-model:granularity="granularity" :loading="loadingCharts" :trend="trendData" :models="modelStats" @dateRangeChange="loadCharts" @granularityChange="loadCharts" @refresh="refreshAll" />
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div class="lg:col-span-2"><UserDashboardRecentUsage :data="recentUsage" :loading="loadingUsage" /></div>
+          <div class="space-y-6 lg:col-span-2">
+            <LeaderboardPodiumPanel v-if="canViewLeaderboards" />
+            <UserDashboardRecentUsage :data="recentUsage" :loading="loadingUsage" />
+          </div>
           <div class="lg:col-span-1"><UserDashboardQuickActions /></div>
         </div>
       </template>
@@ -83,6 +86,8 @@ import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.v
 import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue';
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue';
 import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue';
+import LeaderboardPodiumPanel from '@/features/leaderboard/LeaderboardPodiumPanel.vue';
+import { useLeaderboardAccess } from '@/features/leaderboard/access';
 import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types';
 import { getMyPlatformQuotas } from '@/api/user';
 import { formatDateLocalInput } from '@/utils/format';
@@ -91,6 +96,7 @@ const router = useRouter();
 const { t } = useI18n();
 const authStore = useAuthStore();
 const appStore = useAppStore();
+const { canViewLeaderboards, ensureLeaderboardAccessLoaded } = useLeaderboardAccess();
 const user = computed(() => authStore.user)
 const stats = ref<UserStatsType | null>(null); const loading = ref(false); const loadingUsage = ref(false); const loadingCharts = ref(false)
 const trendData = ref<TrendDataPoint[]>([]); const modelStats = ref<ModelStat[]>([]); const recentUsage = ref<UsageLog[]>([])
@@ -126,5 +132,5 @@ const handleCheckIn = async () => {
 }
 const refreshAll = () => { loadStats(); loadCharts(); loadRecent(); loadPlatformQuotas(); loadCheckinStatus() }
 
-onMounted(() => { refreshAll() })
+onMounted(() => { refreshAll(); void ensureLeaderboardAccessLoaded() })
 </script>

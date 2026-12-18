@@ -11,6 +11,11 @@ export default {
     myRechargeRank: 'My recharge rank',
     myTotalRecharged: 'My total recharged',
     me: 'Me',
+    dashboard: {
+      title: 'Top 3 leaderboard',
+      subtitle: 'Top users across check-in, recharge and points boards',
+      viewAll: 'View full leaderboard'
+    },
     settings: {
       title: 'Leaderboard settings',
       description: 'Manage leaderboard page access and display rules in one place.'

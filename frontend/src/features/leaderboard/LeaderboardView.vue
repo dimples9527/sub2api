@@ -70,40 +70,14 @@
             </div>
           </div>
 
-          <div v-if="board.entries.length" class="podium-stage mt-4">
-            <template v-for="slot in board.podium" :key="slot.rank">
-              <div
-                v-if="slot.entry"
-                class="podium-col"
-                :class="[`podium-place-${slot.rank}`, { 'is-me': slot.entry.isMe }]"
-                :aria-label="`${t('leaderboard.columns.rank')} ${slot.rank}`"
-              >
-                <div class="podium-winner">
-                  <span v-if="slot.rank === 1" class="podium-crown">👑</span>
-                  <span v-else class="podium-crown-space"></span>
-                  <span class="podium-medal" :class="`podium-medal-${slot.rank}`">{{ slot.rank }}</span>
-                  <p class="podium-name-row">
-                    <span class="podium-name" :title="slot.entry.name">{{ slot.entry.name }}</span>
-                    <span v-if="slot.entry.isMe" class="me-badge">{{ t('leaderboard.me') }}</span>
-                  </p>
-                  <p
-                    class="podium-points tabular-nums"
-                    :class="{ 'is-amount': board.isAmount }"
-                    :title="formatBoardValue(board, slot.entry.points)"
-                  >
-                    {{ formatBoardValue(board, slot.entry.points) }}
-                  </p>
-                  <p class="podium-label">{{ board.valueLabel }}</p>
-                </div>
-                <div class="podium-block" :class="`podium-block-${slot.rank}`">
-                  <span class="podium-block-top"></span>
-                  <span class="podium-block-side"></span>
-                  <span class="podium-block-num">{{ slot.rank }}</span>
-                </div>
-              </div>
-              <div v-else class="podium-col podium-empty" aria-hidden="true"></div>
-            </template>
-          </div>
+          <LeaderboardPodium
+            v-if="board.entries.length"
+            class="mt-4"
+            :entries="board.entries"
+            :value-label="board.valueLabel"
+            :is-amount="board.isAmount"
+            :format-value="formatValueFor(board)"
+          />
 
           <div
             v-if="board.restEntries.length"
@@ -173,18 +147,13 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { LEADERBOARD_LIMIT, useLeaderboards, type LeaderboardEntry } from './useLeaderboards'
+import LeaderboardPodium from './LeaderboardPodium.vue'
 
 type BoardKey = 'week' | 'month' | 'recharge' | 'points'
-
-interface PodiumSlot {
-  rank: number
-  entry: LeaderboardEntry | null
-}
 
 interface LeaderboardBoard {
   key: BoardKey
   entries: LeaderboardEntry[]
-  podium: PodiumSlot[]
   restEntries: LeaderboardEntry[]
   hasMe: boolean
   myRank: number
@@ -223,14 +192,10 @@ const {
 
 const leaderboardLimit = LEADERBOARD_LIMIT
 
-function createBoard(options: Omit<LeaderboardBoard, 'podium' | 'restEntries' | 'hasMe'>): LeaderboardBoard {
+function createBoard(options: Omit<LeaderboardBoard, 'restEntries' | 'hasMe'>): LeaderboardBoard {
   const entries = options.entries
   return {
     ...options,
-    podium: [2, 1, 3].map((rank) => ({
-      rank,
-      entry: entries.find((entry) => entry.rank === rank) ?? null
-    })),
     restEntries: entries.filter((entry) => entry.rank > 3),
     hasMe: entries.some((entry) => entry.isMe)
   }
@@ -308,6 +273,8 @@ const formatBoardValue = (board: LeaderboardBoard, value: number) => {
   }
   return Number(value || 0).toLocaleString()
 }
+
+const formatValueFor = (board: LeaderboardBoard) => (value: number) => formatBoardValue(board, value)
 
 const boardDaysLabel = (board: LeaderboardBoard, days: number) => {
   if (board.key === 'week') {
@@ -532,76 +499,6 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   background: var(--lb-accent-soft);
 }
 
-/* 领奖台（与签到中心榜单保持一致的立体台阶样式） */
-.podium-stage {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: end;
-  gap: 4px;
-  padding: 4px 2px 0;
-}
-
-.podium-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.podium-winner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  margin-bottom: 8px;
-}
-
-.podium-crown,
-.podium-crown-space {
-  height: 26px;
-  font-size: 22px;
-  line-height: 26px;
-}
-
-.podium-medal {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
-  border: 2px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14);
-}
-
-.podium-medal-1 { background: linear-gradient(145deg, #ffd977, #e8932a); width: 40px; height: 40px; font-size: 17px; }
-.podium-medal-2 { background: linear-gradient(145deg, #dfe4ee, #909aae); }
-.podium-medal-3 { background: linear-gradient(145deg, #e8b98f, #b5764a); }
-
-.podium-name-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  margin-top: 6px;
-  max-width: 100%;
-}
-
-.podium-name {
-  min-width: 0;
-  max-width: 100%;
-  font-size: 11px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .me-badge {
   display: inline-flex;
   align-items: center;
@@ -614,91 +511,6 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
-}
-
-.podium-points {
-  margin-top: 1px;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--lb-accent);
-}
-
-.podium-points.is-amount {
-  max-width: 100%;
-  font-size: 13px;
-  color: var(--lb-amber);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.podium-label {
-  font-size: 10px;
-  opacity: 0.55;
-  line-height: 1.2;
-}
-
-.podium-block {
-  position: relative;
-  width: calc(100% - 10px);
-  border-radius: 4px 4px 0 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 8px;
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 22px;
-  font-weight: 700;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-}
-
-.podium-block-top {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 16px;
-  transform: skewX(-42deg);
-  transform-origin: left bottom;
-  border-radius: 4px 4px 0 0;
-}
-
-.podium-block-side {
-  position: absolute;
-  right: -10px;
-  top: -8px;
-  width: 10px;
-  transform: skewY(-42deg);
-  transform-origin: left top;
-  border-radius: 0 4px 0 0;
-}
-
-.podium-block-num { position: relative; z-index: 1; }
-
-.podium-place-1 .podium-block { height: 96px; }
-.podium-place-1 .podium-block .podium-block-side { height: 96px; }
-.podium-place-2 .podium-block { height: 72px; }
-.podium-place-2 .podium-block .podium-block-side { height: 72px; }
-.podium-place-3 .podium-block { height: 56px; }
-.podium-place-3 .podium-block .podium-block-side { height: 56px; }
-
-.podium-block-1 { background: linear-gradient(180deg, #ffd977, #e8932a 60%, #c9761c); }
-.podium-block-1 .podium-block-top { background: linear-gradient(180deg, #ffe9a8, #ffd977); }
-.podium-block-1 .podium-block-side { background: linear-gradient(180deg, #d98f2e, #a85f12); }
-.podium-block-2 { background: linear-gradient(180deg, #e6eaf2, #a6b0c2 60%, #8792a6); }
-.podium-block-2 .podium-block-top { background: linear-gradient(180deg, #fbfcff, #e6eaf2); }
-.podium-block-2 .podium-block-side { background: linear-gradient(180deg, #9aa5b8, #6f7a8f); }
-.podium-block-3 { background: linear-gradient(180deg, #eec29c, #c18155 60%, #a2663f); }
-.podium-block-3 .podium-block-top { background: linear-gradient(180deg, #f7dcc2, #eec29c); }
-.podium-block-3 .podium-block-side { background: linear-gradient(180deg, #b5764a, #8a5230); }
-
-.podium-col.is-me .podium-name {
-  color: var(--lb-accent);
-  text-decoration: underline;
-}
-
-.podium-empty {
-  min-height: 1px;
 }
 
 .my-rank {

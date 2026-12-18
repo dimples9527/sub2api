@@ -11,6 +11,11 @@ export default {
     myRechargeRank: '我的充值排名',
     myTotalRecharged: '我的累计充值',
     me: '我',
+    dashboard: {
+      title: '排行榜前三名',
+      subtitle: '签到、充值与积分榜单的前列用户',
+      viewAll: '查看完整排行榜'
+    },
     settings: {
       title: '排行榜设置',
       description: '统一管理排行榜页面的访问权限与榜单展示规则。'
