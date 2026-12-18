@@ -57,10 +57,11 @@
           v-for="board in boards"
           :key="board.key"
           class="lb-panel flex min-w-0 flex-col p-4"
+          :class="`tone-${board.key}`"
         >
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
-              <h2 class="flex items-center gap-2 text-sm font-semibold">
+              <h2 class="tone-board flex items-center gap-2 text-sm font-semibold">
                 <Icon name="trophy" size="sm" :class="board.iconClass" />
                 {{ board.title }}
               </h2>
@@ -208,8 +209,8 @@ const boards = computed<LeaderboardBoard[]>(() => [
     myDays: 0,
     showDays: false,
     isAmount: true,
-    iconClass: 'tone-amber',
-    valueClass: 'tone-amber',
+    iconClass: 'tone-board',
+    valueClass: 'tone-board',
     title: t('leaderboard.week.title'),
     subtitle: t('leaderboard.week.subtitle'),
     valueLabel: t('leaderboard.week.valueLabel'),
@@ -223,8 +224,8 @@ const boards = computed<LeaderboardBoard[]>(() => [
     myDays: 0,
     showDays: false,
     isAmount: true,
-    iconClass: 'tone-amber',
-    valueClass: 'tone-amber',
+    iconClass: 'tone-board',
+    valueClass: 'tone-board',
     title: t('leaderboard.month.title'),
     subtitle: t('leaderboard.month.subtitle'),
     valueLabel: t('leaderboard.month.valueLabel'),
@@ -238,8 +239,8 @@ const boards = computed<LeaderboardBoard[]>(() => [
     myDays: 0,
     showDays: false,
     isAmount: true,
-    iconClass: 'tone-amber',
-    valueClass: 'tone-amber',
+    iconClass: 'tone-board',
+    valueClass: 'tone-board',
     title: t('leaderboard.recharge.title'),
     subtitle: t('leaderboard.recharge.subtitle'),
     valueLabel: t('leaderboard.recharge.total'),
@@ -253,8 +254,8 @@ const boards = computed<LeaderboardBoard[]>(() => [
     myDays: 0,
     showDays: true,
     isAmount: false,
-    iconClass: 'tone-accent',
-    valueClass: 'tone-accent',
+    iconClass: 'tone-board',
+    valueClass: 'tone-board',
     title: t('leaderboard.points.title'),
     subtitle: t('leaderboard.points.subtitle'),
     valueLabel: t('leaderboard.points.valueLabel'),
@@ -305,7 +306,7 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   box-shadow: 0 22px 60px -42px rgba(92, 58, 158, 0.6);
 }
 
-:global(.dark) .leaderboard-page {
+.dark .leaderboard-page {
   --lb-panel: rgba(39, 35, 58, 0.86);
   --lb-panel-border: rgb(var(--color-primary-400) / 0.2);
   --lb-ink: #eeebf7;
@@ -327,11 +328,95 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
 }
 
 .lb-panel {
-  background: var(--lb-panel);
-  border: 1px solid var(--lb-panel-border);
+  --tile-rgb: 124 58 237;
+  --board-accent: #6d28d9;
+  --board-amount: #6d28d9;
+  --lb-accent: #6d28d9;
+  --lb-amber: #6d28d9;
+  --lb-line: rgb(var(--tile-rgb) / 0.16);
+  --lb-accent-soft: rgb(var(--tile-rgb) / 0.14);
+  --lb-accent-tint-soft: rgb(var(--tile-rgb) / 0.06);
+  --lb-accent-border: rgb(var(--tile-rgb) / 0.34);
+  background:
+    radial-gradient(circle at 92% 0%, rgb(var(--tile-rgb) / 0.14), transparent 44%),
+    var(--lb-panel);
+  border: 1px solid rgb(var(--tile-rgb) / 0.24);
   border-radius: 20px;
   backdrop-filter: blur(14px);
-  box-shadow: 0 14px 34px -28px rgba(83, 52, 146, 0.55);
+  box-shadow: 0 14px 34px -28px rgb(var(--tile-rgb) / 0.55);
+}
+
+.lb-panel.tone-week {
+  --tile-rgb: 217 119 6;
+  --board-accent: #b45309;
+  --board-amount: #b45309;
+  --lb-accent: #b45309;
+  --lb-amber: #b45309;
+}
+
+.lb-panel.tone-month {
+  --tile-rgb: 37 99 235;
+  --board-accent: #1d4ed8;
+  --board-amount: #1d4ed8;
+  --lb-accent: #1d4ed8;
+  --lb-amber: #1d4ed8;
+}
+
+.lb-panel.tone-recharge {
+  --tile-rgb: 5 150 105;
+  --board-accent: #047857;
+  --board-amount: #047857;
+  --lb-accent: #047857;
+  --lb-amber: #047857;
+}
+
+.lb-panel.tone-points {
+  --tile-rgb: 124 58 237;
+  --board-accent: #6d28d9;
+  --board-amount: #6d28d9;
+  --lb-accent: #6d28d9;
+  --lb-amber: #6d28d9;
+}
+
+.dark .lb-panel {
+  --lb-line: rgb(var(--tile-rgb) / 0.2);
+  --lb-accent-soft: rgb(var(--tile-rgb) / 0.18);
+  background:
+    radial-gradient(circle at 92% 0%, rgb(var(--tile-rgb) / 0.18), transparent 44%),
+    var(--lb-panel);
+  border-color: rgb(var(--tile-rgb) / 0.28);
+}
+
+.dark .lb-panel.tone-week {
+  --tile-rgb: 251 191 36;
+  --board-accent: #fcd34d;
+  --board-amount: #fcd34d;
+  --lb-accent: #fcd34d;
+  --lb-amber: #fcd34d;
+}
+
+.dark .lb-panel.tone-month {
+  --tile-rgb: 96 165 250;
+  --board-accent: #93c5fd;
+  --board-amount: #93c5fd;
+  --lb-accent: #93c5fd;
+  --lb-amber: #93c5fd;
+}
+
+.dark .lb-panel.tone-recharge {
+  --tile-rgb: 52 211 153;
+  --board-accent: #6ee7b7;
+  --board-amount: #6ee7b7;
+  --lb-accent: #6ee7b7;
+  --lb-amber: #6ee7b7;
+}
+
+.dark .lb-panel.tone-points {
+  --tile-rgb: 167 139 250;
+  --board-accent: #c4b5fd;
+  --board-amount: #c4b5fd;
+  --lb-accent: #c4b5fd;
+  --lb-amber: #c4b5fd;
 }
 
 .lb-hero {
@@ -355,7 +440,7 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   min-width: 112px;
 }
 
-:global(.dark) .hero-stat {
+.dark .hero-stat {
   background: rgba(255, 255, 255, 0.05);
 }
 
@@ -364,7 +449,7 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   background: rgba(226, 247, 241, 0.72);
 }
 
-:global(.dark) .hero-stat-accent {
+.dark .hero-stat-accent {
   background: var(--lb-accent-tint);
 }
 
@@ -401,7 +486,7 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   transition: background 0.2s ease, transform 0.2s ease;
 }
 
-:global(.dark) .lb-refresh {
+.dark .lb-refresh {
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -447,12 +532,8 @@ const rankText = (rank: number) => (rank > 0 ? `#${rank}` : '—')
   background: radial-gradient(circle, var(--lb-accent-tint), transparent 70%);
 }
 
-.tone-accent {
+.tone-board {
   color: var(--lb-accent);
-}
-
-.tone-amber {
-  color: var(--lb-amber);
 }
 
 .cell-divider {

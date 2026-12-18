@@ -1,19 +1,19 @@
 export default {
   leaderboard: {
     title: '排行榜',
-    subtitle: '周榜、月榜、充值总榜与积分榜，每日更新',
+    subtitle: '周充值榜、月充值榜、充值总榜与积分榜，每日更新',
     refresh: '刷新',
     loading: '榜单加载中…',
     myCheckInRank: '我的签到排名',
-    myWeekRank: '我的周榜排名',
-    myMonthRank: '我的月榜排名',
+    myWeekRank: '我的周充值排名',
+    myMonthRank: '我的月充值排名',
     myPointsRank: '我的积分排名',
     myRechargeRank: '我的充值排名',
     myTotalRecharged: '我的累计充值',
     me: '我',
     dashboard: {
       title: '排行榜前三名',
-      subtitle: '周榜、月榜、充值总榜与积分榜的前列用户',
+      subtitle: '周充值榜、月充值榜、充值总榜与积分榜的前列用户',
       viewAll: '查看完整排行榜'
     },
     settings: {
@@ -25,16 +25,16 @@ export default {
       user: '用户'
     },
     week: {
-      title: '周榜',
+      title: '周充值榜',
       subtitle: '本周充值金额排行',
       valueLabel: '本周充值',
-      empty: '暂无周榜数据'
+      empty: '暂无周充值榜数据'
     },
     month: {
-      title: '月榜',
+      title: '月充值榜',
       subtitle: '本月充值金额排行',
       valueLabel: '本月充值',
-      empty: '暂无月榜数据'
+      empty: '暂无月充值榜数据'
     },
     points: {
       title: '积分榜',
@@ -74,7 +74,7 @@ export default {
     rules: {
       menu: '排行榜脱敏规则',
       title: '排行榜脱敏规则',
-      description: '控制周榜、月榜、充值总榜和积分榜中账号的脱敏展示方式，保存后立即对所有榜单生效。',
+      description: '控制周充值榜、月充值榜、充值总榜和积分榜中账号的脱敏展示方式，保存后立即对所有榜单生效。',
       maskPrefixLabel: '保留前几个字符',
       maskPrefixHint: '可配置 1 到 10 之间的整数。用户名与邮箱各部分会保留前 N 个字符，其余使用 *** 代替；名称长度不超过 N 时至少隐藏最后 1 个字符。',
       maskPrefixPlaceholder: '请输入 1-10',

@@ -92,8 +92,8 @@ const podiumSlots = computed(() =>
 <style scoped>
 .podium-stage {
   --lb-ink: #302c42;
-  --lb-accent: rgb(var(--color-primary-600));
-  --lb-amber: #c9761c;
+  --lb-accent: var(--board-accent, rgb(var(--color-primary-600)));
+  --lb-amber: var(--board-amount, #c9761c);
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -110,10 +110,10 @@ const podiumSlots = computed(() =>
     linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0));
 }
 
-:global(.dark) .podium-stage {
+.dark .podium-stage {
   --lb-ink: #eeebf7;
-  --lb-accent: rgb(var(--color-primary-400));
-  --lb-amber: #ffd977;
+  --lb-accent: var(--board-accent, rgb(var(--color-primary-400)));
+  --lb-amber: var(--board-amount, #ffd977);
   background:
     radial-gradient(ellipse 62% 42% at 50% 100%, rgba(154, 124, 235, 0.2), transparent 72%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0));
@@ -373,7 +373,7 @@ const podiumSlots = computed(() =>
   font-size: 16px;
   font-weight: 800;
   line-height: 1.15;
-  color: var(--lb-ink);
+  color: var(--lb-accent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

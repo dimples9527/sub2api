@@ -59,14 +59,14 @@
         v-for="board in boards"
         :key="board.key"
         class="lb-board-tile"
-        :class="board.isAmount ? 'is-amount' : 'is-points'"
+        :class="`tone-${board.key}`"
       >
         <div class="lb-board-head">
           <span class="lb-board-mark">
             <Icon name="trophy" size="xs" />
           </span>
           <div class="min-w-0">
-            <h3 class="truncate text-xs font-semibold text-gray-900 dark:text-white">
+            <h3 class="lb-board-title truncate text-xs font-semibold">
               {{ board.title }}
             </h3>
             <p class="truncate text-[10px] text-gray-500 dark:text-dark-400" :title="board.subtitle">
@@ -192,7 +192,7 @@ const boards = computed<DashboardBoard[]>(() => [
   box-shadow: 0 18px 40px -32px rgba(92, 58, 158, 0.6);
 }
 
-:global(.dark) .lb-dash-card {
+.dark .lb-dash-card {
   --lb-accent: rgb(var(--color-primary-400));
   --lb-amber: #ffd977;
   border-color: rgb(var(--color-primary-400) / 0.18);
@@ -271,7 +271,7 @@ const boards = computed<DashboardBoard[]>(() => [
   box-shadow: none;
 }
 
-:global(.dark) .lb-checkin-btn.is-done {
+.dark .lb-checkin-btn.is-done {
   border-color: rgba(52, 211, 153, 0.24);
   background: rgba(16, 185, 129, 0.14);
   color: #6ee7b7;
@@ -298,13 +298,13 @@ const boards = computed<DashboardBoard[]>(() => [
   transform: translateY(-1px);
 }
 
-:global(.dark) .lb-center-link {
+.dark .lb-center-link {
   border-color: rgb(var(--color-primary-400) / 0.34);
   background: rgb(var(--color-primary-400) / 0.12);
   color: rgb(var(--color-primary-300));
 }
 
-:global(.dark) .lb-center-link:hover {
+.dark .lb-center-link:hover {
   background: rgb(var(--color-primary-400) / 0.2);
 }
 
@@ -329,7 +329,7 @@ const boards = computed<DashboardBoard[]>(() => [
   color: var(--lb-accent);
 }
 
-:global(.dark) .lb-view-all {
+.dark .lb-view-all {
   border-color: rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.05);
   color: #cbd5e1;
@@ -344,7 +344,7 @@ const boards = computed<DashboardBoard[]>(() => [
   color: #94a3b8;
 }
 
-:global(.dark) .lb-dash-loading {
+.dark .lb-dash-loading {
   color: #8b93aa;
 }
 
@@ -368,6 +368,9 @@ const boards = computed<DashboardBoard[]>(() => [
 }
 
 .lb-board-tile {
+  --tile-rgb: 124 58 237;
+  --board-accent: #6d28d9;
+  --board-amount: #6d28d9;
   position: relative;
   display: flex;
   min-width: 0;
@@ -375,26 +378,68 @@ const boards = computed<DashboardBoard[]>(() => [
   overflow: hidden;
   padding: 12px 8px 14px;
   border-radius: 18px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  border: 1px solid rgb(var(--tile-rgb) / 0.22);
   background:
-    radial-gradient(circle at 50% 100%, rgba(165, 136, 240, 0.12), transparent 58%),
+    radial-gradient(circle at 100% 0%, rgb(var(--tile-rgb) / 0.14), transparent 42%),
+    radial-gradient(circle at 50% 100%, rgb(var(--tile-rgb) / 0.12), transparent 58%),
     rgba(255, 255, 255, 0.62);
-  box-shadow: 0 12px 26px -24px rgba(92, 58, 158, 0.55);
+  box-shadow: 0 12px 26px -24px rgb(var(--tile-rgb) / 0.55);
 }
 
-:global(.dark) .lb-board-tile {
-  border-color: rgba(255, 255, 255, 0.07);
+.lb-board-tile.tone-week {
+  --tile-rgb: 217 119 6;
+  --board-accent: #b45309;
+  --board-amount: #b45309;
+}
+
+.lb-board-tile.tone-month {
+  --tile-rgb: 37 99 235;
+  --board-accent: #1d4ed8;
+  --board-amount: #1d4ed8;
+}
+
+.lb-board-tile.tone-recharge {
+  --tile-rgb: 5 150 105;
+  --board-accent: #047857;
+  --board-amount: #047857;
+}
+
+.lb-board-tile.tone-points {
+  --tile-rgb: 124 58 237;
+  --board-accent: #6d28d9;
+  --board-amount: #6d28d9;
+}
+
+.dark .lb-board-tile {
+  border-color: rgb(var(--tile-rgb) / 0.28);
   background:
-    radial-gradient(circle at 50% 100%, rgba(154, 124, 235, 0.14), transparent 58%),
+    radial-gradient(circle at 100% 0%, rgb(var(--tile-rgb) / 0.17), transparent 42%),
+    radial-gradient(circle at 50% 100%, rgb(var(--tile-rgb) / 0.14), transparent 58%),
     rgba(255, 255, 255, 0.035);
 }
 
-.lb-board-tile.is-amount {
-  border-color: rgba(201, 118, 28, 0.2);
+.dark .lb-board-tile.tone-week {
+  --tile-rgb: 251 191 36;
+  --board-accent: #fcd34d;
+  --board-amount: #fcd34d;
 }
 
-:global(.dark) .lb-board-tile.is-amount {
-  border-color: rgba(241, 182, 61, 0.16);
+.dark .lb-board-tile.tone-month {
+  --tile-rgb: 96 165 250;
+  --board-accent: #93c5fd;
+  --board-amount: #93c5fd;
+}
+
+.dark .lb-board-tile.tone-recharge {
+  --tile-rgb: 52 211 153;
+  --board-accent: #6ee7b7;
+  --board-amount: #6ee7b7;
+}
+
+.dark .lb-board-tile.tone-points {
+  --tile-rgb: 167 139 250;
+  --board-accent: #c4b5fd;
+  --board-amount: #c4b5fd;
 }
 
 .lb-board-head {
@@ -405,6 +450,10 @@ const boards = computed<DashboardBoard[]>(() => [
   padding: 0 4px;
 }
 
+.lb-board-title {
+  color: var(--board-accent);
+}
+
 .lb-board-mark {
   display: inline-flex;
   align-items: center;
@@ -413,13 +462,8 @@ const boards = computed<DashboardBoard[]>(() => [
   height: 24px;
   flex-shrink: 0;
   border-radius: 8px;
-  background: rgb(var(--color-primary-500) / 0.12);
-  color: var(--lb-accent);
-}
-
-.lb-board-tile.is-amount .lb-board-mark {
-  background: rgba(241, 182, 61, 0.16);
-  color: var(--lb-amber);
+  background: rgb(var(--tile-rgb) / 0.14);
+  color: var(--board-accent);
 }
 
 .lb-board-body {
@@ -440,7 +484,7 @@ const boards = computed<DashboardBoard[]>(() => [
   color: #94a3b8;
 }
 
-:global(.dark) .lb-board-empty {
+.dark .lb-board-empty {
   color: #8b93aa;
 }
 </style>

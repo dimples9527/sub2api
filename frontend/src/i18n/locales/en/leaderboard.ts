@@ -1,19 +1,19 @@
 export default {
   leaderboard: {
     title: 'Leaderboards',
-    subtitle: 'Weekly, monthly, all-time recharge and points rankings, updated daily',
+    subtitle: 'Weekly recharge, monthly recharge, all-time recharge and points rankings, updated daily',
     refresh: 'Refresh',
     loading: 'Loading leaderboards…',
     myCheckInRank: 'My check-in rank',
-    myWeekRank: 'My weekly rank',
-    myMonthRank: 'My monthly rank',
+    myWeekRank: 'My weekly recharge rank',
+    myMonthRank: 'My monthly recharge rank',
     myPointsRank: 'My points rank',
     myRechargeRank: 'My recharge rank',
     myTotalRecharged: 'My total recharged',
     me: 'Me',
     dashboard: {
       title: 'Top 3 leaderboard',
-      subtitle: 'Top users across weekly, monthly, recharge and points boards',
+      subtitle: 'Top users across weekly recharge, monthly recharge, all-time recharge and points boards',
       viewAll: 'View full leaderboard'
     },
     settings: {
@@ -25,16 +25,16 @@ export default {
       user: 'User'
     },
     week: {
-      title: 'Weekly',
+      title: 'Weekly recharge',
       subtitle: 'Recharge amount this week',
       valueLabel: 'Week recharge',
-      empty: 'No weekly ranking data yet'
+      empty: 'No weekly recharge ranking data yet'
     },
     month: {
-      title: 'Monthly',
+      title: 'Monthly recharge',
       subtitle: 'Recharge amount this month',
       valueLabel: 'Month recharge',
-      empty: 'No monthly ranking data yet'
+      empty: 'No monthly recharge ranking data yet'
     },
     points: {
       title: 'Points',
@@ -74,7 +74,7 @@ export default {
     rules: {
       menu: 'Leaderboard masking rules',
       title: 'Leaderboard masking rules',
-      description: 'Control how user accounts are masked across all leaderboards. Changes take effect immediately after saving.',
+      description: 'Control how user accounts are masked across the weekly recharge, monthly recharge, all-time recharge and points leaderboards. Changes take effect immediately after saving.',
       maskPrefixLabel: 'Visible prefix length',
       maskPrefixHint: 'Enter an integer from 1 to 10. Each username and email part keeps the first N characters and masks the rest with ***. When a name is no longer than N, at least the last character stays hidden.',
       maskPrefixPlaceholder: 'Enter 1-10',
