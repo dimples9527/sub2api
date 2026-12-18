@@ -18,6 +18,7 @@ import {
   type EngagementData,
   type FullMonthStatus,
   type LuckyDrawResult,
+  type LuckyDrawStatus,
   type MakeupResult
 } from '@/api/checkin'
 import { useAuthStore } from '@/stores/auth'
@@ -205,6 +206,7 @@ export function useCheckIn() {
   const achievements = computed<Achievement[]>(() => engagement.value?.achievements ?? [])
   const heatmap = computed<Record<string, number>>(() => engagement.value?.heatmap ?? {})
   const fullMonth = computed<FullMonthStatus | null>(() => engagement.value?.full_month ?? null)
+  const luckyDrawStatus = computed<LuckyDrawStatus | null>(() => engagement.value?.lucky_draw ?? null)
 
   const todayKey = computed(() => serverStatus.value?.today || toDateKey(new Date()))
   const localStreak = computed(() => calculateStreak(records.value))
@@ -397,7 +399,7 @@ export function useCheckIn() {
         const awarded = status.points_awarded ?? 0
         serverStatus.value = status
         void loadLeaderboard()
-        void loadEngagement()
+        await loadEngagement()
         return { ok: true, points: awarded }
       }
       if (checkedToday.value) return { ok: false, points: 0, error: 'already' }
@@ -460,6 +462,7 @@ export function useCheckIn() {
     try {
       const result = await luckyDraw()
       void loadStatus()
+      void loadEngagement()
       if (ledgerOpen.value) void loadLedger(ledgerPage.value)
       return { ok: true, result }
     } catch (error) {
@@ -523,6 +526,7 @@ export function useCheckIn() {
     achievements,
     heatmap,
     fullMonth,
+    luckyDrawStatus,
     loadEngagement,
     doMakeup,
     doLuckyDraw,

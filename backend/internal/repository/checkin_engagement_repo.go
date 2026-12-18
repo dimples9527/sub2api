@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -105,15 +104,12 @@ func (r *checkInRepository) CountMakeupsInMonth(ctx context.Context, userID int6
 	return count, err
 }
 
-// ApplyLuckyDraw 把当日签到积分按倍数补足差额：basePoints*(multiplier-1) 入账并写流水。
-// 用 ledger 唯一 ref (lucky-YYYY-MM-DD) 防重复抽奖。
+// ApplyLuckyDraw 把抽奖额外积分入账并写流水，bonusMultiplier 仅用于记录展示（固定积分档为 0）。
+// extra 由服务层按档位类型算好：倍数档为 base*(mult-1)，固定档为固定积分值。
+// extra 为 0（如 1x 档）时仍写入 delta=0 的流水，用于标记当日已抽；用唯一 ref (lucky-YYYY-MM-DD) 防重复抽奖。
 func (r *checkInRepository) ApplyLuckyDraw(
-	ctx context.Context, userID int64, date string, basePoints int64, multiplier float64,
+	ctx context.Context, userID int64, date string, extra int64, bonusMultiplier float64,
 ) (int64, error) {
-	extra := int64(math.Round(float64(basePoints) * (multiplier - 1)))
-	if extra <= 0 {
-		return 0, nil
-	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -147,12 +143,12 @@ func (r *checkInRepository) ApplyLuckyDraw(
 	`, userID, extra, balanceAfter, ref); err != nil {
 		return 0, err
 	}
-	// 同步记录当日签到的翻倍倍数，便于管理端签到记录直接查看。
+	// 同步记录当日签到的翻倍倍数，便于管理端签到记录直接查看（固定积分档记 0）。
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE checkin_records
 		SET bonus_multiplier = $1
 		WHERE user_id = $2 AND checkin_date = $3::date
-	`, multiplier, userID, date); err != nil {
+	`, bonusMultiplier, userID, date); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {

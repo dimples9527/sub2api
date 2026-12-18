@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"math"
 	"math/big"
 	"time"
 )
@@ -80,13 +81,24 @@ func makeupStreakOnDate(dates []string, date string) int {
 }
 
 // LuckyDrawResult 是转盘抽奖结果。
+// RewardType 为 multiplier 时按当日签到积分翻倍，为 fixed 时 ExtraPoints 直接等于固定积分。
 type LuckyDrawResult struct {
+	RewardType  string  `json:"reward_type"`
 	Multiplier  float64 `json:"multiplier"`
+	FixedPoints int64   `json:"fixed_points"`
 	LabelZh     string  `json:"label_zh"`
 	LabelEn     string  `json:"label_en"`
 	BasePoints  int64   `json:"base_points"`
 	ExtraPoints int64   `json:"extra_points"`
 	AlreadyDraw bool    `json:"already_draw"`
+}
+
+// luckyOptionExtra 计算某档位的额外积分：固定档直接发放固定积分，倍数档按当日签到基数翻倍。
+func luckyOptionExtra(opt LuckyDrawOption, basePoints int64) int64 {
+	if opt.RewardType == luckyRewardTypeFixed {
+		return opt.FixedPoints
+	}
+	return int64(math.Round(float64(basePoints) * (opt.Multiplier - 1)))
 }
 
 // LuckyDraw 为当日签到积分抽奖并翻倍。当天未签到或已抽过时不发奖。
@@ -128,16 +140,19 @@ func (s *CheckInService) LuckyDraw(ctx context.Context, userID int64) (*LuckyDra
 	}
 
 	option := pickLuckyOption(cfg.LuckyDrawOptions)
-	extra, err := s.repo.ApplyLuckyDraw(ctx, userID, date, basePoints, option.Multiplier)
+	extra := luckyOptionExtra(option, basePoints)
+	stored, err := s.repo.ApplyLuckyDraw(ctx, userID, date, extra, option.Multiplier)
 	if err != nil {
 		return nil, err
 	}
 	return &LuckyDrawResult{
+		RewardType:  option.RewardType,
 		Multiplier:  option.Multiplier,
+		FixedPoints: option.FixedPoints,
 		LabelZh:     option.LabelZh,
 		LabelEn:     option.LabelEn,
 		BasePoints:  basePoints,
-		ExtraPoints: extra,
+		ExtraPoints: stored,
 	}, nil
 }
 
@@ -251,11 +266,118 @@ type Achievement struct {
 	Progress int    `json:"progress"`
 }
 
-// EngagementData 是互动功能页面所需的聚合数据（成就 + 年度热力图）。
+// LuckyDrawOptionView 是转盘扇区展示所需的档位信息（概率由权重换算，积分按当日签到基数预估）。
+type LuckyDrawOptionView struct {
+	RewardType  string  `json:"reward_type"`
+	Multiplier  float64 `json:"multiplier"`
+	FixedPoints int64   `json:"fixed_points"`
+	Weight      int     `json:"weight"`
+	Probability float64 `json:"probability"` // 百分比，保留 1 位小数
+	LabelZh     string  `json:"label_zh"`
+	LabelEn     string  `json:"label_en"`
+	ExtraPoints int64   `json:"extra_points"` // 倍数档按当日签到基数预估，固定档为固定积分值
+}
+
+// LuckyDrawStatus 是签到页常驻转盘区域所需的今日状态。
+// CanDraw 仅在功能开启、今日已签到且尚未抽奖时为 true。
+type LuckyDrawStatus struct {
+	Enabled      bool                  `json:"enabled"`
+	CheckedToday bool                  `json:"checked_today"`
+	CanDraw      bool                  `json:"can_draw"`
+	DrawnToday   bool                  `json:"drawn_today"`
+	RewardType   string                `json:"reward_type"` // 已抽档位类型：multiplier / fixed
+	Multiplier   float64               `json:"multiplier"`
+	FixedPoints  int64                 `json:"fixed_points"`
+	BasePoints   int64                 `json:"base_points"`
+	ExtraPoints  int64                 `json:"extra_points"`
+	Options      []LuckyDrawOptionView `json:"options"`
+}
+
+// EngagementData 是互动功能页面所需的聚合数据（成就 + 年度热力图 + 转盘今日状态）。
 type EngagementData struct {
 	Achievements []Achievement    `json:"achievements"`
 	Heatmap      map[string]int   `json:"heatmap"`
 	FullMonth    *FullMonthStatus `json:"full_month"`
+	LuckyDraw    *LuckyDrawStatus `json:"lucky_draw"`
+}
+
+// getLuckyDrawStatus 依据签到日期与积分流水还原今日转盘状态，不消耗抽奖机会。
+func (s *CheckInService) getLuckyDrawStatus(ctx context.Context, userID int64, cfg *CheckInEngagementConfig, dates []string, date string) (*LuckyDrawStatus, error) {
+	status := &LuckyDrawStatus{Enabled: cfg.LuckyDrawEnabled}
+	for _, d := range dates {
+		if d == date {
+			status.CheckedToday = true
+			break
+		}
+	}
+
+	// 抽奖差额写入 kind=lucky、ref=lucky-YYYY-MM-DD 的流水；一页足够覆盖单日流水量。
+	entries, _, err := s.repo.ListPointsLedger(ctx, userID, 0, 1000)
+	if err != nil {
+		return nil, err
+	}
+	ref := "lucky-" + date
+	for _, entry := range entries {
+		if entry.Kind == "lucky" && entry.Ref == ref {
+			status.DrawnToday = true
+			status.ExtraPoints = entry.Delta
+			break
+		}
+	}
+	// 当日签到基数：用于预估各档额外积分，未签到时为 0。
+	var base int64
+	if err := s.dbPointsAwardedOn(ctx, userID, date, &base); err != nil {
+		return nil, err
+	}
+	status.BasePoints = base
+	if status.DrawnToday {
+		// 反推抽中的档位：固定档按固定积分匹配，倍数档按当日基数换算匹配；
+		// 这样无需在流水里额外存类型，兼容历史 lucky-YYYY-MM-DD 流水。
+		matched := false
+		for _, opt := range cfg.LuckyDrawOptions {
+			if luckyOptionExtra(opt, base) == status.ExtraPoints {
+				status.RewardType = opt.RewardType
+				status.Multiplier = opt.Multiplier
+				status.FixedPoints = opt.FixedPoints
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			// 旧配置或档位被改过：回退为按倍数展示。
+			status.RewardType = luckyRewardTypeMultiplier
+			if base > 0 {
+				status.Multiplier = math.Round((1+float64(status.ExtraPoints)/float64(base))*100) / 100
+			}
+		}
+	}
+
+	// 扇区档位：概率按权重换算，额外积分按当日基数预估。
+	totalWeight := 0
+	for _, opt := range cfg.LuckyDrawOptions {
+		totalWeight += opt.Weight
+	}
+	options := make([]LuckyDrawOptionView, 0, len(cfg.LuckyDrawOptions))
+	for _, opt := range cfg.LuckyDrawOptions {
+		probability := 0.0
+		if totalWeight > 0 {
+			probability = math.Round(float64(opt.Weight)/float64(totalWeight)*1000) / 10
+		}
+		options = append(options, LuckyDrawOptionView{
+			RewardType:  opt.RewardType,
+			Multiplier:  opt.Multiplier,
+			FixedPoints: opt.FixedPoints,
+			Weight:      opt.Weight,
+			Probability: probability,
+			LabelZh:     opt.LabelZh,
+			LabelEn:     opt.LabelEn,
+			ExtraPoints: luckyOptionExtra(opt, base),
+		})
+	}
+	status.Options = options
+
+	status.CanDraw = status.Enabled && status.CheckedToday && !status.DrawnToday
+	return status, nil
 }
 
 // GetEngagementData 返回成就徽章、年度热力图与满勤进度。
@@ -300,10 +422,15 @@ func (s *CheckInService) GetEngagementData(ctx context.Context, userID int64) (*
 	if err != nil {
 		return nil, err
 	}
+	luckyDraw, err := s.getLuckyDrawStatus(ctx, userID, cfg, dates, checkInDateKey(now))
+	if err != nil {
+		return nil, err
+	}
 	return &EngagementData{
 		Achievements: achievements,
 		Heatmap:      heatmap,
 		FullMonth:    fullMonth,
+		LuckyDraw:    luckyDraw,
 	}, nil
 }
 

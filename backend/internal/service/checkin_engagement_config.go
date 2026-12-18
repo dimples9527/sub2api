@@ -20,12 +20,21 @@ const (
 	defaultFullMonthPoints  = 1000
 )
 
-// LuckyDrawOption 是转盘的一个结果档位：倍数 + 权重（概率 = 权重 / 总权重）。
+// 转盘档位奖励类型：倍数（按当日签到积分翻倍）/ 固定积分（直接发放固定值）。
+const (
+	luckyRewardTypeMultiplier = "multiplier"
+	luckyRewardTypeFixed      = "fixed"
+)
+
+// LuckyDrawOption 是转盘的一个结果档位：奖励（倍数或固定积分）+ 权重（概率 = 权重 / 总权重）。
+// RewardType 为空时按旧配置兼容为 multiplier，FixedPoints 仅在 fixed 档位生效。
 type LuckyDrawOption struct {
-	Multiplier float64 `json:"multiplier"`
-	Weight     int     `json:"weight"`
-	LabelZh    string  `json:"label_zh"`
-	LabelEn    string  `json:"label_en"`
+	RewardType  string  `json:"reward_type"`
+	Multiplier  float64 `json:"multiplier"`
+	FixedPoints int64   `json:"fixed_points"`
+	Weight      int     `json:"weight"`
+	LabelZh     string  `json:"label_zh"`
+	LabelEn     string  `json:"label_en"`
 }
 
 // AchievementDef 是一个成就徽章定义。
@@ -64,11 +73,17 @@ func DefaultCheckInEngagementConfig() *CheckInEngagementConfig {
 		MakeupMaxDays:       defaultMakeupMaxDays,
 		MakeupTierDaysBlock: true,
 		LuckyDrawEnabled:    true,
+		// 混合 8 档：4 个倍数档 + 4 个固定积分档。权重合计 100，即各档百分比。
+		// 概率遵循「价值越高概率越低」：倍数档 1x/1.5x/2x/3x = 32/23/4/1，固定档 10/20/30/40 积分 = 20/12/6/2。
 		LuckyDrawOptions: []LuckyDrawOption{
-			{Multiplier: 1, Weight: 50, LabelZh: "1 倍", LabelEn: "1x"},
-			{Multiplier: 1.5, Weight: 30, LabelZh: "1.5 倍", LabelEn: "1.5x"},
-			{Multiplier: 2, Weight: 15, LabelZh: "2 倍", LabelEn: "2x"},
-			{Multiplier: 3, Weight: 5, LabelZh: "3 倍", LabelEn: "3x"},
+			{RewardType: luckyRewardTypeMultiplier, Multiplier: 1, Weight: 32, LabelZh: "1 倍", LabelEn: "1x"},
+			{RewardType: luckyRewardTypeMultiplier, Multiplier: 1.5, Weight: 23, LabelZh: "1.5 倍", LabelEn: "1.5x"},
+			{RewardType: luckyRewardTypeMultiplier, Multiplier: 2, Weight: 4, LabelZh: "2 倍", LabelEn: "2x"},
+			{RewardType: luckyRewardTypeMultiplier, Multiplier: 3, Weight: 1, LabelZh: "3 倍", LabelEn: "3x"},
+			{RewardType: luckyRewardTypeFixed, FixedPoints: 10, Weight: 20, LabelZh: "10 积分", LabelEn: "10 pts"},
+			{RewardType: luckyRewardTypeFixed, FixedPoints: 20, Weight: 12, LabelZh: "20 积分", LabelEn: "20 pts"},
+			{RewardType: luckyRewardTypeFixed, FixedPoints: 30, Weight: 6, LabelZh: "30 积分", LabelEn: "30 pts"},
+			{RewardType: luckyRewardTypeFixed, FixedPoints: 40, Weight: 2, LabelZh: "40 积分", LabelEn: "40 pts"},
 		},
 		FullMonthEnabled: true,
 		FullMonthPoints:  defaultFullMonthPoints,
@@ -105,9 +120,25 @@ func normalizeCheckInEngagementConfig(cfg *CheckInEngagementConfig) (*CheckInEng
 		return nil, errors.New("转盘档位需为 1–10 个")
 	}
 	totalWeight := 0
-	for _, opt := range cfg.LuckyDrawOptions {
-		if opt.Multiplier < 1 || opt.Multiplier > 100 {
-			return nil, fmt.Errorf("转盘倍数需在 1–100 之间（当前 %v）", opt.Multiplier)
+	for i := range cfg.LuckyDrawOptions {
+		opt := &cfg.LuckyDrawOptions[i]
+		// 兼容旧配置：缺少 reward_type 时按倍数档处理。
+		if opt.RewardType == "" {
+			opt.RewardType = luckyRewardTypeMultiplier
+		}
+		if opt.RewardType != luckyRewardTypeMultiplier && opt.RewardType != luckyRewardTypeFixed {
+			return nil, fmt.Errorf("转盘奖励类型必须为 multiplier 或 fixed（当前 %s）", opt.RewardType)
+		}
+		if opt.RewardType == luckyRewardTypeMultiplier {
+			if opt.Multiplier < 1 || opt.Multiplier > 100 {
+				return nil, fmt.Errorf("转盘倍数需在 1–100 之间（当前 %v）", opt.Multiplier)
+			}
+			opt.FixedPoints = 0
+		} else {
+			if opt.FixedPoints < 1 || opt.FixedPoints > 1000000 {
+				return nil, errors.New("转盘固定积分需在 1–1000000 之间")
+			}
+			opt.Multiplier = 0
 		}
 		if opt.Weight < 1 || opt.Weight > 10000 {
 			return nil, errors.New("转盘权重需在 1–10000 之间")

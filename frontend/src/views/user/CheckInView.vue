@@ -401,8 +401,10 @@
           </div>
         </section>
 
+        <!-- 中间栏：日历 + 常驻幸运转盘 -->
+        <div class="flex flex-col gap-4 xl:order-2">
         <!-- 本月打卡日历 -->
-        <section class="ci-panel p-4 xl:order-2">
+        <section class="ci-panel p-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2">
               <button type="button" class="month-arrow" :aria-label="t('checkin.calendar.prevMonth')" @click="shiftMonth(-1)">
@@ -473,6 +475,78 @@
             <span class="ml-auto opacity-55">{{ t('checkin.calendar.pointsHint') }}</span>
           </div>
         </section>
+
+        <!-- 常驻幸运转盘：独立卡片，QQ 群签到用户也能在网页端抽奖 -->
+        <section class="ci-panel p-4 lucky-card">
+          <div class="lucky-card-head flex flex-wrap items-center justify-between gap-2">
+            <h2 class="flex items-center gap-2 text-sm font-semibold">
+              <span class="lucky-gift"><Icon name="gift" size="sm" /></span>
+              {{ t('checkin.engagement.drawTitle') }}
+            </h2>
+            <span class="text-[11px] opacity-55">{{ t('checkin.engagement.drawEntryHint') }}</span>
+          </div>
+          <div class="lucky-stage mt-3">
+            <button
+              type="button"
+              class="stage-wheel-wrap shrink-0"
+              :class="{ 'is-ready': luckyCanDraw }"
+              :disabled="!luckyCanDraw || drawBusy"
+              :aria-label="t('checkin.engagement.drawTitle')"
+              @click="handleLuckyDraw"
+            >
+              <span class="lucky-wheel">
+                <span class="lucky-bulbs">
+                  <i
+                    v-for="(bulb, i) in wheelBulbs"
+                    :key="i"
+                    class="lucky-bulb"
+                    :style="{ left: bulb.left, top: bulb.top, animationDelay: bulb.animationDelay }"
+                  ></i>
+                </span>
+                <span class="lucky-rim">
+                  <span class="lucky-face-wrap">
+                    <span class="lucky-face" :style="{ backgroundColor: '#e6bd5e', backgroundImage: wheelGradient }">
+                      <span
+                        v-for="(opt, i) in wheelOptions"
+                        :key="i"
+                        class="lucky-label"
+                        :style="wheelLabelStyle(i)"
+                      >{{ wheelLabel(opt) }}</span>
+                    </span>
+                  </span>
+                </span>
+                <span class="lucky-pointer"></span>
+                <span class="lucky-hub"><span class="lucky-hub-inner"><span>{{ t('checkin.engagement.drawHub') }}</span></span></span>
+              </span>
+            </button>
+            <div class="lucky-info min-w-0 flex-1">
+              <p class="lucky-status">{{ luckyStatusText }}</p>
+              <div class="wheel-odds mt-2">
+                <div
+                  v-for="(opt, i) in wheelOptions"
+                  :key="i"
+                  class="wheel-odds-row"
+                >
+                  <i class="wheel-odds-dot" :style="{ background: wheelColors[i % wheelColors.length] }"></i>
+                  <span class="wheel-odds-mult">{{ wheelOddsName(opt) }}</span>
+                  <span class="wheel-odds-points">{{ opt.extra_points > 0 ? `+${opt.extra_points}` : t('checkin.engagement.drawNoBonus') }}</span>
+                  <i class="wheel-odds-divider" aria-hidden="true"></i>
+                  <span class="wheel-odds-prob">{{ opt.probability }}%</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="stage-draw-btn"
+                :disabled="!luckyCanDraw || drawBusy"
+                @click="handleLuckyDraw"
+              >
+                {{ luckyButtonText }}
+              </button>
+              <p class="lucky-note">{{ t('checkin.engagement.drawOddsHint') }}</p>
+            </div>
+          </div>
+        </section>
+        </div>
 
 
       </div>
@@ -654,35 +728,54 @@
 
     <!-- 幸运转盘弹窗 -->
     <Teleport to="body">
-      <div v-if="drawOpen" class="draw-overlay" @click.self="drawOpen = false">
+      <div v-if="drawOpen" class="draw-overlay" @click.self="closeDraw">
         <div class="draw-popup" role="dialog" aria-modal="true" :aria-label="t('checkin.engagement.drawTitle')">
           <div class="draw-head">
             <h3>{{ t('checkin.engagement.drawTitle') }}</h3>
-            <button type="button" class="draw-close" @click="drawOpen = false">✕</button>
+            <button type="button" class="draw-close" @click="closeDraw">✕</button>
           </div>
           <p class="draw-sub">{{ t('checkin.engagement.drawSub') }}</p>
           <div class="wheel-wrap">
-            <div class="wheel" :class="{ 'is-spinning': drawSpinning }">
-              <div
-                v-for="(opt, i) in drawOptions"
-                :key="i"
-                class="wheel-wedge"
-                :style="{ transform: `rotate(${i * (360 / drawOptions.length)}deg) skewY(-42deg)`, background: wheelColors[i % wheelColors.length] }"
-              >
-                <span class="wheel-label">{{ opt }}</span>
+            <div class="lucky-wheel">
+              <div class="lucky-bulbs">
+                <i
+                  v-for="(bulb, i) in wheelBulbs"
+                  :key="i"
+                  class="lucky-bulb"
+                  :style="{ left: bulb.left, top: bulb.top, animationDelay: bulb.animationDelay }"
+                ></i>
               </div>
-              <div class="wheel-center">GO</div>
+              <div class="lucky-rim">
+                <div
+                  class="lucky-face-wrap"
+                  :class="{ 'is-spinning': wheelReady }"
+                  :style="{ transform: `rotate(${wheelAngle}deg)` }"
+                >
+                  <div class="lucky-face" :style="{ backgroundColor: '#e6bd5e', backgroundImage: wheelGradient }">
+                    <span
+                      v-for="(opt, i) in wheelOptions"
+                      :key="i"
+                      class="lucky-label"
+                      :style="wheelLabelStyle(i)"
+                    >{{ wheelLabel(opt) }}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="lucky-pointer"></div>
+              <div class="lucky-hub"><div class="lucky-hub-inner"><span>{{ t('checkin.engagement.drawHub') }}</span></div></div>
             </div>
-            <div class="wheel-pointer"></div>
           </div>
           <div v-if="drawResult && !drawSpinning" class="draw-result">
-            {{ t('checkin.engagement.drawResult', { label: locale.startsWith('zh') ? drawResult.label_zh : drawResult.label_en, extra: drawResult.extra_points }) }}
+            {{ drawResult.reward_type === 'fixed'
+              ? t('checkin.engagement.drawResultFixed', { points: drawResult.fixed_points })
+              : t('checkin.engagement.drawResult', { label: locale.startsWith('zh') ? drawResult.label_zh : drawResult.label_en, extra: drawResult.extra_points }) }}
           </div>
-          <button type="button" class="draw-action" :disabled="drawSpinning" @click="drawOpen = false">
+          <button type="button" class="draw-action" :disabled="drawSpinning" @click="closeDraw">
             {{ drawSpinning ? t('checkin.engagement.drawing') : t('checkin.engagement.drawDone') }}
           </button>
         </div>
       </div>
+      <canvas ref="fireworksCanvas" class="fireworks-canvas" aria-hidden="true"></canvas>
     </Teleport>
 
     <!-- 签到海报弹窗 -->
@@ -705,7 +798,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   createQQBotBindCode,
@@ -762,9 +855,11 @@ const {
   closeLedger,
   loadLedger,
   makeupBusy,
+  drawBusy,
   achievements,
   heatmap,
   fullMonth,
+  luckyDrawStatus,
   doMakeup,
   doLuckyDraw,
   checkIn,
@@ -786,6 +881,31 @@ const dailyRangeText = computed(() =>
 const todayStatusText = computed(() => {
   if (!checkedToday.value) return dailyRangeText.value
   return todayPoints.value > 0 ? `+${pointsText(todayPoints.value)}` : pointsText(0)
+})
+
+// 常驻转盘区域：状态来自 engagement.lucky_draw，点击仍沿用全屏转盘动画。
+const luckyCanDraw = computed(() => luckyDrawStatus.value?.can_draw ?? false)
+const luckyStatusText = computed(() => {
+  const status = luckyDrawStatus.value
+  if (isLocalMode.value || !status || !status.enabled) return t('checkin.engagement.drawDisabled')
+  if (!status.checked_today) return t('checkin.engagement.drawNeedCheckIn')
+  if (status.drawn_today) {
+    const reward = status.reward_type === 'fixed'
+      ? `${status.fixed_points}`
+      : `${status.multiplier}x`
+    return t('checkin.engagement.drawDoneStatus', {
+      multiplier: reward,
+      extra: status.extra_points
+    })
+  }
+  return t('checkin.engagement.drawReady')
+})
+const luckyButtonText = computed(() => {
+  const status = luckyDrawStatus.value
+  if (status?.drawn_today) return t('checkin.engagement.drawDrawnButton')
+  if (isLocalMode.value || !status || !status.enabled) return t('checkin.engagement.drawDisabledButton')
+  if (!status.checked_today) return t('checkin.engagement.drawNeedCheckInButton')
+  return t('checkin.engagement.drawNow')
 })
 
 // 领奖台按「第 2 名 · 第 1 名 · 第 3 名」排列，第 1 名居中置顶；不足三人时空位留白。
@@ -1024,22 +1144,228 @@ async function handleCheckIn(): Promise<void> {
 const drawOpen = ref(false)
 const drawResult = ref<LuckyDrawResult | null>(null)
 const drawSpinning = ref(false)
-const drawOptions = ['1x', '1.5x', '2x', '3x']
-const wheelColors = ['#ffe9a8', '#e6d9fb', '#d9c8f5', '#fff1cf']
+// 转盘旋转角度（度）：抽奖时转盘从当前位置顺时针转若干圈后停在结果扇区正对指针。
+const wheelAngle = ref(0)
+// 是否启用转盘过渡：弹窗刚创建时禁用，避免首次渲染无过渡；结果就绪后启用以触发旋转。
+const wheelReady = ref(false)
+
+// 用抽奖结果匹配到转盘档位下标（倍数档按倍数、固定档按积分数）。
+function findWheelIndex(result: LuckyDrawResult): number {
+  const opts = wheelOptions.value
+  const idx = result.reward_type === 'fixed'
+    ? opts.findIndex((o) => o.reward_type === 'fixed' && o.fixed_points === result.fixed_points)
+    : opts.findIndex((o) => o.reward_type !== 'fixed' && o.multiplier === result.multiplier)
+  return idx >= 0 ? idx : 0
+}
+// 转盘档位来自后端配置：奖励类型 / 概率 / 预估积分；未加载时用混合 8 档兜底。
+const DEFAULT_WHEEL_OPTIONS = [
+  { reward_type: 'multiplier' as const, multiplier: 1, fixed_points: 0, probability: 32, extra_points: 0 },
+  { reward_type: 'multiplier' as const, multiplier: 1.5, fixed_points: 0, probability: 23, extra_points: 0 },
+  { reward_type: 'multiplier' as const, multiplier: 2, fixed_points: 0, probability: 4, extra_points: 0 },
+  { reward_type: 'multiplier' as const, multiplier: 3, fixed_points: 0, probability: 1, extra_points: 0 },
+  { reward_type: 'fixed' as const, multiplier: 0, fixed_points: 10, probability: 20, extra_points: 10 },
+  { reward_type: 'fixed' as const, multiplier: 0, fixed_points: 20, probability: 12, extra_points: 20 },
+  { reward_type: 'fixed' as const, multiplier: 0, fixed_points: 30, probability: 6, extra_points: 30 },
+  { reward_type: 'fixed' as const, multiplier: 0, fixed_points: 40, probability: 2, extra_points: 40 }
+]
+const wheelOptions = computed(() => luckyDrawStatus.value?.options ?? DEFAULT_WHEEL_OPTIONS)
+// 明细圆点用的高饱和强调色；扇区用浅粉/米白交替，配金色分隔线。
+const wheelColors = ['#ef2b2d', '#ff8a00', '#f1483f', '#f5a623', '#35c26a', '#2f8cff', '#a34bf5', '#ff5fb2']
+const wheelSectorColors = ['#fce6dc', '#fffaf6']
+const wheelStep = computed(() => 360 / Math.max(1, wheelOptions.value.length))
+// 扇区：从 -半步长起，让首个扇区中心正对 12 点；透明缝露出底色 Gold，形成金色分隔线。
+const wheelGradient = computed(() => {
+  const step = wheelStep.value
+  const gap = 0.45
+  return `conic-gradient(from ${-step / 2}deg, ${wheelOptions.value
+    .map((_, i) => {
+      const a = i * step
+      const b = a + step
+      return `${wheelSectorColors[i % wheelSectorColors.length]} ${a + gap}deg ${b - gap}deg, transparent ${b - gap}deg ${b + gap}deg`
+    })
+    .join(', ')})`
+})
+// 外圈灯泡：24 颗均匀嵌在金边上，依次闪烁形成跑马灯。
+const wheelBulbs = Array.from({ length: 24 }, (_, i) => {
+  const angle = ((i * 360) / 24) * (Math.PI / 180)
+  return {
+    left: `${50 + 46 * Math.sin(angle)}%`,
+    top: `${50 - 46 * Math.cos(angle)}%`,
+    animationDelay: `${(i % 6) * 0.25}s`
+  }
+})
+function wheelLabelStyle(index: number) {
+  const step = wheelStep.value
+  const angle = ((index * step) * Math.PI) / 180
+  const radius = 37
+  return {
+    left: `${50 + radius * Math.sin(angle)}%`,
+    top: `${50 - radius * Math.cos(angle)}%`
+  }
+}
+// 扇区标签只显示档位（概率在右侧明细展示）：倍数档「1.5x」，固定档「10」。
+function wheelLabel(opt: { reward_type?: string; multiplier: number; fixed_points?: number }): string {
+  return wheelOddsName(opt)
+}
+
+// 明细行档位名：倍数档「1.5x」，固定档直接显示积分数值。
+function wheelOddsName(opt: { reward_type?: string; multiplier: number; fixed_points?: number }): string {
+  if (opt.reward_type === 'fixed') {
+    return `${opt.fixed_points ?? 0}`
+  }
+  return `${opt.multiplier}x`
+}
 
 async function handleLuckyDraw(): Promise<void> {
+  if (drawBusy.value || !luckyCanDraw.value) return
   drawResult.value = null
-  drawOpen.value = true
   drawSpinning.value = true
+  wheelReady.value = false
+  drawOpen.value = true
+  await nextTick()
+
   const result = await doLuckyDraw()
-  drawSpinning.value = false
   if (!result.ok) {
+    drawSpinning.value = false
     drawOpen.value = false
     if (result.error === 'busy') return
     appStore.showError(result.error || t('checkin.engagement.drawFailed'))
     return
   }
-  drawResult.value = result.result ?? null
+  const won = result.result ?? null
+  if (won?.already_draw) {
+    drawSpinning.value = false
+    drawOpen.value = false
+    return
+  }
+  drawResult.value = won
+
+  // 转盘转 5 整圈后让结果扇区中心正对顶部指针（扇区 i 的中心角为 i * step，0° 在正上方）。
+  // 逆时针补偿扇区角度，同时在现有角度基础上叠加整圈，保证每次都顺时针向前转。
+  if (won) {
+    const count = Math.max(1, wheelOptions.value.length)
+    const step = 360 / count
+    const center = findWheelIndex(won) * step
+    const fullTurns = Math.floor(wheelAngle.value / 360) + 1 + 5
+    wheelReady.value = true
+    wheelAngle.value = fullTurns * 360 - center
+  }
+  // 等转盘 transition 转完再显示结果并放烟花（与 CSS 动画时长一致）。
+  if (drawSpinTimer) window.clearTimeout(drawSpinTimer)
+  drawSpinTimer = window.setTimeout(() => {
+    drawSpinTimer = 0
+    drawSpinning.value = false
+    if (drawOpen.value && drawResult.value) startFireworks()
+  }, 2600)
+}
+
+let drawSpinTimer = 0
+
+function closeDraw(): void {
+  if (drawSpinTimer) {
+    window.clearTimeout(drawSpinTimer)
+    drawSpinTimer = 0
+  }
+  drawSpinning.value = false
+  drawOpen.value = false
+  stopFireworks()
+}
+
+// ===== 抽奖烟花 =====
+const fireworksCanvas = ref<HTMLCanvasElement | null>(null)
+let fireworksRaf = 0
+
+function stopFireworks(): void {
+  if (fireworksRaf) {
+    cancelAnimationFrame(fireworksRaf)
+    fireworksRaf = 0
+  }
+  const canvas = fireworksCanvas.value
+  const ctx = canvas?.getContext('2d')
+  if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height)
+}
+
+function startFireworks(): void {
+  const canvas = fireworksCanvas.value
+  if (!canvas || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  stopFireworks()
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const width = window.innerWidth
+  const height = window.innerHeight
+  canvas.width = width * dpr
+  canvas.height = height * dpr
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+  const colors = ['#ffd35c', '#ff6b4a', '#ff8fb8', '#a97bff', '#5ad1ff', '#7cf29b', '#fff3b0']
+  type Particle = { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; size: number; color: string }
+  const bursts = [
+    { x: width * 0.5, y: height * 0.34, delay: 0, count: 80 },
+    { x: width * 0.32, y: height * 0.28, delay: 260, count: 56 },
+    { x: width * 0.68, y: height * 0.3, delay: 460, count: 56 },
+    { x: width * 0.42, y: height * 0.52, delay: 700, count: 46 },
+    { x: width * 0.6, y: height * 0.5, delay: 900, count: 46 }
+  ]
+  const particles: Particle[] = []
+  const fired = new Set<number>()
+  const start = performance.now()
+  const spawn = (x: number, y: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2
+      const speed = 1.6 + Math.random() * 4.2
+      const life = 800 + Math.random() * 800
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life,
+        maxLife: life,
+        size: 1.4 + Math.random() * 1.8,
+        color: colors[Math.floor(Math.random() * colors.length)]
+      })
+    }
+  }
+  const step = (now: number) => {
+    const elapsed = now - start
+    bursts.forEach((b, idx) => {
+      if (!fired.has(idx) && elapsed >= b.delay) {
+        fired.add(idx)
+        spawn(b.x, b.y, b.count)
+      }
+    })
+    ctx.clearRect(0, 0, width, height)
+    ctx.globalCompositeOperation = 'lighter'
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i]
+      p.life -= 16
+      if (p.life <= 0) {
+        particles.splice(i, 1)
+        continue
+      }
+      p.vy += 0.035
+      p.vx *= 0.992
+      p.vy *= 0.992
+      p.x += p.vx
+      p.y += p.vy
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife)
+      ctx.fillStyle = p.color
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
+    if (elapsed < 2600 || particles.length) {
+      fireworksRaf = requestAnimationFrame(step)
+    } else {
+      ctx.clearRect(0, 0, width, height)
+      fireworksRaf = 0
+    }
+  }
+  fireworksRaf = requestAnimationFrame(step)
 }
 
 // ===== 补签 =====
@@ -1242,6 +1568,7 @@ async function handleQQUnbind(): Promise<void> {
 onMounted(loadQQBinding)
 onUnmounted(() => {
   stopQQTimer()
+  stopFireworks()
   if (ledgerBodyOverflow !== null) {
     document.body.style.overflow = ledgerBodyOverflow
     ledgerBodyOverflow = null
@@ -1884,6 +2211,313 @@ onUnmounted(() => {
   background: linear-gradient(100deg, var(--ci-accent-soft), rgba(255, 255, 255, 0.14));
 }
 
+/* 幸运转盘：标题 + 立体金边转盘 + 右侧概率明细 */
+.lucky-card-head h2 {
+  font-size: 15px;
+  font-weight: 800;
+}
+.lucky-gift {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #e2572f;
+  filter: drop-shadow(0 3px 4px rgba(200, 90, 20, 0.25));
+}
+.lucky-gift :deep(svg) {
+  width: 22px;
+  height: 22px;
+}
+.lucky-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  --w: 220px;
+}
+@media (min-width: 640px) {
+  .lucky-stage {
+    flex-direction: row;
+    justify-content: center;
+    gap: 24px;
+  }
+}
+@media (min-width: 1280px) {
+  .lucky-stage {
+    --w: 188px;
+    gap: 16px;
+  }
+}
+@media (max-width: 400px) {
+  .lucky-stage {
+    --w: 200px;
+  }
+}
+.stage-wheel-wrap {
+  position: relative;
+  width: var(--w);
+  height: var(--w);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  flex-shrink: 0;
+}
+.stage-wheel-wrap.is-ready {
+  cursor: pointer;
+}
+.stage-wheel-wrap:disabled {
+  cursor: default;
+}
+
+/* 通用轮盘结构：常驻卡片与弹窗共用，尺寸由 --w 驱动 */
+.lucky-wheel {
+  position: relative;
+  display: block;
+  width: var(--w);
+  height: var(--w);
+  border-radius: 50%;
+  padding: calc(var(--w) * 0.009);
+  background: linear-gradient(160deg, #ea6a4e 0%, #d8462f 55%, #c13724 100%);
+  box-shadow:
+    0 22px 44px -10px rgba(140, 65, 40, 0.42),
+    0 6px 14px rgba(90, 30, 15, 0.18);
+  transition: box-shadow 0.2s ease;
+}
+.stage-wheel-wrap.is-ready:hover .lucky-wheel,
+.stage-wheel-wrap.is-ready:focus-visible .lucky-wheel {
+  box-shadow:
+    0 0 0 3px rgba(216, 52, 31, 0.55),
+    0 24px 48px -8px rgba(200, 60, 30, 0.45),
+    0 6px 14px rgba(90, 30, 15, 0.18);
+}
+.lucky-rim {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  padding: calc(var(--w) * 0.062);
+  background: linear-gradient(140deg, #fff0b8 0%, #f6d170 24%, #e7b246 50%, #f8da88 74%, #dca433 100%);
+  box-shadow:
+    inset 0 4px 8px rgba(255, 255, 255, 0.72),
+    inset 0 -6px 12px rgba(150, 88, 12, 0.38);
+}
+.lucky-face-wrap {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  padding: calc(var(--w) * 0.007);
+  background: linear-gradient(140deg, #fff7dc, #e9c477 50%, #fff2c6);
+  transform-origin: 50% 50%;
+}
+.lucky-face-wrap.is-spinning {
+  transition: transform 2.6s cubic-bezier(0.12, 0.72, 0.12, 1);
+}
+.lucky-face {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.lucky-face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 76%, rgba(196, 138, 66, 0.1) 91%, rgba(160, 100, 40, 0.26) 100%);
+  pointer-events: none;
+}
+.lucky-bulbs {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+.lucky-bulb {
+  position: absolute;
+  width: calc(var(--w) * 0.033);
+  height: calc(var(--w) * 0.033);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 35% 30%, #fffef4 0%, #ffedb0 52%, #e8b94f 100%);
+  box-shadow:
+    0 0 8px 2px rgba(255, 240, 180, 0.9),
+    0 1px 2px rgba(120, 60, 10, 0.35);
+  animation: wheel-bulb-blink 2.2s ease-in-out infinite;
+}
+@keyframes wheel-bulb-blink {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1; }
+}
+.lucky-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0.16em 0.62em;
+  border-radius: 999px;
+  background: #fffdfb;
+  border: 1px solid #f3c9ba;
+  box-shadow: 0 2px 4px rgba(160, 60, 30, 0.14);
+  color: #c1271b;
+  font-size: clamp(9px, calc(var(--w) * 0.052), 15px);
+  font-weight: 700;
+  white-space: nowrap;
+  line-height: 1.25;
+  z-index: 2;
+}
+.lucky-pointer {
+  position: absolute;
+  left: 50%;
+  top: calc(50% - var(--w) * 0.26);
+  width: calc(var(--w) * 0.16);
+  height: calc(var(--w) * 0.26);
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, #d39628 0%, #ffe9a2 40%, #f6cf6c 56%, #c98e22 100%);
+  clip-path: polygon(50% 0%, 100% 100%, 50% 86%, 0% 100%);
+  filter: drop-shadow(0 3px 4px rgba(120, 60, 10, 0.35));
+  z-index: 4;
+  pointer-events: none;
+}
+.lucky-hub {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: block;
+  width: calc(var(--w) * 0.25);
+  height: calc(var(--w) * 0.25);
+  border-radius: 50%;
+  padding: calc(var(--w) * 0.016);
+  background: linear-gradient(145deg, #ffe9a6 0%, #e6b349 45%, #f9dd8c 72%, #d39c33 100%);
+  box-shadow:
+    0 8px 18px rgba(140, 40, 10, 0.42),
+    0 2px 4px rgba(0, 0, 0, 0.16),
+    inset 0 2px 3px rgba(255, 255, 255, 0.7);
+  z-index: 5;
+  pointer-events: none;
+}
+.lucky-hub-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 28%, #ff6a52 0%, #e12c1c 46%, #b9160b 100%);
+  box-shadow:
+    inset 0 -6px 12px rgba(120, 10, 0, 0.45),
+    inset 0 4px 8px rgba(255, 150, 120, 0.35);
+  color: #fff;
+  font-size: clamp(11px, calc(var(--w) * 0.06), 15px);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 4px rgba(100, 10, 0, 0.5);
+  overflow: hidden;
+}
+.lucky-hub-inner::before {
+  content: '';
+  position: absolute;
+  left: 16%;
+  top: 8%;
+  width: 62%;
+  height: 34%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+.lucky-hub-inner span {
+  position: relative;
+}
+
+/* 右侧：状态 + 概率明细 + 抽奖按钮 */
+.lucky-info {
+  text-align: center;
+}
+@media (min-width: 640px) {
+  .lucky-info {
+    text-align: left;
+  }
+}
+.lucky-status {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ci-ink);
+}
+.wheel-odds {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  text-align: left;
+}
+.wheel-odds-row {
+  display: grid;
+  grid-template-columns: 8px minmax(32px, 1fr) auto 1px 36px;
+  align-items: center;
+  column-gap: 7px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ci-line);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wheel-odds-row:last-child {
+  border-bottom: 0;
+}
+.wheel-odds-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.wheel-odds-mult {
+  font-weight: 700;
+  min-width: 0;
+  white-space: nowrap;
+}
+.wheel-odds-points {
+  color: var(--ci-muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wheel-odds-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--ci-line);
+}
+.wheel-odds-prob {
+  opacity: 0.6;
+  text-align: right;
+}
+.stage-draw-btn {
+  margin-top: 12px;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 16px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: linear-gradient(135deg, #a97bff 0%, #8a56f2 45%, #7b45e6 100%);
+  box-shadow: 0 12px 22px -8px rgba(120, 70, 220, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+.stage-draw-btn:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+.stage-draw-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+  box-shadow: none;
+}
+.lucky-note {
+  margin: 8px 0 0;
+  font-size: 10px;
+  opacity: 0.45;
+}
+
 .redeem-detail-link {
   color: var(--ci-accent);
   white-space: nowrap;
@@ -2475,72 +3109,19 @@ onUnmounted(() => {
   text-align: left;
 }
 .wheel-wrap {
+  --w: 244px;
   position: relative;
-  width: 200px;
-  height: 200px;
+  width: var(--w);
+  height: var(--w);
   margin: 16px auto 8px;
 }
-.wheel {
-  position: relative;
-  width: 200px;
-  height: 200px;
-  border-radius: 50%;
-  border: 5px solid #fff;
-  overflow: hidden;
-  box-shadow: 0 8px 24px rgba(109, 62, 205, 0.3);
-}
-.wheel.is-spinning {
-  animation: wheel-spin 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
-}
-@keyframes wheel-spin {
-  to { transform: rotate(360deg); }
-}
-.wheel-wedge {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 100px;
-  height: 100px;
-  transform-origin: 0 0;
-}
-.wheel-label {
-  position: absolute;
-  left: 26px;
-  top: 30px;
-  transform: rotate(42deg);
-  font-size: 12px;
-  font-weight: 700;
-  color: #5a3a9c;
-}
-.wheel-center {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ci-accent);
-  z-index: 5;
-}
-.wheel-pointer {
-  position: absolute;
-  top: -6px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 0;
-  height: 0;
-  border-left: 9px solid transparent;
-  border-right: 9px solid transparent;
-  border-top: 16px solid var(--ci-accent);
-  z-index: 6;
+.fireworks-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2200;
 }
 .draw-result {
   margin-top: 10px;

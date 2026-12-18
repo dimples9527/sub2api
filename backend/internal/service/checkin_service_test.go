@@ -13,6 +13,7 @@ type stubCheckInRepo struct {
 	balances   map[int64]float64
 	identities map[int64]CheckInUserIdentity
 	rankRows   []CheckInRankRow
+	ledger     []CheckInPointsLedgerEntry
 }
 
 func newStubCheckInRepo() *stubCheckInRepo {
@@ -79,8 +80,7 @@ func (r *stubCheckInRepo) MakeupCheckIn(_ context.Context, userID int64, date st
 func (r *stubCheckInRepo) CountMakeupsInMonth(_ context.Context, _ int64, _ string) (int, error) {
 	return 0, nil
 }
-func (r *stubCheckInRepo) ApplyLuckyDraw(_ context.Context, userID int64, _ string, basePoints int64, multiplier float64) (int64, error) {
-	extra := int64(float64(basePoints) * (multiplier - 1))
+func (r *stubCheckInRepo) ApplyLuckyDraw(_ context.Context, userID int64, _ string, extra int64, _ float64) (int64, error) {
 	r.points[userID] += extra
 	return extra, nil
 }
@@ -99,7 +99,14 @@ func (r *stubCheckInRepo) ListCheckInDates(_ context.Context, userID int64) ([]s
 	return dates, nil
 }
 func (r *stubCheckInRepo) ListPointsLedger(_ context.Context, _ int64, offset, limit int) ([]CheckInPointsLedgerEntry, int64, error) {
-	return []CheckInPointsLedgerEntry{}, 0, nil
+	if offset >= len(r.ledger) {
+		return []CheckInPointsLedgerEntry{}, int64(len(r.ledger)), nil
+	}
+	end := offset + limit
+	if end > len(r.ledger) {
+		end = len(r.ledger)
+	}
+	return append([]CheckInPointsLedgerEntry(nil), r.ledger[offset:end]...), int64(len(r.ledger)), nil
 }
 func (r *stubCheckInRepo) PointsLedgerSummary(_ context.Context, userID int64) (int64, int64, int64, error) {
 	return r.points[userID], 0, 0, nil
@@ -382,8 +389,25 @@ func TestCheckInEngagementConfigDefaults(t *testing.T) {
 	if cfg.FullMonthPoints != 1000 {
 		t.Fatalf("full month points = %d, want 1000", cfg.FullMonthPoints)
 	}
-	if len(cfg.LuckyDrawOptions) != 4 {
-		t.Fatalf("lucky options = %d, want 4", len(cfg.LuckyDrawOptions))
+	if len(cfg.LuckyDrawOptions) != 8 {
+		t.Fatalf("lucky options = %d, want 8", len(cfg.LuckyDrawOptions))
+	}
+	multipliers, fixed := 0, 0
+	for _, opt := range cfg.LuckyDrawOptions {
+		switch opt.RewardType {
+		case luckyRewardTypeMultiplier:
+			multipliers++
+		case luckyRewardTypeFixed:
+			fixed++
+			if opt.FixedPoints < 1 {
+				t.Fatalf("fixed option has no points: %+v", opt)
+			}
+		default:
+			t.Fatalf("unexpected reward type: %s", opt.RewardType)
+		}
+	}
+	if multipliers != 4 || fixed != 4 {
+		t.Fatalf("want 4 multiplier + 4 fixed options, got %d + %d", multipliers, fixed)
 	}
 	if _, err := normalizeCheckInEngagementConfig(cfg); err != nil {
 		t.Fatalf("default config invalid: %v", err)
@@ -393,19 +417,52 @@ func TestCheckInEngagementConfigDefaults(t *testing.T) {
 	if _, err := normalizeCheckInEngagementConfig(bad); err == nil {
 		t.Fatal("expected error for invalid lucky weight")
 	}
+	badFixed := DefaultCheckInEngagementConfig()
+	badFixed.LuckyDrawOptions[4].FixedPoints = 0
+	if _, err := normalizeCheckInEngagementConfig(badFixed); err == nil {
+		t.Fatal("expected error for zero fixed points")
+	}
 }
 
 func TestPickLuckyOption(t *testing.T) {
 	opts := DefaultCheckInEngagementConfig().LuckyDrawOptions
-	counts := map[float64]int{}
+	// 按档位在配置中的下标统计，避免固定档 multiplier=0 汇总冲突。
+	counts := make([]int, len(opts))
 	for i := 0; i < 20000; i++ {
-		counts[pickLuckyOption(opts).Multiplier]++
+		picked := pickLuckyOption(opts)
+		for idx := range opts {
+			if opts[idx] == picked {
+				counts[idx]++
+				break
+			}
+		}
 	}
-	if counts[1] == 0 || counts[1.5] == 0 || counts[2] == 0 || counts[3] == 0 {
-		t.Fatalf("some options never picked: %+v", counts)
+	for i, c := range counts {
+		if c == 0 {
+			t.Fatalf("option %d never picked: %+v", i, counts)
+		}
 	}
-	if !(counts[1] > counts[1.5] && counts[1.5] > counts[2] && counts[2] > counts[3]) {
-		t.Fatalf("probability order wrong: %+v", counts)
+	// 倍数档概率：1x > 1.5x > 2x > 3x；固定档概率：10 > 20 > 30 > 40。
+	if !(counts[0] > counts[1] && counts[1] > counts[2] && counts[2] > counts[3]) {
+		t.Fatalf("multiplier probability order wrong: %+v", counts)
+	}
+	if !(counts[4] > counts[5] && counts[5] > counts[6] && counts[6] > counts[7]) {
+		t.Fatalf("fixed probability order wrong: %+v", counts)
+	}
+}
+
+func TestLuckyOptionExtraByType(t *testing.T) {
+	// 固定档积分与签到基数无关；倍数档按基数换算。
+	fixed := LuckyDrawOption{RewardType: luckyRewardTypeFixed, FixedPoints: 20, Multiplier: 0}
+	if got := luckyOptionExtra(fixed, 100); got != 20 {
+		t.Fatalf("fixed extra = %d, want 20", got)
+	}
+	if got := luckyOptionExtra(fixed, 0); got != 20 {
+		t.Fatalf("fixed extra with zero base = %d, want 20", got)
+	}
+	mult := LuckyDrawOption{RewardType: luckyRewardTypeMultiplier, Multiplier: 1.5}
+	if got := luckyOptionExtra(mult, 100); got != 50 {
+		t.Fatalf("multiplier extra = %d, want 50", got)
 	}
 }
 
@@ -450,5 +507,43 @@ func TestMakeupCheckInValidation(t *testing.T) {
 	svc2 := NewCheckInService(repo2, nil, newStubSettingRepo(), nil)
 	if _, err := svc2.MakeupCheckIn(ctx, 1, valid); err != ErrCheckInPointsInsufficient {
 		t.Fatalf("insufficient makeup err = %v", err)
+	}
+}
+
+func TestGetEngagementDataLuckyDrawStatus(t *testing.T) {
+	ctx := context.Background()
+	repo := newStubCheckInRepo()
+	svc := NewCheckInService(repo, nil, newStubSettingRepo(), nil)
+	date := checkInDateKey(time.Now())
+
+	// 未签到：不可抽，也不展示已抽结果。
+	data, err := svc.GetEngagementData(ctx, 7)
+	if err != nil {
+		t.Fatalf("GetEngagementData: %v", err)
+	}
+	if data.LuckyDraw == nil || !data.LuckyDraw.Enabled || data.LuckyDraw.CheckedToday ||
+		data.LuckyDraw.CanDraw || data.LuckyDraw.DrawnToday {
+		t.Fatalf("unexpected lucky status before check-in: %+v", data.LuckyDraw)
+	}
+
+	// 今日已签到、未抽：常驻区域可点击。
+	repo.records[7] = []CheckInRecord{{UserID: 7, Date: date, PointsAwarded: 100}}
+	data, err = svc.GetEngagementData(ctx, 7)
+	if err != nil {
+		t.Fatalf("GetEngagementData after check-in: %v", err)
+	}
+	if !data.LuckyDraw.CheckedToday || !data.LuckyDraw.CanDraw || data.LuckyDraw.DrawnToday {
+		t.Fatalf("unexpected lucky status after check-in: %+v", data.LuckyDraw)
+	}
+
+	// 已抽：从流水还原倍数与额外积分，不再可抽。
+	repo.ledger = []CheckInPointsLedgerEntry{{Kind: "lucky", Ref: "lucky-" + date, Delta: 50}}
+	data, err = svc.GetEngagementData(ctx, 7)
+	if err != nil {
+		t.Fatalf("GetEngagementData after draw: %v", err)
+	}
+	if !data.LuckyDraw.DrawnToday || data.LuckyDraw.CanDraw ||
+		data.LuckyDraw.Multiplier != 1.5 || data.LuckyDraw.ExtraPoints != 50 || data.LuckyDraw.BasePoints != 100 {
+		t.Fatalf("unexpected lucky status after draw: %+v", data.LuckyDraw)
 	}
 }

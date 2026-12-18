@@ -136,7 +136,9 @@ export interface MakeupResult {
 }
 
 export interface LuckyDrawResult {
+  reward_type: 'multiplier' | 'fixed'
   multiplier: number
+  fixed_points: number
   label_zh: string
   label_en: string
   base_points: number
@@ -163,10 +165,67 @@ export interface Achievement {
   progress: number
 }
 
+export interface LuckyDrawOptionView {
+  reward_type: 'multiplier' | 'fixed'
+  multiplier: number
+  fixed_points: number
+  weight: number
+  probability: number
+  label_zh: string
+  label_en: string
+  extra_points: number
+}
+
+export interface LuckyDrawStatus {
+  enabled: boolean
+  checked_today: boolean
+  can_draw: boolean
+  drawn_today: boolean
+  reward_type: 'multiplier' | 'fixed'
+  multiplier: number
+  fixed_points: number
+  base_points: number
+  extra_points: number
+  options: LuckyDrawOptionView[]
+}
+
+export interface LuckyDrawOption {
+  reward_type: 'multiplier' | 'fixed'
+  multiplier: number
+  fixed_points: number
+  weight: number
+  label_zh: string
+  label_en: string
+}
+
+export interface CheckInAchievementDef {
+  id: string
+  type: 'streak' | 'total' | string
+  days: number
+  icon: string
+  label_zh: string
+  label_en: string
+}
+
+/** 管理端：签到互动功能配置（转盘 / 补签 / 满勤 / 成就） */
+export interface CheckInEngagementConfig {
+  makeup_enabled: boolean
+  makeup_points_cost: number
+  makeup_per_month: number
+  makeup_max_days: number
+  makeup_tier_days_block: boolean
+  lucky_draw_enabled: boolean
+  lucky_draw_options: LuckyDrawOption[]
+  full_month_enabled: boolean
+  full_month_points: number
+  achievements: CheckInAchievementDef[]
+}
+
 export interface EngagementData {
   achievements: Achievement[]
   heatmap: Record<string, number>
   full_month: FullMonthStatus
+  lucky_draw?: LuckyDrawStatus
 }
 
 /** 补签指定日期 */
@@ -178,6 +237,20 @@ export async function makeupCheckIn(date: string): Promise<MakeupResult> {
 /** 幸运转盘抽奖 */
 export async function luckyDraw(): Promise<LuckyDrawResult> {
   const { data } = await apiClient.post<LuckyDrawResult>('/check-in/lucky-draw')
+  return data
+}
+
+/** 管理端：读取签到互动功能配置 */
+export async function getCheckInEngagementConfig(): Promise<CheckInEngagementConfig> {
+  const { data } = await apiClient.get<CheckInEngagementConfig>('/admin/settings/check-in/engagement')
+  return data
+}
+
+/** 管理端：保存签到互动功能配置 */
+export async function updateCheckInEngagementConfig(
+  payload: CheckInEngagementConfig
+): Promise<CheckInEngagementConfig> {
+  const { data } = await apiClient.put<CheckInEngagementConfig>('/admin/settings/check-in/engagement', payload)
   return data
 }
 
@@ -468,6 +541,8 @@ export const checkInAPI = {
   makeupCheckIn,
   luckyDraw,
   getCheckInEngagement,
+  getCheckInEngagementConfig,
+  updateCheckInEngagementConfig,
   getCheckInLeaderboard,
   getCheckInConfig,
   updateCheckInConfig,

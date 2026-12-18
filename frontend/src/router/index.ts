@@ -1163,6 +1163,19 @@ const routes: RouteRecordRaw[] = [
   },
 
   {
+    path: '/admin/check-in-engagement',
+    name: 'AdminCheckInEngagementConfig',
+    component: () => import('@/views/admin/CheckInEngagementConfigView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Check-in engagement settings',
+      titleKey: 'admin.checkInEngagement.title',
+      descriptionKey: 'admin.checkInEngagement.description'
+    }
+  },
+
+  {
     path: '/admin/leaderboards/access',
     name: 'AdminLeaderboardAccessConfig',
     component: () => import('@/features/leaderboard/admin/LeaderboardAccessConfigView.vue'),

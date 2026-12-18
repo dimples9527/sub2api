@@ -65,8 +65,9 @@ type CheckInRepository interface {
 	MakeupCheckIn(ctx context.Context, userID int64, date string, cost int64, perMonth int, tierDays map[string]bool) (MakeupResult, error)
 	// CountMakeupsInMonth 返回用户某自然月（YYYY-MM）的补签次数。
 	CountMakeupsInMonth(ctx context.Context, userID int64, month string) (int, error)
-	// ApplyLuckyDraw 为当日签到积分应用翻倍倍数：补记差额积分并写流水（ref 含日期防重）。
-	ApplyLuckyDraw(ctx context.Context, userID int64, date string, basePoints int64, multiplier float64) (extraPoints int64, err error)
+	// ApplyLuckyDraw 发放抽奖额外积分并写流水（ref 含日期防重）。extra 由服务层按档位类型算好，
+	// bonusMultiplier 仅供管理端展示（固定积分档为 0）。
+	ApplyLuckyDraw(ctx context.Context, userID int64, date string, extra int64, bonusMultiplier float64) (extraPoints int64, err error)
 	// HasLuckyDraw 判断用户当日是否已抽过奖。
 	HasLuckyDraw(ctx context.Context, userID int64, date string) (bool, error)
 	// GrantFullMonthReward 在事务内发放满勤奖励（积分入账 + 流水），已发则返回 (false, nil)。

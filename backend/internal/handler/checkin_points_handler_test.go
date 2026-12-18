@@ -66,8 +66,7 @@ func (r *handlerCheckInRepo) MakeupCheckIn(_ context.Context, userID int64, date
 func (r *handlerCheckInRepo) CountMakeupsInMonth(_ context.Context, _ int64, _ string) (int, error) {
 	return 0, nil
 }
-func (r *handlerCheckInRepo) ApplyLuckyDraw(_ context.Context, userID int64, _ string, base int64, mult float64) (int64, error) {
-	extra := int64(float64(base) * (mult - 1))
+func (r *handlerCheckInRepo) ApplyLuckyDraw(_ context.Context, userID int64, _ string, extra int64, _ float64) (int64, error) {
 	r.points[userID] += extra
 	return extra, nil
 }

@@ -1040,7 +1040,8 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/check-in-config', label: t('admin.checkInConfig.title'), icon: CalendarIcon },
         { path: '/admin/check-in-records', label: t('admin.checkInRecords.title'), icon: OrderListIcon },
         { path: '/admin/check-in-suspicious', label: t('admin.checkInSuspicious.title'), icon: ShieldIcon },
-        { path: '/admin/qq-bot-checkin', label: t('admin.checkInConfig.qqTitle'), icon: CogIcon }
+        { path: '/admin/qq-bot-checkin', label: t('admin.checkInConfig.qqTitle'), icon: CogIcon },
+        { path: '/admin/check-in-engagement', label: t('admin.checkInEngagement.title'), icon: CogIcon }
       ]
     },
     { path: '/admin/leaderboards/access', label: t('leaderboard.access.title'), icon: TrophyIcon, hideInSimpleMode: true },
