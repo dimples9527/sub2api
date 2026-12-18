@@ -64,6 +64,9 @@ export interface CheckInLedgerEntry {
   kind: 'checkin' | 'redeem' | string
   ref: string
   amount: number
+  // 兑换到账前后的余额快照；历史数据为 0（未记录）
+  balance_before_amount: number
+  balance_after_amount: number
   created_at: string
 }
 

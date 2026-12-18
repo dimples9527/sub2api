@@ -120,6 +120,7 @@ export default {
       fullMonthReward: 'Attendance reward',
       makeupCost: 'Restore streak',
       amountArrived: '+{amount} credited',
+      balanceChange: 'Balance {before} → {after}',
       balanceAfter: 'Balance',
       empty: 'No records yet',
       loading: 'Loading…',

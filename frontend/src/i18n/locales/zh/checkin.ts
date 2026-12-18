@@ -120,6 +120,7 @@ export default {
       fullMonthReward: '满勤达成奖励',
       makeupCost: '恢复连续签到',
       amountArrived: '到账 {amount}',
+      balanceChange: '余额 {before} → {after}',
       balanceAfter: '变动后',
       empty: '暂无流水记录',
       loading: '加载中…',

@@ -29,7 +29,8 @@ func (r *checkInRepository) ListPointsLedger(ctx context.Context, userID int64, 
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, delta, balance_after, kind, ref, COALESCE(amount, 0), created_at
+		SELECT id, delta, balance_after, kind, ref, COALESCE(amount, 0),
+		       COALESCE(balance_before_amount, 0), COALESCE(balance_after_amount, 0), created_at
 		FROM checkin_point_ledger
 		WHERE user_id = $1
 		ORDER BY created_at DESC, id DESC
@@ -44,7 +45,8 @@ func (r *checkInRepository) ListPointsLedger(ctx context.Context, userID int64, 
 	for rows.Next() {
 		var item service.CheckInPointsLedgerEntry
 		var createdAt time.Time
-		if err := rows.Scan(&item.ID, &item.Delta, &item.BalanceAfter, &item.Kind, &item.Ref, &item.Amount, &createdAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Delta, &item.BalanceAfter, &item.Kind, &item.Ref, &item.Amount,
+			&item.BalanceBeforeAmount, &item.BalanceAfterAmount, &createdAt); err != nil {
 			return nil, 0, err
 		}
 		item.CreatedAt = createdAt.In(time.FixedZone("Asia/Shanghai", 8*3600)).Format("2006-01-02 15:04:05")
@@ -181,12 +183,16 @@ func (r *checkInRepository) RedeemPoints(
 		return 0, 0, 0, err
 	}
 
+	// 同一条 UPDATE 的 RETURNING 里算到账后余额、到账额与到账前余额，保证三者一致。
+	var balanceBefore float64
 	err = tx.QueryRowContext(ctx, `
 		UPDATE users
 		SET balance = balance + ($1::numeric / $2::numeric), updated_at = NOW()
 		WHERE id = $3 AND deleted_at IS NULL
-		RETURNING balance, ($1::numeric / $2::numeric)
-	`, points, pointsPerUnit, userID).Scan(&balance, &amountAdded)
+		RETURNING balance,
+		          ($1::numeric / $2::numeric),
+		          balance - ($1::numeric / $2::numeric)
+	`, points, pointsPerUnit, userID).Scan(&balance, &amountAdded, &balanceBefore)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, 0, errors.New("用户不存在或已删除")
 	}
@@ -197,9 +203,10 @@ func (r *checkInRepository) RedeemPoints(
 	// lib/pq 以未知类型发送参数；直接写 -$2 会因负号操作符重载歧义触发
 	// "operator is not unique: - unknown"，必须显式 cast 为 bigint。
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO checkin_point_ledger (user_id, delta, balance_after, kind, ref, amount)
-		VALUES ($1, -($2::bigint), $3, 'redeem', $4, ($2::numeric / $5::numeric))
-	`, userID, points, after, ref, pointsPerUnit); err != nil {
+		INSERT INTO checkin_point_ledger
+			(user_id, delta, balance_after, kind, ref, amount, balance_before_amount, balance_after_amount)
+		VALUES ($1, -($2::bigint), $3, 'redeem', $4, ($2::numeric / $5::numeric), $6, $7)
+	`, userID, points, after, ref, pointsPerUnit, balanceBefore, balance); err != nil {
 		return 0, 0, 0, err
 	}
 

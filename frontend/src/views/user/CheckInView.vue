@@ -896,7 +896,16 @@ function ledgerEntryTitle(entry: CheckInLedgerEntry): string {
 function ledgerEntryMeta(entry: CheckInLedgerEntry): string {
   const time = (entry.created_at || '').slice(11, 16)
   if (entry.kind === 'redeem') {
-    return `${time} · ${t('checkin.ledger.amountArrived', { amount: money(entry.amount) })}`
+    const arrived = t('checkin.ledger.amountArrived', { amount: money(entry.amount) })
+    // 到账后余额 > 0 才说明该笔流水记录了余额快照；历史数据保持只显示到账金额。
+    if (entry.balance_after_amount > 0) {
+      const change = t('checkin.ledger.balanceChange', {
+        before: money(entry.balance_before_amount),
+        after: money(entry.balance_after_amount)
+      })
+      return `${time} · ${arrived} · ${change}`
+    }
+    return `${time} · ${arrived}`
   }
   if (entry.kind === 'lucky') return `${time} · ${t('checkin.ledger.luckyReward')}`
   if (entry.kind === 'full_month') return `${time} · ${t('checkin.ledger.fullMonthReward')}`
@@ -921,6 +930,19 @@ watch(
   },
   { immediate: true }
 )
+
+// 积分明细弹窗打开时锁定页面滚动，避免滚轮穿透到弹窗底层页面。
+// null 表示未锁定；记录打开前的原值，关闭时原样恢复。
+let ledgerBodyOverflow: string | null = null
+watch(ledgerOpen, (open) => {
+  if (open && ledgerBodyOverflow === null) {
+    ledgerBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  } else if (!open && ledgerBodyOverflow !== null) {
+    document.body.style.overflow = ledgerBodyOverflow
+    ledgerBodyOverflow = null
+  }
+})
 
 const redeemAmount = computed(() => {
   const points = Number(redeemPointsInput.value) || 0
@@ -1218,7 +1240,13 @@ async function handleQQUnbind(): Promise<void> {
 }
 
 onMounted(loadQQBinding)
-onUnmounted(stopQQTimer)
+onUnmounted(() => {
+  stopQQTimer()
+  if (ledgerBodyOverflow !== null) {
+    document.body.style.overflow = ledgerBodyOverflow
+    ledgerBodyOverflow = null
+  }
+})
 </script>
 
 <style scoped>
@@ -2022,6 +2050,8 @@ onUnmounted(stopQQTimer)
   padding: 16px;
   background: rgba(24, 18, 42, 0.55);
   backdrop-filter: blur(4px);
+  /* 阻止弹窗内滚动链穿透到底层页面 */
+  overscroll-behavior: contain;
 }
 .ledger-popup {
   /* 兜底变量：Teleport 后脱离 checkin-page，需自带主题 */
@@ -2142,6 +2172,7 @@ onUnmounted(stopQQTimer)
   flex: 1;
   min-height: 120px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 20px 6px;
 }
 .ledger-group-day {

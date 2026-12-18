@@ -83,15 +83,18 @@ type CheckInRepository interface {
 }
 
 // CheckInPointsLedgerEntry 是积分流水明细中的一条。
-// Kind 为 checkin（签到获得）或 redeem（兑换消耗）；Amount 为兑换到账金额（签到为 0）。
+// Kind 为 checkin / lucky / full_month / makeup / redeem；Amount 为兑换到账金额（非兑换为 0）。
+// BalanceBeforeAmount / BalanceAfterAmount 仅兑换流水有值，历史数据为 0（表示未记录快照）。
 type CheckInPointsLedgerEntry struct {
-	ID           int64   `json:"id"`
-	Delta        int64   `json:"delta"`
-	BalanceAfter int64   `json:"balance_after"`
-	Kind         string  `json:"kind"`
-	Ref          string  `json:"ref"`
-	Amount       float64 `json:"amount"`
-	CreatedAt    string  `json:"created_at"`
+	ID                  int64   `json:"id"`
+	Delta               int64   `json:"delta"`
+	BalanceAfter        int64   `json:"balance_after"`
+	Kind                string  `json:"kind"`
+	Ref                 string  `json:"ref"`
+	Amount              float64 `json:"amount"`
+	BalanceBeforeAmount float64 `json:"balance_before_amount"`
+	BalanceAfterAmount  float64 `json:"balance_after_amount"`
+	CreatedAt           string  `json:"created_at"`
 }
 
 // CheckInPointsLedger 是积分流水明细接口的返回体。
