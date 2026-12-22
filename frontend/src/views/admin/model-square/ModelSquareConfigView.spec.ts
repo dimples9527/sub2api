@@ -334,14 +334,21 @@ describe('model square config wiring', () => {
 
   it('registers the sidebar entry as an admin-only item between model monitor and announcements', () => {
     const sidebarSource = readFileSync(resolve(process.cwd(), 'src/components/layout/AppSidebar.vue'), 'utf8')
-    const modelMonitorIndex = sidebarSource.indexOf("path: '/admin/model-monitor'")
-    const configIndex = sidebarSource.indexOf("path: '/admin/model-square/config'")
+    const modelMonitorNavSource = readFileSync(resolve(process.cwd(), 'src/features/model-monitor/nav.ts'), 'utf8')
+    const modelSquareNavSource = readFileSync(
+      resolve(process.cwd(), 'src/views/admin/model-square/navigation.ts'),
+      'utf8'
+    )
+    const modelMonitorIndex = sidebarSource.indexOf('modelMonitorAdminNavGroup()')
+    const configIndex = sidebarSource.indexOf('modelSquareConfigNavItem()')
     const announcementsIndex = sidebarSource.indexOf("path: '/admin/announcements'")
 
+    expect(modelMonitorNavSource).toContain("path: '/admin/model-monitor'")
+    expect(modelSquareNavSource).toContain("path: '/admin/model-square/config'")
     expect(configIndex).toBeGreaterThan(modelMonitorIndex)
     expect(configIndex).toBeLessThan(announcementsIndex)
-    expect(sidebarSource).toContain("label: '模型广场配置'")
-    expect(sidebarSource).toContain('hideInSimpleMode: true')
+    expect(modelSquareNavSource).toContain("label: '模型广场配置'")
+    expect(modelSquareNavSource).toContain('hideInSimpleMode: true')
   })
 
   it('wires the model square config API to the new backend endpoints', () => {

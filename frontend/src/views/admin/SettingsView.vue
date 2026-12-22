@@ -1603,6 +1603,7 @@
                 </div>
                 <Toggle
                   v-model="form.totp_enabled"
+                  data-testid="totp-toggle"
                   :disabled="!form.totp_encryption_key_configured"
                 />
               </div>
@@ -1678,7 +1679,7 @@
                     {{ t("admin.settings.security.stepUpHint") }}
                   </p>
                 </div>
-                <Toggle v-model="form.step_up_enabled" />
+                <Toggle v-model="form.step_up_enabled" data-testid="step-up-toggle" />
               </div>
 
               <!-- 会话 IP/UA 绑定 -->
@@ -5963,6 +5964,7 @@
                           { value: 'brave', label: 'Brave Search' },
                           { value: 'tavily', label: 'Tavily' },
                           { value: 'exa', label: 'Exa' },
+                          { value: 'searchapi', label: 'SearchApi' },
                         ]"
                         class="w-36"
                         @click.stop
@@ -9034,6 +9036,11 @@ import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
+import {
+  defaultPaymentRechargeOptions,
+  formatPaymentRechargeOptions,
+  parsePaymentRechargeOptionsInput,
+} from "@/views/admin/settings/paymentRechargeOptions";
 import { useAppStore } from "@/stores";
 import { useAdminSettingsStore } from "@/stores/adminSettings";
 import { normalizeVisibleMethod } from "@/components/payment/paymentFlow";
@@ -9268,7 +9275,6 @@ const openaiFastPolicyLoaded = ref(false);
 const tablePageSizeMin = 5;
 const tablePageSizeMax = 1000;
 const tablePageSizeDefault = 20;
-const defaultPaymentRechargeOptions = [2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 
 function defaultLoginAgreementDocuments(): LoginAgreementDocument[] {
   return [
@@ -11028,30 +11034,20 @@ const claudeSyncedVersionLabel = computed(() => {
   });
 });
 
-function formatPaymentRechargeOptions(options: number[] | null | undefined): string {
-  return (
-    normalizePaymentRechargeOptions(options || defaultPaymentRechargeOptions) ||
-    defaultPaymentRechargeOptions
-  ).join(", ");
-}
+// Other tabs can save this form too. Only send a security switch if the
+// operator changed it since the last successful load or save in this view.
+const securitySwitchKeys = [
+  "totp_enabled",
+  "passkey_enabled",
+  "session_binding_enabled",
+  "step_up_enabled",
+] as const;
+const savedSecuritySwitches = new Map<(typeof securitySwitchKeys)[number], boolean>();
 
-function parsePaymentRechargeOptionsInput(raw: string): number[] | null {
-  const values = raw
-    .split(/[,，\s]+/)
-    .map((token) => token.trim())
-    .filter((token) => token.length > 0)
-    .map((token) => Number(token));
-
-  return normalizePaymentRechargeOptions(values);
-}
-
-function normalizePaymentRechargeOptions(values: number[]): number[] | null {
-  if (values.length === 0) return null;
-  const normalized = values.map((value) => Math.round(value * 100) / 100);
-  if (normalized.some((value) => !Number.isFinite(value) || value <= 0)) {
-    return null;
+function rememberSecuritySwitches() {
+  for (const key of securitySwitchKeys) {
+    savedSecuritySwitches.set(key, form[key]);
   }
-  return Array.from(new Set(normalized)).sort((a, b) => a - b);
 }
 
 async function loadSettings() {
@@ -11232,6 +11228,8 @@ async function loadSettings() {
         }));
       openaiFastPolicyLoaded.value = true;
     }
+
+    rememberSecuritySwitches();
 
     // Load web search emulation config separately
     await loadWebSearchConfig();
@@ -11509,10 +11507,6 @@ async function saveSettings() {
       promo_code_enabled: form.promo_code_enabled,
       invitation_code_enabled: form.invitation_code_enabled,
       password_reset_enabled: form.password_reset_enabled,
-      totp_enabled: form.totp_enabled,
-      passkey_enabled: form.passkey_enabled,
-      session_binding_enabled: form.session_binding_enabled,
-      step_up_enabled: form.step_up_enabled,
       // 清空数字框时 v-model.number 会得到空串，后端 int 字段解析空串会 400 拒绝整次保存；
       // 空/非法值回退默认 180（与后端 parseAuditLogRetentionDays("") 语义一致，0 仍表示永久保留）。
       audit_log_retention_days: Number.isFinite(form.audit_log_retention_days)
@@ -11865,6 +11859,12 @@ async function saveSettings() {
     );
     appendAuthSourceDefaultsToUpdateRequest(payload, authSourceDefaults);
 
+    for (const [key, saved] of savedSecuritySwitches) {
+      if (form[key] !== saved) {
+        payload[key] = form[key];
+      }
+    }
+
     const updated = await settingsStepUp.run(() =>
       adminAPI.settings.updateSettings(payload),
     );
@@ -11874,6 +11874,7 @@ async function saveSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    rememberSecuritySwitches();
     if (updated.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
     }

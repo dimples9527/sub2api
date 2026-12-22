@@ -11,7 +11,7 @@ describe('分组健康趋势导航接入', () => {
   })
 
   it('把分组健康监测放入模型监控子菜单', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/components/layout/AppSidebar.vue'), 'utf8')
+    const source = readFileSync(resolve(process.cwd(), 'src/features/model-monitor/nav.ts'), 'utf8')
     expect(source).toContain("{ path: '/admin/model-monitor/group-health', label: '分组健康监测'")
   })
 })

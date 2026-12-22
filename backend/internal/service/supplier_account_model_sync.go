@@ -472,9 +472,7 @@ func accountShallowCopyForUpstreamSync(account *Account) *Account {
 	copied.Extra = shallowCopyMap(account.Extra)
 	// 热路径缓存是惰性计算的，副本重新走一次计算，避免与源对象共享可变 map。
 	copied.modelMappingCache = nil
-	copied.modelMappingCacheReady = false
 	copied.headerOverrideCache = nil
-	copied.headerOverrideCacheReady = false
 	return &copied
 }
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 describe('供应商余额预警导航', () => {
   it('registers both supplier notification routes and sidebar entries', () => {
     const routerSource = readFileSync(resolve(process.cwd(), 'src/router/index.ts'), 'utf8')
-    const sidebarSource = readFileSync(resolve(process.cwd(), 'src/components/layout/AppSidebar.vue'), 'utf8')
+    const sidebarSource = readFileSync(resolve(process.cwd(), 'src/views/admin/supplier-management/navigation.ts'), 'utf8')
     const supplierTabsSource = readFileSync(
       resolve(process.cwd(), 'src/components/admin/supplier-management/supplierSectionTabs.ts'),
       'utf8'

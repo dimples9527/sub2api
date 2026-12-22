@@ -23,7 +23,10 @@ describe('upstream management table frames', () => {
 
   it('registers the upstream dashboard as the upstream management landing page', () => {
     const routerSource = readFileSync(resolve(process.cwd(), 'src/router/index.ts'), 'utf8')
-    const sidebarSource = readFileSync(resolve(process.cwd(), 'src/components/layout/AppSidebar.vue'), 'utf8')
+    const sidebarSource = readFileSync(
+      resolve(process.cwd(), 'src/views/admin/upstream-management/navigation.ts'),
+      'utf8'
+    )
 
     expect(routerSource).toContain("path: '/admin/upstream-management'")
     expect(routerSource).toContain("import('@/views/admin/upstream-management/UpstreamDashboardView.vue')")
@@ -32,7 +35,10 @@ describe('upstream management table frames', () => {
 
   it('registers the automation center route and sidebar entry', () => {
     const routerSource = readFileSync(resolve(process.cwd(), 'src/router/index.ts'), 'utf8')
-    const sidebarSource = readFileSync(resolve(process.cwd(), 'src/components/layout/AppSidebar.vue'), 'utf8')
+    const sidebarSource = readFileSync(
+      resolve(process.cwd(), 'src/views/admin/upstream-management/navigation.ts'),
+      'utf8'
+    )
 
     expect(routerSource).toContain("path: '/admin/upstream-management/automations'")
     expect(routerSource).toContain("import('@/views/admin/upstream-management/UpstreamAutomationCenterView.vue')")

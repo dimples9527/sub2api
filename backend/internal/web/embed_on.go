@@ -99,14 +99,25 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 			cleanPath = "index.html"
 		}
 
-		// For index.html or SPA routes, serve with injected settings
-		if cleanPath == "index.html" || !s.fileExists(cleanPath) {
+		// For index.html, always serve with injected settings
+		if cleanPath == "index.html" {
 			s.serveIndexHTML(c)
 			return
 		}
 
 		// Try local override first
 		if s.tryServeOverride(c, cleanPath) {
+			return
+		}
+
+		// Missing embedded files: return 404 + no-store for /assets/* so version
+		// transitions never serve or cache index.html as a JS/CSS bundle.
+		if !s.fileExists(cleanPath) {
+			if isEmbeddedAssetPath(cleanPath) {
+				serveMissingAsset(c)
+				return
+			}
+			s.serveIndexHTML(c)
 			return
 		}
 
@@ -124,7 +135,11 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 }
 
 func (s *FrontendServer) serveStaticHTMLWithNonce(c *gin.Context, path string) {
-	file, err := s.distFS.Open(path)
+	serveStaticHTMLPage(c, s.distFS, path, s.settings, "no-cache")
+}
+
+func serveStaticHTMLPage(c *gin.Context, fsys fs.FS, path string, settingsProvider PublicSettingsProvider, cacheControl string) {
+	file, err := fsys.Open(path)
 	if err != nil {
 		c.String(http.StatusNotFound, "Frontend page not found")
 		c.Abort()
@@ -139,11 +154,11 @@ func (s *FrontendServer) serveStaticHTMLWithNonce(c *gin.Context, path string) {
 		return
 	}
 
-	if s.settings != nil {
+	if settingsProvider != nil {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 		defer cancel()
 
-		if settings, err := s.settings.GetPublicSettingsForInjection(ctx); err == nil {
+		if settings, err := settingsProvider.GetPublicSettingsForInjection(ctx); err == nil {
 			if settingsJSON, err := json.Marshal(settings); err == nil {
 				content = injectSettingsIntoHTML(content, settingsJSON)
 			}
@@ -152,7 +167,9 @@ func (s *FrontendServer) serveStaticHTMLWithNonce(c *gin.Context, path string) {
 
 	nonce := middleware.GetNonceFromContext(c)
 	content = replaceNoncePlaceholder(content, nonce)
-	c.Header("Cache-Control", "no-cache")
+	if cacheControl != "" {
+		c.Header("Cache-Control", cacheControl)
+	}
 	c.Data(http.StatusOK, "text/html; charset=utf-8", content)
 	c.Abort()
 }
@@ -369,24 +386,36 @@ func ServeEmbeddedFrontend() gin.HandlerFunc {
 			cleanPath = "index.html"
 		}
 
-		if file, err := distFS.Open(cleanPath); err == nil {
-			_ = file.Close()
-			// Try local override first
+		if cleanPath != "index.html" {
 			if tryServeOverrideFile(c, overrideDir, cleanPath) {
 				return
 			}
 			if isStaticHTMLPage(cleanPath) {
-				serveStaticHTMLWithNonce(c, distFS, cleanPath)
+				serveStaticHTMLPage(c, distFS, cleanPath, nil, "")
 				return
 			}
+		}
+
+		if file, err := distFS.Open(cleanPath); err == nil {
+			_ = file.Close()
 			applyStaticAssetCacheHeaders(c.Writer.Header(), cleanPath)
 			fileServer.ServeHTTP(c.Writer, c.Request)
 			c.Abort()
 			return
 		}
 
+		if cleanPath != "index.html" && isEmbeddedAssetPath(cleanPath) {
+			serveMissingAsset(c)
+			return
+		}
 		serveIndexHTML(c, distFS)
 	}
+}
+
+func serveMissingAsset(c *gin.Context) {
+	c.Header("Cache-Control", missingAssetCacheControl)
+	c.String(http.StatusNotFound, "asset not found")
+	c.Abort()
 }
 
 // tryServeOverrideFile is a standalone version of tryServeOverride for legacy usage.
@@ -440,35 +469,15 @@ func shouldBypassEmbeddedFrontend(path string) bool {
 		strings.HasPrefix(trimmed, "/videos/")
 }
 
+// isStaticHTMLPage reports whether cleanPath is a top-level standalone HTML page.
+// Standalone module pages need nonce replacement, while index.html and nested HTML
+// files keep their existing handling (SPA entry / static asset server).
 func isStaticHTMLPage(path string) bool {
-	switch path {
-	case "model-monitor.html", "model-monitor-local.html", "help.html":
-		return true
-	default:
+	cleanPath := strings.TrimPrefix(path, "/")
+	if cleanPath == "" || cleanPath == "index.html" || strings.Contains(cleanPath, "/") {
 		return false
 	}
-}
-
-func serveStaticHTMLWithNonce(c *gin.Context, fsys fs.FS, path string) {
-	file, err := fsys.Open(path)
-	if err != nil {
-		c.String(http.StatusNotFound, "Frontend page not found")
-		c.Abort()
-		return
-	}
-	defer func() { _ = file.Close() }()
-
-	content, err := io.ReadAll(file)
-	if err != nil {
-		c.String(http.StatusInternalServerError, "Failed to read frontend page")
-		c.Abort()
-		return
-	}
-
-	nonce := middleware.GetNonceFromContext(c)
-	content = replaceNoncePlaceholder(content, nonce)
-	c.Data(http.StatusOK, "text/html; charset=utf-8", content)
-	c.Abort()
+	return strings.HasSuffix(cleanPath, ".html")
 }
 
 func serveIndexHTML(c *gin.Context, fsys fs.FS) {

@@ -1061,3 +1061,132 @@ func BenchmarkFrontendServerServeIndexHTML(b *testing.B) {
 		server.serveIndexHTML(c)
 	}
 }
+
+func TestMissingAssetsAreNotFoundAndUncached(t *testing.T) {
+	provider := &mockSettingsProvider{settings: map[string]string{"test": "value"}}
+	server, err := NewFrontendServer(provider)
+	require.NoError(t, err)
+
+	handlers := map[string]gin.HandlerFunc{
+		"frontend_server": server.Middleware(),
+		"legacy":          ServeEmbeddedFrontend(),
+	}
+	for name, handler := range handlers {
+		t.Run(name, func(t *testing.T) {
+			router := gin.New()
+			router.Use(handler)
+
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				for _, path := range []string{"/assets/index-Zz9Yy8Xx.js", "/assets/index-Zz9Yy8Xx.css", "/assets/no-hash.js", "/assets/sub/dir.js"} {
+					w := httptest.NewRecorder()
+					router.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+					assert.Equal(t, http.StatusNotFound, w.Code, "%s %s", method, path)
+					assert.Equal(t, "no-store", w.Header().Get("Cache-Control"), "%s %s", method, path)
+					assert.NotContains(t, w.Header().Get("Content-Type"), "text/html", "%s %s", method, path)
+					assert.NotContains(t, strings.ToLower(w.Body.String()), "<!doctype html>", "%s %s", method, path)
+				}
+			}
+
+			// SPA routes keep falling back to index.html.
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+
+			// A route that merely begins with "assets" is not under /assets/.
+			w = httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assetsfoo", nil))
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+		})
+	}
+
+	entries, err := fs.ReadDir(server.distFS, "assets")
+	if err != nil || len(entries) == 0 {
+		t.Skip("no built assets embedded; existing-asset case needs a frontend build")
+	}
+	router := gin.New()
+	router.Use(server.Middleware())
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/"+entries[0].Name(), nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.NotEqual(t, "no-store", w.Header().Get("Cache-Control"))
+}
+
+func TestIsStaticHTMLPage(t *testing.T) {
+	cases := []struct {
+		path string
+		want bool
+	}{
+		{path: "model-monitor.html", want: true},
+		{path: "model-monitor-local.html", want: true},
+		{path: "help.html", want: true},
+		{path: "future-module.html", want: true},
+		{path: "/help.html", want: true},
+		{path: "index.html", want: false},
+		{path: "/index.html", want: false},
+		{path: "", want: false},
+		{path: "image-studio/index.html", want: false},
+		{path: "image-studio/studio.html", want: false},
+		{path: "assets/index-Zz9Yy8Xx.js", want: false},
+		{path: "manifest.webmanifest", want: false},
+	}
+
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, isStaticHTMLPage(tc.path), "path=%q", tc.path)
+	}
+}
+
+func TestStaticHTMLPagesReplaceNonceAndKeepHeaders(t *testing.T) {
+	provider := &mockSettingsProvider{
+		settings: map[string]string{"site_name": "TestSite"},
+	}
+	server, err := NewFrontendServer(provider)
+	require.NoError(t, err)
+
+	handlers := []struct {
+		name                 string
+		middleware           gin.HandlerFunc
+		wantCacheControl     string
+		wantSettingsInjected bool
+	}{
+		{
+			name:                 "frontend_server",
+			middleware:           server.Middleware(),
+			wantCacheControl:     "no-cache",
+			wantSettingsInjected: true,
+		},
+		{
+			name:       "legacy",
+			middleware: ServeEmbeddedFrontend(),
+		},
+	}
+
+	for _, hc := range handlers {
+		t.Run(hc.name, func(t *testing.T) {
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(middleware.CSPNonceKey, "test-nonce")
+				c.Next()
+			})
+			router.Use(hc.middleware)
+
+			for _, path := range []string{"/model-monitor.html", "/model-monitor-local.html", "/help.html"} {
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+
+				body := w.Body.String()
+				assert.Equal(t, http.StatusOK, w.Code, "path=%s", path)
+				assert.Contains(t, w.Header().Get("Content-Type"), "text/html", "path=%s", path)
+				assert.Equal(t, hc.wantCacheControl, w.Header().Get("Cache-Control"), "path=%s", path)
+				assert.NotContains(t, body, NonceHTMLPlaceholder, "path=%s", path)
+				assert.Contains(t, body, `nonce="test-nonce"`, "path=%s", path)
+				if hc.wantSettingsInjected {
+					assert.Contains(t, body, "window.__APP_CONFIG__={", "path=%s", path)
+				} else {
+					assert.NotContains(t, body, "window.__APP_CONFIG__={", "path=%s", path)
+				}
+			}
+		})
+	}
+}
