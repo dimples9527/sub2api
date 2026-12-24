@@ -29,6 +29,28 @@ export function planValidityDays(
   return days
 }
 
+/** 有效期内最大可用总额度（USD）：日/周/月限额分别按有效期折算后取最小值，任一周期限额都会成为实际瓶颈。无限制或无法换算时返回 null。 */
+export function planTotalQuotaUSD(
+  plan: Pick<SubscriptionPlan, 'validity_days' | 'validity_unit' | 'daily_limit_usd' | 'weekly_limit_usd' | 'monthly_limit_usd'>,
+): number | null {
+  const days = planValidityDays(plan)
+  if (!days || days <= 0) return null
+  const caps: number[] = []
+  const usable = (value: number | null | undefined): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0
+  if (usable(plan.daily_limit_usd)) caps.push(plan.daily_limit_usd * days)
+  if (usable(plan.weekly_limit_usd)) caps.push(plan.weekly_limit_usd * (days / 7))
+  if (usable(plan.monthly_limit_usd)) caps.push(plan.monthly_limit_usd * (days / 30))
+  if (caps.length === 0) return null
+  return Math.round(Math.min(...caps) * 100) / 100
+}
+
+/** 限额/总额度的 USD 展示：整数不带小数，其余保留两位。 */
+export function formatQuotaUSD(value: number): string {
+  const rounded = Math.round(value * 100) / 100
+  return `$${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)}`
+}
+
 export function planValiditySuffix(
   plan: Pick<SubscriptionPlan, 'validity_days' | 'validity_unit'>,
   t: TranslateFn,

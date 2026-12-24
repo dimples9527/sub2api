@@ -584,6 +584,7 @@ export default {
       weeklyLimit: '周限额',
       monthlyLimit: '月限额',
       quota: '配额',
+      totalQuota: '实际可用总额度',
       unlimited: '无限制',
       models: '模型',
       perDaySuffix: '/天',

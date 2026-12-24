@@ -20,6 +20,7 @@ const i18n = createI18n({
         models: "Models",
         planCard: {
           quota: "Quota",
+          totalQuota: "Total Quota",
           rate: "Rate",
           unlimited: "Unlimited",
         },
@@ -175,7 +176,7 @@ describe("SubscriptionPlanCard", () => {
     expect(badge?.element.parentElement?.textContent).toContain("/ 30days");
   });
 
-  it("renders the compact card with quota chips and without the feature list", () => {
+  it("renders the compact card with a prominent total quota and quota chips", () => {
     const wrapper = mountCompactCard();
     const text = wrapper.text();
 
@@ -183,9 +184,27 @@ describe("SubscriptionPlanCard", () => {
     expect(text).toContain("$28");
     expect(text).toContain("$200");
     expect(text).toContain("$600");
+    // 日限额 28×30、周限额 200×(30/7)、月限额 600×1 取最小，最终可用总额度为 $600。
+    expect(wrapper.get('[data-testid="plan-total-quota"]').text()).toContain("$600");
     expect(wrapper.findAll('[data-testid="plan-limit-chip"]')).toHaveLength(3);
     expect(wrapper.get("button").exists()).toBe(true);
     expect(text).not.toContain("Priority support");
+  });
+
+  it("computes total quota from validity period when only daily limit is configured", () => {
+    const wrapper = mountPlanCard("openai", { daily_limit_usd: 10 });
+
+    expect(wrapper.text()).toContain("$300");
+  });
+
+  it("scales monthly limit by multi-month validity", () => {
+    const wrapper = mountPlanCard("openai", {
+      validity_days: 3,
+      validity_unit: "months",
+      monthly_limit_usd: 100,
+    });
+
+    expect(wrapper.text()).toContain("$300");
   });
 
   it("falls back to a single unlimited quota chip when no period limit is configured", () => {
@@ -196,5 +215,6 @@ describe("SubscriptionPlanCard", () => {
     });
 
     expect(wrapper.findAll('[data-testid="plan-limit-chip"]')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="plan-total-quota"]').exists()).toBe(false);
   });
 });

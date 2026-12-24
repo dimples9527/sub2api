@@ -17,15 +17,15 @@
           :class="[
             'relative min-w-[104px] flex-[1_1_calc(50%-8px)] rounded-lg border-2 px-2 py-3 text-center font-medium transition-colors sm:flex-[1_1_calc(33.333%-11px)] sm:px-3',
             modelValue === amt
-              ? 'border-[#8b6fe0] bg-[#f3edff] text-[#3d2b66] dark:border-[#b9a7f2] dark:bg-[#b9a7f2]/20 dark:text-[#e6dcff]'
+              ? 'border-[#059669] bg-[#ecfdf5] text-[#065f46] dark:border-[#34d399] dark:bg-[#34d399]/20 dark:text-[#d1fae5]'
               : recommendedAmount === amt
-                ? 'border-[#f5c9a0] bg-[#fff6ef] text-gray-700 hover:border-[#ffb27a] hover:bg-[#ffeede] dark:border-[#ffb27a]/45 dark:bg-[#ffb27a]/10 dark:text-gray-200 dark:hover:border-[#ffb27a]/70 dark:hover:bg-[#ffb27a]/15'
+                ? 'border-[#a7f3d0] bg-[#f0fdf4] text-gray-700 hover:border-[#10b981] hover:bg-[#dcfce7] dark:border-[#10b981]/45 dark:bg-[#10b981]/10 dark:text-gray-200 dark:hover:border-[#10b981]/70 dark:hover:bg-[#10b981]/15'
                 : TIER_CARD_CLASS[tierOf(index)],
           ]"
           :data-testid="`quick-amount-${amt}`"
           @click="selectAmount(amt)"
         >
-          <!-- 促销标记：仅「最划算」那一档用完整暖杏价签（旋转 + 渐变 + 内圈点线），
+          <!-- 促销标记：仅「最划算」那一档用完整翡翠价签（旋转 + 渐变 + 内圈点线），
                其余命中档降为右上角的轻量文字标记 —— 全部强调等于没有强调。 -->
           <span
             v-if="quoteFor(amt).percent > 0"
@@ -34,18 +34,18 @@
           >
             <span
               v-if="recommendedAmount === amt"
-              class="relative -mr-1 -mt-2 flex rotate-12 items-center gap-1 whitespace-nowrap rounded bg-gradient-to-br from-[#ffc79a] to-[#ff9d63] py-0.5 pl-1.5 pr-1 text-[11px] font-extrabold leading-tight tracking-tight text-[#2b1404] shadow-md ring-2 ring-white before:pointer-events-none before:absolute before:inset-[2px] before:rounded-sm before:border before:border-dotted before:border-[#2b1404]/45 dark:ring-dark-800"
+              class="relative -mr-1 -mt-2 flex rotate-12 items-center gap-1 whitespace-nowrap rounded bg-gradient-to-br from-[#34d399] to-[#059669] py-0.5 pl-1.5 pr-1 text-[11px] font-extrabold leading-tight tracking-tight text-[#ffffff] shadow-md ring-2 ring-white before:pointer-events-none before:absolute before:inset-[2px] before:rounded-sm before:border before:border-dotted before:border-[#ffffff]/45 dark:ring-dark-800"
             >
               <span>{{ badgeText(amt) }}</span>
               <span class="h-1 w-1 shrink-0 rounded-full bg-white"></span>
             </span>
             <span
               v-else
-              class="block whitespace-nowrap rounded bg-[#ffb27a]/20 px-1 py-[1px] text-[10px] font-bold leading-tight text-[#b85a1f] dark:bg-[#ffb27a]/15 dark:text-[#f0b083]"
+              class="block whitespace-nowrap rounded bg-[#10b981]/20 px-1 py-[1px] text-[10px] font-bold leading-tight text-[#047857] dark:bg-[#10b981]/15 dark:text-[#6ee7b7]"
             >{{ badgeText(amt) }}</span>
           </span>
-          <!-- 眉题：默认是档位标签（颜色跟随图标：选中=暮紫 / 命中优惠=暖杏 / 否则档位色）；
-               优惠力度最大的那一档改显示「推荐」并换成暮紫。
+          <!-- 眉题：默认是档位标签（颜色跟随图标：选中=翡翠 / 命中优惠=翡翠 / 否则档位色）；
+               优惠力度最大的那一档改显示「推荐」并换成深翡翠。
                非推荐/非选中态用 opacity-0 隐去（保留占位，不改变卡片高度），
                让每张卡默认只留「金额 + 到账」两行，降低 11 张卡铺开时的信息密度。
                刻意不做「挂角角标」：促销价签已占掉右上角，而卡片间距只有 16px，
@@ -53,7 +53,7 @@
           <span
             class="mb-0.5 block text-[11px] font-medium leading-tight transition-opacity"
             :class="[
-              recommendedAmount === amt ? 'text-[#6b4fc4] dark:text-[#c9b6ff]' : iconClass(amt, index),
+              recommendedAmount === amt ? 'text-[#047857] dark:text-[#a7f3d0]' : iconClass(amt, index),
               recommendedAmount === amt || modelValue === amt ? 'opacity-100' : 'opacity-0',
             ]"
             :data-testid="recommendedAmount === amt ? 'quick-amount-recommended' : undefined"
@@ -70,7 +70,7 @@
           <span
             :class="[
               'mt-0.5 block text-[11px] font-normal leading-tight',
-              recommendedAmount === amt ? 'text-[#c96a2c] dark:text-[#f0b083]' : 'text-gray-500 dark:text-gray-400',
+              recommendedAmount === amt ? 'text-[#065f46] dark:text-[#6ee7b7]' : 'text-gray-500 dark:text-gray-400',
             ]"
             data-testid="quick-amount-credited"
           >{{ secondLine(amt) }}</span>
@@ -172,17 +172,17 @@ type AmountTier = 'low' | 'mid' | 'high'
 
 // 文字色必须写在每个档位字符串里，不能靠「基础 class + 档位 class」叠加：
 // Tailwind 里同权重的 text-* 谁生效取决于 CSS 生成顺序，不取决于 class 属性的先后。
-// 与订阅卡的暮紫/暖杏统一：低档中性、中档浅紫、高档深紫，不用多套色系。
+// 与订阅卡的纸白/翡翠统一：低档中性、中档浅绿、高档翡翠绿，不用多套色系。
 const TIER_CARD_CLASS: Record<AmountTier, string> = {
   low: 'border-gray-200 bg-gray-50 text-gray-700 hover:border-gray-300 hover:bg-gray-100 dark:border-dark-600 dark:bg-dark-700/50 dark:text-gray-200 dark:hover:border-dark-500 dark:hover:bg-dark-700',
-  mid: 'border-[#e3d7fb] bg-[#faf7ff] text-gray-700 hover:border-[#c9b6f5] hover:bg-[#f3edff] dark:border-[#b9a7f2]/35 dark:bg-[#b9a7f2]/10 dark:text-gray-200 dark:hover:border-[#b9a7f2]/60 dark:hover:bg-[#b9a7f2]/15',
-  high: 'border-[#c9b6f5] bg-[#f3edff] text-gray-700 hover:border-[#a78bfa] hover:bg-[#ece2ff] dark:border-[#b9a7f2]/55 dark:bg-[#b9a7f2]/15 dark:text-gray-200 dark:hover:border-[#b9a7f2]/75 dark:hover:bg-[#b9a7f2]/20',
+  mid: 'border-[#a7f3d0] bg-[#f6fef9] text-gray-700 hover:border-[#6ee7b7] hover:bg-[#ecfdf5] dark:border-[#34d399]/35 dark:bg-[#34d399]/10 dark:text-gray-200 dark:hover:border-[#34d399]/60 dark:hover:bg-[#34d399]/15',
+  high: 'border-[#6ee7b7] bg-[#ecfdf5] text-gray-700 hover:border-[#10b981] hover:bg-[#d1fae5] dark:border-[#34d399]/55 dark:bg-[#34d399]/15 dark:text-gray-200 dark:hover:border-[#34d399]/75 dark:hover:bg-[#34d399]/20',
 }
 
 const TIER_ICON_CLASS: Record<AmountTier, string> = {
   low: 'text-gray-500 dark:text-gray-400',
-  mid: 'text-[#8b6fe0] dark:text-[#b9a7f2]',
-  high: 'text-[#6b4fc4] dark:text-[#c9b6ff]',
+  mid: 'text-[#059669] dark:text-[#34d399]',
+  high: 'text-[#047857] dark:text-[#a7f3d0]',
 }
 
 const TIER_ICON_NAME: Record<AmountTier, 'dollar' | 'trendingUp' | 'fire'> = {
@@ -224,11 +224,11 @@ const recommendedAmount = computed<number | null>(() => {
 })
 
 // 选中态与「最划算」态要盖过档位色：选中态返回空串，图标直接继承卡片的主色文字色；
-// 只有最划算那一档图标跟着变暖（与暖杏价签同一套信号），其余命中档保留档位色，
-// 避免 11 张卡里有一半都是暖杏、强调彻底失效。
+// 只有最划算那一档图标跟着变深（与翡翠价签同一套信号），其余命中档保留档位色，
+// 避免 11 张卡里有一半都是主强调色、强调彻底失效。
 function iconClass(amt: number, index: number): string {
   if (props.modelValue === amt) return ''
-  if (recommendedAmount.value === amt) return 'text-[#c96a2c] dark:text-[#f0b083]'
+  if (recommendedAmount.value === amt) return 'text-[#065f46] dark:text-[#6ee7b7]'
   return TIER_ICON_CLASS[tierOf(index)]
 }
 

@@ -1,10 +1,10 @@
 <template>
   <AppLayout>
-    <!-- 暖纸底色只铺支付页内容区（负 margin 抵掉 main 的内边距），不动全局主题 -->
-    <div class="-m-4 min-h-[calc(100vh-4rem)] bg-[#f2efec] p-4 dark:bg-[#1e1829] md:-m-6 md:p-6 lg:-m-8 lg:p-8">
+    <!-- 纸白底色只铺支付页内容区（负 margin 抵掉 main 的内边距），不动全局主题 -->
+    <div class="-m-4 min-h-[calc(100vh-4rem)] bg-[#f4f4f1] p-4 dark:bg-[#101418] md:-m-6 md:p-6 lg:-m-8 lg:p-8">
     <div :class="showTwoColumns ? 'mx-auto w-full space-y-6' : 'mx-auto max-w-4xl space-y-6'">
       <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="h-8 w-8 animate-spin rounded-full border-4 border-[#8b6fe0] border-t-transparent"></div>
+        <div class="h-8 w-8 animate-spin rounded-full border-4 border-[#059669] border-t-transparent"></div>
       </div>
       <template v-else>
         <!-- Payment in progress (shared by recharge and subscription) -->
@@ -42,7 +42,7 @@
                 <span class="shrink-0 text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</span>
                 <span class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</span>
               </div>
-              <span class="text-sm font-medium text-[#5b4a78] dark:text-[#c9b6ff]">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</span>
+              <span class="text-sm font-medium text-[#065f46] dark:text-[#a7f3d0]">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</span>
             </div>
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
@@ -97,7 +97,7 @@
                 </div>
                 <div v-if="discountAmount > 0" class="flex justify-between" data-testid="recharge-discount-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                  <span class="font-medium text-[#c96a2c] dark:text-[#f0b083]">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
+                  <span class="font-medium text-[#065f46] dark:text-[#6ee7b7]">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
                 </div>
                 <div v-if="feeRate > 0" class="flex justify-between">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
@@ -105,11 +105,11 @@
                 </div>
                 <div v-if="showActualPay" class="flex justify-between">
                   <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
-                  <span class="text-lg font-bold text-[#2f2638] dark:text-[#f6f2fa]">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
+                  <span class="text-lg font-bold text-[#14171f] dark:text-[#f3f6f4]">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
                 </div>
                 <div v-if="showBonusRow" class="flex justify-between" data-testid="recharge-bonus-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                  <span class="font-medium text-[#c96a2c] dark:text-[#f0b083]">+${{ bonusQuote.bonus.toFixed(2) }}</span>
+                  <span class="font-medium text-[#065f46] dark:text-[#6ee7b7]">+${{ bonusQuote.bonus.toFixed(2) }}</span>
                 </div>
                 <div v-if="showCreditedBalance" class="flex justify-between" data-testid="recharge-credited-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
@@ -157,6 +157,12 @@
                 </p>
                 <!-- Rate + Limits grid -->
                 <div class="mt-3 grid grid-cols-2 gap-3">
+                  <div v-if="selectedPlanTotalQuota" data-testid="plan-total-quota">
+                    <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.totalQuota') }}</span>
+                    <div class="flex items-baseline">
+                      <span :class="['text-lg font-bold', planTextClass]">{{ selectedPlanTotalQuota }}</span>
+                    </div>
+                  </div>
                   <div>
                     <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('payment.planCard.rate') }}</span>
                     <div class="flex items-baseline">
@@ -206,7 +212,7 @@
                   </div>
                   <div class="flex justify-between border-t border-gray-200 pt-2 dark:border-dark-600">
                     <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
-                    <span class="text-lg font-bold text-[#2f2638] dark:text-[#f6f2fa]">{{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
+                    <span class="text-lg font-bold text-[#14171f] dark:text-[#f3f6f4]">{{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
                   </div>
                 </div>
               </div>
@@ -252,7 +258,7 @@
                 </div>
                 <div :class="planGridClass">
                   <SubscriptionPlanCard
-                    v-for="plan in checkout.plans"
+                    v-for="plan in sortedPlans"
                     :key="plan.id"
                     :plan="plan"
                     :active-subscriptions="activeSubscriptions"
@@ -339,11 +345,12 @@ import {
   writePaymentRecoverySnapshot,
 } from '@/components/payment/paymentFlow'
 import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, platformTextClass, platformLabel } from '@/utils/platformColors'
+import { listPlatformIds } from '@/constants/platformCatalog'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
-import { planValiditySuffix as validitySuffixOf, planValidityDays } from '@/components/payment/validity'
+import { planValiditySuffix as validitySuffixOf, planValidityDays, planTotalQuotaUSD, formatQuotaUSD } from '@/components/payment/validity'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
 import { hasWechatResumeQuery, parseWechatResumeRoute, stripWechatResumeQuery } from './paymentWechatResume'
@@ -670,11 +677,11 @@ function formatHolidayPromoBonus(rate: number): string {
   return String(Math.round(rate * 10000) / 100)
 }
 
-// 左栏卡片顶部暮紫→暖杏细线，与右侧订阅卡的顶部高光呼应；两栏共用一套装饰语言。
-const accentHairlineClass = 'relative before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-[linear-gradient(90deg,transparent_0%,#b9a7f2_28%,#ffb27a_72%,transparent_100%)]'
+// 左栏卡片顶部翡翠渐变细线，与右侧订阅卡的顶部高光呼应；两栏共用一套装饰语言。
+const accentHairlineClass = 'relative before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-[linear-gradient(90deg,transparent_0%,#34d399_28%,#10b981_72%,transparent_100%)]'
 
-// 左栏卡片暖白纸感（暮紫 × 暖杏配色）：utilities 层覆盖 .card 的 bg-white / 边框色
-const paperCardClass = 'bg-[#fdfbf9] border-[#5e4a6e]/10 dark:bg-[#2a2237] dark:border-white/[0.08]'
+// 左栏卡片纸白质感（纸白 × 墨黑 × 翡翠绿配色）：utilities 层覆盖 .card 的 bg-white / 边框色
+const paperCardClass = 'bg-[#ffffff] border-[#374151]/10 dark:bg-[#1a2024] dark:border-white/[0.08]'
 
 // Adaptive grid + density：套餐数量决定卡片密度与列数，目标是「套餐再多也不把页面撑出滚动条」。
 // - ≤2 个：舒适密度大卡，双栏时右栏两列并排；
@@ -699,9 +706,27 @@ const planGridClass = computed(() => {
   return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'
 })
 
+const planPlatformOrder = listPlatformIds()
+
+function planPlatformRank(platform: string | undefined): number {
+  const index = planPlatformOrder.indexOf(platform || '')
+  return index === -1 ? planPlatformOrder.length : index
+}
+
+/** 先按平台分组（平台顺序取平台清单），同平台内再按 sort_order、id 稳定排序。 */
+const sortedPlans = computed(() => {
+  return [...checkout.value.plans].sort((a, b) => {
+    const rank = planPlatformRank(a.group_platform) - planPlatformRank(b.group_platform)
+    if (rank !== 0) return rank
+    const order = (a.sort_order ?? 0) - (b.sort_order ?? 0)
+    if (order !== 0) return order
+    return a.id - b.id
+  })
+})
+
 /** 「最划算」= 折算日价最低的套餐；只有一个套餐或都无法换算时不标记，避免硬编一个推荐出来。 */
 const bestValuePlanId = computed<number | null>(() => {
-  const plans = checkout.value.plans
+  const plans = sortedPlans.value
   if (plans.length < 2) return null
   let bestId: number | null = null
   let bestPerDay = Number.POSITIVE_INFINITY
@@ -922,12 +947,18 @@ const showRenewalModal = ref(false)
 const renewGroupId = ref<number | null>(null)
 const renewalPlans = computed(() => {
   if (renewGroupId.value == null) return []
-  return checkout.value.plans.filter(p => p.group_id === renewGroupId.value)
+  return sortedPlans.value.filter(p => p.group_id === renewGroupId.value)
 })
 
 const planValiditySuffix = computed(() => {
   if (!selectedPlan.value) return ''
   return validitySuffixOf(selectedPlan.value, t)
+})
+
+const selectedPlanTotalQuota = computed(() => {
+  if (!selectedPlan.value) return ''
+  const total = planTotalQuotaUSD(selectedPlan.value)
+  return total == null ? '' : formatQuotaUSD(total)
 })
 
 function planHasPeakRate(plan: SubscriptionPlan): boolean {

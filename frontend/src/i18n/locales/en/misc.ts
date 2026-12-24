@@ -563,6 +563,7 @@ export default {
       weeklyLimit: 'Weekly',
       monthlyLimit: 'Monthly',
       quota: 'Quota',
+      totalQuota: 'Actual Available Total Quota',
       unlimited: 'Unlimited',
       models: 'Models',
       perDaySuffix: '/day',

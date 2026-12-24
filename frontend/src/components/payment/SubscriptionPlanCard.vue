@@ -3,16 +3,16 @@
     :class="[
       'group relative flex flex-col overflow-hidden transition-[transform,box-shadow] duration-300 ease-out',
       density === 'mini' ? 'rounded-[16px]' : 'rounded-[20px]',
-      'bg-[#fdfbf9] ring-1 ring-[#5e4a6e]/12',
-      'dark:bg-gradient-to-br dark:from-[#272039] dark:via-[#1f1830] dark:to-[#1b1528] dark:ring-white/10',
-      featured ? 'ring-[#8b6fe0]/45 dark:ring-[#b9a7f2]/45' : '',
-      'shadow-[0_1px_2px_rgba(47,38,56,0.06),0_18px_40px_-26px_rgba(47,38,56,0.35)]',
-      'hover:-translate-y-1 hover:ring-[#8b6fe0]/40 dark:hover:ring-white/20',
-      'hover:shadow-[0_2px_6px_rgba(47,38,56,0.1),0_26px_52px_-28px_rgba(47,38,56,0.42)]',
+      'bg-[#ffffff] ring-1 ring-[#374151]/10',
+      'dark:bg-gradient-to-br dark:from-[#1c2428] dark:via-[#161c20] dark:to-[#12181c] dark:ring-white/10',
+      featured ? 'ring-[#059669]/45 dark:ring-[#34d399]/45' : '',
+      'shadow-[0_1px_2px_rgba(20,23,31,0.06),0_18px_40px_-26px_rgba(20,23,31,0.35)]',
+      'hover:-translate-y-1 hover:ring-[#059669]/40 dark:hover:ring-white/20',
+      'hover:shadow-[0_2px_6px_rgba(20,23,31,0.1),0_26px_52px_-28px_rgba(20,23,31,0.42)]',
       'motion-reduce:transition-none motion-reduce:hover:translate-y-0',
     ]"
   >
-    <!-- 顶部暮紫→暖杏细线：只给「最划算」那张卡，其余卡保持干净 -->
+    <!-- 顶部翡翠渐变细线：只给「最划算」那张卡，其余卡保持干净 -->
     <div
       v-if="featured"
       class="absolute inset-x-0 top-0 h-[2px] opacity-90 transition-opacity duration-300 group-hover:opacity-100 motion-reduce:transition-none"
@@ -25,32 +25,32 @@
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">
-            <span class="inline-flex shrink-0 items-center rounded-full bg-[#b9a7f2]/15 px-1.5 py-[2px] text-[10px] font-semibold text-[#6b4fc4] dark:text-[#cbbdf6]">
+            <span class="inline-flex shrink-0 items-center rounded-full bg-[#34d399]/15 px-1.5 py-[2px] text-[10px] font-semibold text-[#047857] dark:text-[#a7f3d0]">
               {{ pLabel }}
             </span>
-            <span v-if="featured" class="inline-flex shrink-0 items-center rounded-full bg-[#ffb27a]/20 px-1.5 py-[2px] text-[10px] font-semibold text-[#b85a1f] dark:text-[#f0b083]">
+            <span v-if="featured" class="inline-flex shrink-0 items-center rounded-full bg-[#10b981]/20 px-1.5 py-[2px] text-[10px] font-semibold text-[#047857] dark:text-[#6ee7b7]">
               {{ t('payment.planCard.bestValue') }}
             </span>
           </div>
           <h3
             :title="plan.name"
-            class="mt-1 min-w-0 break-words text-sm font-bold leading-5 text-[#2f2638] line-clamp-2 [overflow-wrap:anywhere] dark:text-[#f6f2fa]"
+            class="mt-1 min-w-0 break-words text-sm font-bold leading-5 text-[#14171f] line-clamp-2 [overflow-wrap:anywhere] dark:text-[#f3f6f4]"
           >
             {{ plan.name }}
           </h3>
         </div>
         <div class="shrink-0 text-right">
           <div class="flex items-start justify-end gap-0.5">
-            <span class="mt-[5px] text-[10px] font-semibold text-[#7b6f8c] dark:text-[#a298b6]">{{ planCurrencySymbol }}</span>
-            <span class="text-xl font-bold leading-none tracking-tight tabular-nums text-[#2f2638] dark:text-[#fbf8fe]">{{ plan.price }}</span>
+            <span class="mt-[5px] text-[10px] font-semibold text-[#6b7280] dark:text-[#9ca3af]">{{ planCurrencySymbol }}</span>
+            <span class="text-xl font-bold leading-none tracking-tight tabular-nums text-[#14171f] dark:text-[#ffffff]">{{ plan.price }}</span>
           </div>
-          <div class="mt-1 text-[10px] text-[#7b6f8c] tabular-nums dark:text-[#8d829f]">
+          <div class="mt-1 text-[10px] text-[#6b7280] tabular-nums dark:text-[#8b939f]">
             / {{ validitySuffix }}<template v-if="perDayPrice"> · ≈{{ perDayPrice }}{{ t('payment.planCard.perDaySuffix') }}</template>
           </div>
         </div>
       </div>
 
-      <p v-if="metaSummary" class="text-[11px] leading-4 text-[#7b6f8c] line-clamp-1 dark:text-[#a298b6]">
+      <p v-if="metaSummary" class="text-[11px] leading-4 text-[#6b7280] line-clamp-1 dark:text-[#9ca3af]">
         {{ metaSummary }}
       </p>
 
@@ -73,32 +73,37 @@
     <div v-else-if="density === 'compact'" class="relative flex flex-1 flex-col p-4">
       <div class="flex items-start justify-between gap-2">
         <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span class="inline-flex shrink-0 items-center rounded-full bg-[#b9a7f2]/15 px-1.5 py-[2px] text-[10px] font-semibold text-[#6b4fc4] dark:text-[#cbbdf6]">
+          <span class="inline-flex shrink-0 items-center rounded-full bg-[#34d399]/15 px-1.5 py-[2px] text-[10px] font-semibold text-[#047857] dark:text-[#a7f3d0]">
             {{ pLabel }}
           </span>
-          <span v-if="featured" class="inline-flex shrink-0 items-center rounded-full bg-[#ffb27a]/20 px-1.5 py-[2px] text-[10px] font-semibold text-[#b85a1f] dark:text-[#f0b083]">
+          <span v-if="featured" class="inline-flex shrink-0 items-center rounded-full bg-[#10b981]/20 px-1.5 py-[2px] text-[10px] font-semibold text-[#047857] dark:text-[#6ee7b7]">
             {{ t('payment.planCard.bestValue') }}
           </span>
         </div>
-        <span v-if="discountText" class="shrink-0 rounded-md bg-gradient-to-br from-[#ffc79a] to-[#ff9d63] px-1.5 py-[2px] text-[10px] font-extrabold tabular-nums text-[#2b1404]">{{ discountText }}</span>
+        <span v-if="discountText" class="shrink-0 rounded-md bg-gradient-to-br from-[#34d399] to-[#059669] px-1.5 py-[2px] text-[10px] font-extrabold tabular-nums text-[#ffffff]">{{ discountText }}</span>
       </div>
 
       <h3
         :title="plan.name"
-        class="mt-2 min-w-0 break-words text-sm font-bold leading-5 tracking-tight text-[#2f2638] line-clamp-2 [overflow-wrap:anywhere] dark:text-[#f6f2fa]"
+        class="mt-2 min-w-0 break-words text-sm font-bold leading-5 tracking-tight text-[#14171f] line-clamp-2 [overflow-wrap:anywhere] dark:text-[#f3f6f4]"
       >
         {{ plan.name }}
       </h3>
 
       <div class="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span class="flex items-start gap-0.5">
-          <span class="mt-[6px] text-[10px] font-semibold text-[#7b6f8c] dark:text-[#a298b6]">{{ planCurrencySymbol }}</span>
-          <span class="text-[26px] font-bold leading-none tracking-tight tabular-nums text-[#2f2638] dark:text-[#fbf8fe]">{{ plan.price }}</span>
+          <span class="mt-[6px] text-[10px] font-semibold text-[#6b7280] dark:text-[#9ca3af]">{{ planCurrencySymbol }}</span>
+          <span class="text-[26px] font-bold leading-none tracking-tight tabular-nums text-[#14171f] dark:text-[#ffffff]">{{ plan.price }}</span>
         </span>
-        <span class="text-[10px] text-[#8d829f] dark:text-[#9d92ae]">/ {{ validitySuffix }}<template v-if="perDayPrice"> · ≈{{ perDayPrice }}{{ t('payment.planCard.perDaySuffix') }}</template></span>
+        <span class="text-[10px] text-[#8b939f] dark:text-[#9ca3af]">/ {{ validitySuffix }}<template v-if="perDayPrice"> · ≈{{ perDayPrice }}{{ t('payment.planCard.perDaySuffix') }}</template></span>
       </div>
-      <div v-if="plan.original_price" class="mt-1 text-[10px] text-[#8d829f] line-through tabular-nums dark:text-[#9d92ae]">
+      <div v-if="plan.original_price" class="mt-1 text-[10px] text-[#8b939f] line-through tabular-nums dark:text-[#9ca3af]">
         {{ planCurrencySymbol }}{{ plan.original_price }}<template v-if="plan.currency"> {{ plan.currency }}</template>
+      </div>
+
+      <div v-if="totalQuotaText" data-testid="plan-total-quota" class="mt-2 flex items-baseline justify-between rounded-[9px] bg-[#059669]/10 px-2.5 py-1.5 dark:bg-[#34d399]/10">
+        <span class="text-[10px] font-medium text-[#047857] dark:text-[#a7f3d0]">{{ t('payment.planCard.totalQuota') }}</span>
+        <span class="text-[14px] font-bold leading-none tabular-nums text-[#14171f] dark:text-[#ffffff]">{{ totalQuotaText }}</span>
       </div>
 
       <div class="mt-2 flex flex-wrap gap-1.5">
@@ -106,18 +111,18 @@
           v-for="chip in limitChips"
           :key="chip.label"
           data-testid="plan-limit-chip"
-          class="inline-flex items-baseline gap-1 rounded-[7px] border border-[#f0eaf5] bg-[#f7f3fb] px-1.5 py-[3px] dark:border-white/[0.08] dark:bg-white/[0.04]"
+          class="inline-flex items-baseline gap-1 rounded-[7px] border border-[#e5e7eb] bg-[#f3f6f4] px-1.5 py-[3px] dark:border-white/[0.08] dark:bg-white/[0.04]"
         >
-          <span class="text-[9px] text-[#a79db2] dark:text-[#9d92ae]">{{ chip.label }}</span>
-          <span class="text-[10.5px] font-semibold tabular-nums text-[#544860] dark:text-[#ded6ea]">{{ chip.value }}</span>
+          <span class="text-[9px] text-[#6b7280] dark:text-[#9ca3af]">{{ chip.label }}</span>
+          <span class="text-[10.5px] font-semibold tabular-nums text-[#374151] dark:text-[#d1fae5]">{{ chip.value }}</span>
         </span>
-        <span v-if="hasPeakRate" class="inline-flex items-baseline gap-1 rounded-[7px] bg-[#ffb27a]/15 px-1.5 py-[3px] text-[10px] font-semibold text-[#b85a1f] dark:text-[#f0b083]">
+        <span v-if="hasPeakRate" class="inline-flex items-baseline gap-1 rounded-[7px] bg-[#10b981]/15 px-1.5 py-[3px] text-[10px] font-semibold text-[#047857] dark:text-[#6ee7b7]">
           {{ t('payment.planCard.peakRate') }} {{ peakRateDisplay }}
         </span>
         <span
           v-for="scope in modelScopeLabels"
           :key="scope"
-          class="inline-flex items-center rounded-[7px] bg-[#b9a7f2]/15 px-1.5 py-[3px] text-[10px] font-semibold text-[#6b4fc4] dark:text-[#cbbdf6]"
+          class="inline-flex items-center rounded-[7px] bg-[#34d399]/15 px-1.5 py-[3px] text-[10px] font-semibold text-[#047857] dark:text-[#a7f3d0]"
         >
           {{ scope }}
         </span>
@@ -146,41 +151,41 @@
         <div class="min-w-0 flex-1">
           <h3
             :title="plan.name"
-            class="h-12 min-w-0 break-words text-base font-bold leading-6 tracking-tight text-[#2f2638] line-clamp-2 [overflow-wrap:anywhere] dark:text-[#f6f2fa]"
+            class="h-12 min-w-0 break-words text-base font-bold leading-6 tracking-tight text-[#14171f] line-clamp-2 [overflow-wrap:anywhere] dark:text-[#f3f6f4]"
           >
             {{ plan.name }}
           </h3>
           <p
             v-if="plan.description"
-            class="mt-1 text-xs leading-relaxed text-[#7b6f8c] line-clamp-2 dark:text-[#a298b6]"
+            class="mt-1 text-xs leading-relaxed text-[#6b7280] line-clamp-2 dark:text-[#9ca3af]"
           >
             {{ plan.description }}
           </p>
           <span
             v-if="featured"
-            class="mt-1.5 inline-flex items-center rounded-full bg-[#ffb27a]/20 px-2 py-[2px] text-[11px] font-semibold text-[#b85a1f] dark:text-[#f0b083]"
+            class="mt-1.5 inline-flex items-center rounded-full bg-[#10b981]/20 px-2 py-[2px] text-[11px] font-semibold text-[#047857] dark:text-[#6ee7b7]"
           >
             {{ t('payment.planCard.bestValue') }}
           </span>
         </div>
         <div class="shrink-0 text-right">
           <div class="flex items-start justify-end gap-0.5">
-            <span class="mt-[7px] text-[11px] font-semibold text-[#7b6f8c] dark:text-[#a298b6]">{{ planCurrencySymbol }}</span>
-            <span class="text-[31px] font-bold leading-none tracking-tight tabular-nums text-[#2f2638] dark:text-[#fbf8fe]">{{ plan.price }}</span>
-            <span v-if="plan.currency" class="mt-[7px] text-[10px] font-semibold uppercase tracking-wide text-[#7b6f8c] dark:text-[#a298b6]">{{ plan.currency }}</span>
+            <span class="mt-[7px] text-[11px] font-semibold text-[#6b7280] dark:text-[#9ca3af]">{{ planCurrencySymbol }}</span>
+            <span class="text-[31px] font-bold leading-none tracking-tight tabular-nums text-[#14171f] dark:text-[#ffffff]">{{ plan.price }}</span>
+            <span v-if="plan.currency" class="mt-[7px] text-[10px] font-semibold uppercase tracking-wide text-[#6b7280] dark:text-[#9ca3af]">{{ plan.currency }}</span>
           </div>
           <div class="mt-2 flex items-center justify-end gap-1.5">
-            <span class="inline-flex shrink-0 items-center rounded-full bg-[#b9a7f2]/15 px-2 py-[3px] text-[11px] font-semibold text-[#6b4fc4] dark:text-[#cbbdf6]">
+            <span class="inline-flex shrink-0 items-center rounded-full bg-[#34d399]/15 px-2 py-[3px] text-[11px] font-semibold text-[#047857] dark:text-[#a7f3d0]">
               {{ pLabel }}
             </span>
-            <span class="text-[11px] text-[#7b6f8c] dark:text-[#a298b6]">/ {{ validitySuffix }}</span>
+            <span class="text-[11px] text-[#6b7280] dark:text-[#9ca3af]">/ {{ validitySuffix }}</span>
           </div>
-          <div v-if="perDayPrice" class="mt-1 text-[11px] text-[#8d829f] tabular-nums">
+          <div v-if="perDayPrice" class="mt-1 text-[11px] text-[#8b939f] tabular-nums">
             ≈ {{ perDayPrice }}{{ t('payment.planCard.perDaySuffix') }}
           </div>
           <div v-if="plan.original_price" class="mt-1.5 flex items-center justify-end gap-1.5">
-            <span class="text-[11px] text-[#8d829f] line-through tabular-nums">{{ planCurrencySymbol }}{{ plan.original_price }}<template v-if="plan.currency"> {{ plan.currency }}</template></span>
-            <span v-if="discountText" class="rounded-md bg-gradient-to-br from-[#ffc79a] to-[#ff9d63] px-1.5 py-[2px] text-[10px] font-extrabold tabular-nums text-[#2b1404]">{{ discountText }}</span>
+            <span class="text-[11px] text-[#8b939f] line-through tabular-nums">{{ planCurrencySymbol }}{{ plan.original_price }}<template v-if="plan.currency"> {{ plan.currency }}</template></span>
+            <span v-if="discountText" class="rounded-md bg-gradient-to-br from-[#34d399] to-[#059669] px-1.5 py-[2px] text-[10px] font-extrabold tabular-nums text-[#ffffff]">{{ discountText }}</span>
           </div>
         </div>
       </div>
@@ -188,30 +193,34 @@
       <!-- 权益参数：细线分隔 -->
       <dl
         v-if="metaRows.length > 0 || modelScopeLabels.length > 0"
-        class="mb-4 divide-y divide-[#5e4a6e]/10 border-y border-[#5e4a6e]/10 dark:divide-white/[0.08] dark:border-white/[0.08]"
+        class="mb-4 divide-y divide-[#374151]/10 border-y border-[#374151]/10 dark:divide-white/[0.08] dark:border-white/[0.08]"
       >
         <div
           v-for="row in metaRows"
           :key="row.label"
           class="flex items-center justify-between gap-3 py-2.5"
         >
-          <dt class="shrink-0 text-[13px] text-[#7b6f8c] dark:text-[#a298b6]">{{ row.label }}</dt>
+          <dt class="shrink-0 text-[13px] text-[#6b7280] dark:text-[#9ca3af]">{{ row.label }}</dt>
           <dd
             :class="[
-              'text-right text-[13px] font-semibold tabular-nums',
-              row.tone === 'peak' ? 'text-[#c96a2c] dark:text-[#e9c7a5]' : 'text-[#2f2638] dark:text-[#eee9f6]',
+              'text-right tabular-nums',
+              row.tone === 'total'
+                ? 'text-[15px] font-bold text-[#047857] dark:text-[#a7f3d0]'
+                : row.tone === 'peak'
+                  ? 'text-[13px] font-semibold text-[#065f46] dark:text-[#a7f3d0]'
+                  : 'text-[13px] font-semibold text-[#14171f] dark:text-[#e5e7eb]',
             ]"
           >
             {{ row.value }}
           </dd>
         </div>
         <div v-if="modelScopeLabels.length > 0" class="flex items-center justify-between gap-3 py-2">
-          <dt class="shrink-0 text-[13px] text-[#7b6f8c] dark:text-[#a298b6]">{{ t('payment.planCard.models') }}</dt>
+          <dt class="shrink-0 text-[13px] text-[#6b7280] dark:text-[#9ca3af]">{{ t('payment.planCard.models') }}</dt>
           <dd class="flex flex-wrap justify-end gap-1">
             <span
               v-for="scope in modelScopeLabels"
               :key="scope"
-              class="rounded-md bg-[#b9a7f2]/15 px-1.5 py-[2px] text-[11px] font-semibold text-[#6b4fc4] dark:text-[#cbbdf6]"
+              class="rounded-md bg-[#34d399]/15 px-1.5 py-[2px] text-[11px] font-semibold text-[#047857] dark:text-[#a7f3d0]"
             >
               {{ scope }}
             </span>
@@ -230,7 +239,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
             </svg>
           </span>
-          <span class="text-xs leading-5 text-[#5e4a6e] dark:text-[#c6bdd6]">{{ feature }}</span>
+          <span class="text-xs leading-5 text-[#374151] dark:text-[#d1d5db]">{{ feature }}</span>
         </div>
       </div>
 
@@ -261,7 +270,7 @@ import type { SubscriptionPlan } from '@/types/payment'
 import type { UserSubscription } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { hasPeakRate as groupHasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
-import { planValidityDays, planValiditySuffix } from './validity'
+import { planValidityDays, planValiditySuffix, planTotalQuotaUSD, formatQuotaUSD } from './validity'
 import { currencySymbol } from '@/components/payment/currency'
 import { platformLabel } from '@/utils/platformColors'
 
@@ -270,8 +279,8 @@ import { platformLabel } from '@/utils/platformColors'
  * - comfortable（默认）：完整信息，用于套餐很少（≤2）时的大卡；
  * - compact：双列小卡片，名称 / 价格 / 限额胶囊 / 开通按钮，用于 3 个及以上套餐；
  * - mini：单行横向排布，用于套餐很多（≥5）时，靠压缩高度避免整页出现滚动条。
- * featured：标记「最划算」的那张卡 —— 唯一使用暖杏 CTA 与顶部高光线的卡，
- * 其余卡用暮紫次级按钮，避免满屏橙色导致强调失效。
+ * featured：标记「最划算」的那张卡 —— 唯一使用翡翠实心 CTA 与顶部高光线的卡，
+ * 其余卡用浅翡翠次级按钮，避免满屏强调色导致强调失效。
  */
 const props = withDefaults(defineProps<{
   plan: SubscriptionPlan
@@ -290,14 +299,14 @@ const isRenewal = computed(() =>
   props.activeSubscriptions?.some(s => s.group_id === props.plan.group_id && s.status === 'active') ?? false
 )
 
-/** 卡片配色：暮紫卡面 + 暖杏强调（Dusk Plum × Apricot）。换配色只改这几个值。 */
+/** 卡片配色：纸白卡面 + 翡翠绿强调（Paper × Emerald）。换配色只改这几个值。 */
 const palette = {
-  ctaFrom: '#ffc79a',
-  ctaTo: '#f2824f',
-  /** 暖杏强调色：勾选图标、折扣角标底色 mix 源 */
-  accent: '#ffb27a',
-  /** 顶部细线：暮紫→暖杏双段渐变 */
-  hairline: 'linear-gradient(90deg, transparent 0%, #b9a7f2 30%, #ffb27a 72%, transparent 100%)',
+  ctaFrom: '#34d399',
+  ctaTo: '#047857',
+  /** 翡翠强调色：勾选图标、折扣角标底色 mix 源 */
+  accent: '#10b981',
+  /** 顶部细线：浅翡翠→翡翠双段渐变 */
+  hairline: 'linear-gradient(90deg, transparent 0%, #34d399 30%, #10b981 72%, transparent 100%)',
 }
 
 const pLabel = computed(() => platformLabel(platform.value))
@@ -309,8 +318,8 @@ const buttonStyle = computed(() => ({
 }))
 
 /**
- * CTA 样式：仅 featured 走暖杏实心按钮，其余用暮紫次级按钮。
- * 暖杏只留给「最划算」，这样橙色在整页里始终只指向一个动作。
+ * CTA 样式：仅 featured 走翡翠实心按钮，其余用浅翡翠次级按钮。
+ * 深翡翠只留给「最划算」，这样整页的强调色始终只指向一个动作。
  */
 const ctaClass = computed(() => {
   const size = props.density === 'mini'
@@ -318,11 +327,11 @@ const ctaClass = computed(() => {
     : props.density === 'compact'
       ? 'px-4 py-2.5 text-xs'
       : 'px-4 py-3 text-sm'
-  const base = `relative w-full overflow-hidden rounded-[13px] ${size} font-bold tracking-wide transition-[filter,transform,background-color] duration-200 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffc79a]/80 focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:active:scale-100`
+  const base = `relative w-full overflow-hidden rounded-[13px] ${size} font-bold tracking-wide transition-[filter,transform,background-color] duration-200 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#34d399]/80 focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:active:scale-100`
   if (props.featured) {
-    return `${base} text-[#2b1404] hover:brightness-[1.04] focus-visible:ring-offset-[#fdfbf9] dark:focus-visible:ring-offset-[#1c1629]`
+    return `${base} text-[#ffffff] hover:brightness-[1.04] focus-visible:ring-offset-[#ffffff] dark:focus-visible:ring-offset-[#12181c]`
   }
-  return `${base} bg-[#8b6fe0]/10 text-[#5b3fb8] ring-1 ring-inset ring-[#8b6fe0]/30 hover:bg-[#8b6fe0]/18 dark:bg-[#b9a7f2]/12 dark:text-[#d6c9fb] dark:ring-[#b9a7f2]/35 dark:hover:bg-[#b9a7f2]/20 focus-visible:ring-offset-[#fdfbf9] dark:focus-visible:ring-offset-[#1c1629]`
+  return `${base} bg-[#059669]/10 text-[#047857] ring-1 ring-inset ring-[#059669]/30 hover:bg-[#059669]/20 dark:bg-[#34d399]/10 dark:text-[#a7f3d0] dark:ring-[#34d399]/35 dark:hover:bg-[#34d399]/20 focus-visible:ring-offset-[#ffffff] dark:focus-visible:ring-offset-[#12181c]`
 })
 
 const discountText = computed(() => {
@@ -359,11 +368,20 @@ const peakRateDisplay = computed(() => {
 interface MetaRow {
   label: string
   value: string
-  tone?: 'default' | 'peak'
+  tone?: 'default' | 'peak' | 'total'
 }
+
+/** 有效期内可用总额度文案；全部周期限额为空（无限制）时不展示。 */
+const totalQuotaText = computed(() => {
+  const total = planTotalQuotaUSD(props.plan)
+  return total == null ? '' : formatQuotaUSD(total)
+})
 
 const metaRows = computed<MetaRow[]>(() => {
   const rows: MetaRow[] = []
+  if (totalQuotaText.value) {
+    rows.push({ label: t('payment.planCard.totalQuota'), value: totalQuotaText.value, tone: 'total' })
+  }
   // 倍率行按需求隐藏；如需恢复，把下面的开关改为 true 即可。
   if (SHOW_RATE_MULTIPLIER) {
     rows.push({ label: t('payment.planCard.rate'), value: rateDisplay.value })

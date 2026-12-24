@@ -98,6 +98,6 @@ function methodLabel(method: PaymentMethodOption): string {
   return method.display_name || t(`payment.methods.${method.type}`, method.type)
 }
 
-// 选中态统一用暮紫系（与支付页配色一致）；渠道品牌色只保留在图标上
-const METHOD_SELECTED_CLASS = 'border-[#8b6fe0] bg-[#f7f3ff] text-gray-900 shadow-sm dark:border-[#b9a7f2] dark:bg-[#b9a7f2]/15 dark:text-gray-100'
+// 选中态统一用翡翠系（与支付页配色一致）；渠道品牌色只保留在图标上
+const METHOD_SELECTED_CLASS = 'border-[#059669] bg-[#f0fdf4] text-gray-900 shadow-sm dark:border-[#34d399] dark:bg-[#34d399]/15 dark:text-gray-100'
 </script>
