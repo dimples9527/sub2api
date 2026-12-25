@@ -338,6 +338,10 @@ export interface AdminCheckInRecord {
   checkin_date: string
   reward: number
   points_awarded: number
+  lucky_points: number
+  total_points: number
+  points_before: number | null
+  points_after: number | null
   is_makeup: boolean
   bonus_multiplier: number
   created_at: string

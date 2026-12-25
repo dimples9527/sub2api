@@ -32,7 +32,11 @@ export default {
     columns: {
       user: '用户',
       checkinDate: '签到日期',
-      pointsAwarded: '获得积分',
+      basePoints: '签到获得积分',
+      drawReward: '抽奖奖励',
+      dayTotalPoints: '当天总奖励',
+      pointsBefore: '变动前积分',
+      pointsAfter: '变动后积分',
       reward: '余额奖励（历史）',
       makeup: '签到类型',
       multiplier: '翻倍倍数',

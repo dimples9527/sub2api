@@ -26,6 +26,10 @@ type CheckInAdminRecordItem struct {
 	CheckinDate     string  `json:"checkin_date"`
 	Reward          float64 `json:"reward"`
 	PointsAwarded   int64   `json:"points_awarded"`
+	LuckyPoints     int64   `json:"lucky_points"`
+	TotalPoints     int64   `json:"total_points"`
+	PointsBefore    *int64  `json:"points_before"`
+	PointsAfter     *int64  `json:"points_after"`
 	IsMakeup        bool    `json:"is_makeup"`
 	BonusMultiplier float64 `json:"bonus_multiplier"`
 	CreatedAt       string  `json:"created_at"`

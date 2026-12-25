@@ -32,7 +32,11 @@ export default {
     columns: {
       user: 'User',
       checkinDate: 'Check-in date',
-      pointsAwarded: 'Points earned',
+      basePoints: 'Check-in points',
+      drawReward: 'Lucky draw reward',
+      dayTotalPoints: 'Daily total',
+      pointsBefore: 'Points before',
+      pointsAfter: 'Points after',
       reward: 'Balance reward (legacy)',
       makeup: 'Check-in type',
       multiplier: 'Multiplier',

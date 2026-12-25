@@ -119,7 +119,20 @@ func (r *checkInReportRepository) ListAllCheckInRecords(
 	page, pageSize := normalizeAdminListPagination(filter.Page, filter.PageSize)
 	listArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
 	query := `SELECT r.id, r.user_id, COALESCE(u.email, ''), COALESCE(u.username, ''),
-	       to_char(r.checkin_date, 'YYYY-MM-DD'), r.reward, r.points_awarded, r.is_makeup,
+	       to_char(r.checkin_date, 'YYYY-MM-DD'), r.reward, r.points_awarded,
+	       COALESCE((
+	           SELECT l.delta FROM checkin_point_ledger l
+	           WHERE l.user_id = r.user_id AND l.kind = 'lucky'
+	             AND l.ref = 'lucky-' || to_char(r.checkin_date, 'YYYY-MM-DD')
+	           LIMIT 1
+	       ), 0),
+	       (
+	           SELECT l.balance_after - l.delta FROM checkin_point_ledger l
+	           WHERE l.user_id = r.user_id AND l.kind = 'checkin'
+	             AND l.ref = to_char(r.checkin_date, 'YYYY-MM-DD')
+	           LIMIT 1
+	       ),
+	       r.is_makeup,
 	       COALESCE(r.bonus_multiplier, 1),
 	       to_char(r.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')` +
 		fromWhere +
@@ -143,11 +156,18 @@ func (r *checkInReportRepository) ListAllCheckInRecords(
 			&item.CheckinDate,
 			&item.Reward,
 			&item.PointsAwarded,
+			&item.LuckyPoints,
+			&item.PointsBefore,
 			&item.IsMakeup,
 			&item.BonusMultiplier,
 			&item.CreatedAt,
 		); err != nil {
 			return nil, 0, err
+		}
+		item.TotalPoints = item.PointsAwarded + item.LuckyPoints
+		if item.PointsBefore != nil {
+			after := *item.PointsBefore + item.TotalPoints
+			item.PointsAfter = &after
 		}
 		items = append(items, item)
 	}

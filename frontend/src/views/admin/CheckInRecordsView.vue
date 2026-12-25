@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-[1400px] space-y-5">
+    <div class="w-full space-y-5">
       <!-- 页头与视图切换 -->
       <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -96,14 +96,18 @@
 
         <div class="overflow-x-auto">
           <!-- 签到记录 -->
-          <table v-if="activeTab === 'records'" class="w-full min-w-[1040px] text-left text-sm">
+          <table v-if="activeTab === 'records'" class="w-full min-w-[1400px] text-left text-sm">
             <thead
               class="border-b border-gray-100 bg-gray-50 text-xs text-gray-500 dark:border-dark-700 dark:bg-dark-900 dark:text-dark-400"
             >
               <tr>
                 <th class="px-4 py-3 font-medium">{{ t('admin.checkInRecords.columns.user') }}</th>
                 <th class="px-4 py-3 font-medium">{{ t('admin.checkInRecords.columns.checkinDate') }}</th>
-                <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInRecords.columns.pointsAwarded') }}</th>
+                <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInRecords.columns.basePoints') }}</th>
+                <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInRecords.columns.drawReward') }}</th>
+                <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInRecords.columns.dayTotalPoints') }}</th>
+                <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInRecords.columns.pointsBefore') }}</th>
+                <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInRecords.columns.pointsAfter') }}</th>
                 <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInRecords.columns.reward') }}</th>
                 <th class="px-4 py-3 font-medium">{{ t('admin.checkInRecords.columns.makeup') }}</th>
                 <th class="px-4 py-3 text-right font-medium">{{ t('admin.checkInRecords.columns.multiplier') }}</th>
@@ -112,7 +116,7 @@
             </thead>
             <tbody>
               <tr v-if="loading">
-                <td colspan="7" class="px-4 py-12 text-center text-sm text-gray-400">
+                <td colspan="11" class="px-4 py-12 text-center text-sm text-gray-400">
                   {{ t('common.loading') }}
                 </td>
               </tr>
@@ -134,8 +138,23 @@
                   <td class="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700 dark:text-gray-300">
                     {{ row.checkin_date || noValue }}
                   </td>
-                  <td class="px-4 py-3 text-right font-semibold tabular-nums text-primary-600 dark:text-primary-400">
+                  <td class="px-4 py-3 text-right tabular-nums text-primary-600 dark:text-primary-400">
                     {{ row.points_awarded > 0 ? `+${row.points_awarded}` : '0' }}
+                  </td>
+                  <td class="px-4 py-3 text-right tabular-nums">
+                    <span v-if="row.lucky_points > 0" class="font-medium text-amber-600 dark:text-amber-400">
+                      +{{ row.lucky_points }}
+                    </span>
+                    <span v-else class="text-gray-400 dark:text-dark-500">{{ noValue }}</span>
+                  </td>
+                  <td class="px-4 py-3 text-right font-semibold tabular-nums text-primary-600 dark:text-primary-400">
+                    {{ row.total_points > 0 ? `+${row.total_points}` : '0' }}
+                  </td>
+                  <td class="px-4 py-3 text-right tabular-nums text-gray-700 dark:text-gray-300">
+                    {{ row.points_before ?? noValue }}
+                  </td>
+                  <td class="px-4 py-3 text-right tabular-nums text-gray-700 dark:text-gray-300">
+                    {{ row.points_after ?? noValue }}
                   </td>
                   <td class="px-4 py-3 text-right tabular-nums text-gray-600 dark:text-gray-300">
                     {{ row.reward > 0 ? money(row.reward) : noValue }}
@@ -167,7 +186,7 @@
                 </tr>
               </template>
               <tr v-else>
-                <td colspan="7" class="px-4 py-12 text-center text-sm text-gray-400">
+                <td colspan="11" class="px-4 py-12 text-center text-sm text-gray-400">
                   {{ t('admin.checkInRecords.empty') }}
                 </td>
               </tr>
