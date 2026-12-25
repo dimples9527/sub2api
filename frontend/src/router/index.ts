@@ -914,6 +914,16 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/model-degradation/task-presets',
+    name: 'AdminModelDegradationTaskPresets',
+    component: () => import('@/views/admin/model-degradation/TaskPresetConfigView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: '降智检测默认题库'
+    }
+  },
+  {
     path: '/admin/model-square/config',
     name: 'AdminModelSquareConfig',
     component: () => import('@/views/admin/model-square/ModelSquareConfigView.vue'),

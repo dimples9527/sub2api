@@ -122,6 +122,12 @@ const modelDegradationRenderPromptTemplate = modelDegradationNoToolsPrefix +
 // scene 由调用方先用 normalizeModelDegradationRenderScene 校验过。
 // 校验码不强求加密随机：math/rand/v2 足够分散，它只用于防回放与人工核对。
 func buildModelDegradationRenderPrompt(scene string) string {
+	return buildModelDegradationRenderPromptForTemplate(modelDegradationRenderPromptTemplate, scene)
+}
+
+// buildModelDegradationRenderPromptForTemplate 按给定模板拼出本轮题面。
+// 模板来自可维护题库，可能被管理员改过，这里只负责替换占位符。
+func buildModelDegradationRenderPromptForTemplate(template, scene string) string {
 	sceneClause := ""
 	if scene != "" {
 		sceneClause = "本次场景：" + scene + "。请为这个场景独立构图。"
@@ -129,7 +135,7 @@ func buildModelDegradationRenderPrompt(scene string) string {
 	return strings.NewReplacer(
 		"{sceneClause}", sceneClause,
 		"{nonce}", newModelDegradationRenderNonce(),
-	).Replace(modelDegradationRenderPromptTemplate)
+	).Replace(template)
 }
 
 // normalizeModelDegradationRenderScene 归一化生成题的场景。
@@ -138,16 +144,25 @@ func buildModelDegradationRenderPrompt(scene string) string {
 // 非空取值必须在场景池内，否则直接拒绝 —— 场景会原样写进题面，接受任意字符串
 // 等于让调用方改写题目。
 func normalizeModelDegradationRenderScene(raw string) (string, error) {
+	return normalizeModelDegradationRenderSceneForPool(modelDegradationRenderScenes, raw)
+}
+
+// normalizeModelDegradationRenderSceneForPool 按给定场景池归一化生成题场景。
+// 空串合法（不限定场景）；非空取值必须在池内，否则拒绝 —— 场景会原样写进题面。
+func normalizeModelDegradationRenderSceneForPool(scenes []string, raw string) (string, error) {
 	scene := strings.TrimSpace(raw)
 	if scene == "" {
 		return "", nil
 	}
-	for _, allowed := range modelDegradationRenderScenes {
+	for _, allowed := range scenes {
 		if scene == allowed {
 			return scene, nil
 		}
 	}
-	return "", fmt.Errorf("场景无效：%s（可选 %s）", raw, strings.Join(modelDegradationRenderScenes, " / "))
+	if len(scenes) == 0 {
+		return "", fmt.Errorf("场景无效：%s（该生成题未配置可选场景）", raw)
+	}
+	return "", fmt.Errorf("场景无效：%s（可选 %s）", raw, strings.Join(scenes, " / "))
 }
 
 // newModelDegradationRenderNonce 生成本轮校验码：8 位十六进制大写，与 manxue-ai 的
@@ -161,10 +176,15 @@ func newModelDegradationRenderNonce() string {
 // 换成说明文字。实际下发给模型的题面每轮由 buildModelDegradationRenderPrompt 拼装，
 // 并原样存进检测明细（前端运行详情能看到当轮的真实题面）。
 func modelDegradationRenderPromptDisplay() string {
+	return modelDegradationRenderPromptDisplayForTemplate(modelDegradationRenderPromptTemplate)
+}
+
+// modelDegradationRenderPromptDisplayForTemplate 按给定模板生成展示版题面。
+func modelDegradationRenderPromptDisplayForTemplate(template string) string {
 	return strings.NewReplacer(
 		"{sceneClause}", "（可选：选了场景时这里会插入「本次场景：<场景>。请为这个场景独立构图。」；不选则不限定场景）",
 		"{nonce}", "（每轮随机生成）",
-	).Replace(modelDegradationRenderPromptTemplate)
+	).Replace(template)
 }
 
 // modelDegradationCustomKey 自定义题在库里的标识。多道自定义题共用它 ——
@@ -303,53 +323,136 @@ func normalizeModelDegradationSource(source string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ModelDegradationLogicTaskOptions 列出逻辑题库，供前端铺下拉与「查看题目」。
-func ModelDegradationLogicTaskOptions() []ModelDegradationTaskOption {
-	options := make([]ModelDegradationTaskOption, 0, len(modelDegradationLogicTasks))
-	for _, task := range modelDegradationLogicTasks {
-		options = append(options, ModelDegradationTaskOption{
-			TaskType: ModelDegradationTaskLogic,
-			Key:      task.Key,
-			Title:    task.Title,
-			Prompt:   task.Prompt,
-			Expected: task.Expected,
+// 预制题校验上限。
+const (
+	// modelDegradationMaxPresetTitleRunes 预制题短标题长度上限（按字符数）。
+	modelDegradationMaxPresetTitleRunes = 100
+	// modelDegradationMaxPresetPromptRunes 预制题题目长度上限（按字符数）。
+	// 题目会原样发给上游按 token 计费，给个上限免得一次请求把额度烧掉。
+	modelDegradationMaxPresetPromptRunes = 4000
+	// modelDegradationMaxPresetScenes 生成题场景池数量上限。
+	modelDegradationMaxPresetScenes = 50
+	// modelDegradationMaxPresetSceneRunes 单个场景名称长度上限（按字符数）。
+	modelDegradationMaxPresetSceneRunes = 40
+)
+
+// modelDegradationPresetKeyRegex 预制题 key 的合法格式：小写字母 / 数字 / 连字符。
+var modelDegradationPresetKeyRegex = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// builtinModelDegradationTaskPresets 把内置常量题库转成持久化结构，
+// 供数据库为空（迁移未落库、单测）时兜底。
+func builtinModelDegradationTaskPresets() []ModelDegradationTaskPreset {
+	presets := make([]ModelDegradationTaskPreset, 0, len(modelDegradationLogicTasks)+1)
+	for i, task := range modelDegradationLogicTasks {
+		presets = append(presets, ModelDegradationTaskPreset{
+			TaskType:  ModelDegradationTaskLogic,
+			Key:       task.Key,
+			Title:     task.Title,
+			Prompt:    task.Prompt,
+			Expected:  task.Expected,
+			Scenes:    []string{},
+			SortOrder: i,
 		})
 	}
-	return options
+	presets = append(presets, ModelDegradationTaskPreset{
+		TaskType:  ModelDegradationTaskRender,
+		Key:       modelDegradationRenderKey,
+		Title:     modelDegradationRenderTitle,
+		Prompt:    modelDegradationRenderPromptTemplate,
+		Scenes:    append([]string(nil), modelDegradationRenderScenes...),
+		SortOrder: len(modelDegradationLogicTasks),
+	})
+	return presets
 }
 
-// ModelDegradationRenderTaskOptions 列出生成题库。当前只有一道预制题。
-// 题面里的校验码是每轮随机的，场景由用户从 Scenes 里选（可不选），
-// 这里给的是把占位符换成说明文字的展示版。
+// ModelDegradationLogicTaskOptions 列出内置逻辑题库。
+func ModelDegradationLogicTaskOptions() []ModelDegradationTaskOption {
+	logic, _ := modelDegradationTaskOptionsFromPresets(builtinModelDegradationTaskPresets())
+	return logic
+}
+
+// ModelDegradationRenderTaskOptions 列出内置生成题库。
 func ModelDegradationRenderTaskOptions() []ModelDegradationTaskOption {
-	return []ModelDegradationTaskOption{{
-		TaskType: ModelDegradationTaskRender,
-		Key:      modelDegradationRenderKey,
-		Title:    modelDegradationRenderTitle,
-		Prompt:   modelDegradationRenderPromptDisplay(),
-		Scenes:   append([]string(nil), modelDegradationRenderScenes...),
-	}}
+	_, render := modelDegradationTaskOptionsFromPresets(builtinModelDegradationTaskPresets())
+	return render
+}
+
+// modelDegradationTaskOptionsFromPresets 把预制题转成前端展示用的题库选项。
+// 生成题的模板占位符在这里换成说明文字；逻辑题原样透出题目与期望答案。
+func modelDegradationTaskOptionsFromPresets(presets []ModelDegradationTaskPreset) (logic, render []ModelDegradationTaskOption) {
+	logic = make([]ModelDegradationTaskOption, 0, len(presets))
+	render = make([]ModelDegradationTaskOption, 0, len(presets))
+	for _, preset := range presets {
+		switch preset.TaskType {
+		case ModelDegradationTaskLogic:
+			logic = append(logic, ModelDegradationTaskOption{
+				TaskType: ModelDegradationTaskLogic,
+				Key:      preset.Key,
+				Title:    preset.Title,
+				Prompt:   preset.Prompt,
+				Expected: preset.Expected,
+			})
+		case ModelDegradationTaskRender:
+			render = append(render, ModelDegradationTaskOption{
+				TaskType: ModelDegradationTaskRender,
+				Key:      preset.Key,
+				Title:    preset.Title,
+				Prompt:   modelDegradationRenderPromptDisplayForTemplate(preset.Prompt),
+				Scenes:   append([]string(nil), preset.Scenes...),
+			})
+		}
+	}
+	return logic, render
+}
+
+// findModelDegradationTaskPreset 按类型与 key 查预制题。
+func findModelDegradationTaskPreset(presets []ModelDegradationTaskPreset, taskType, key string) (ModelDegradationTaskPreset, bool) {
+	for _, preset := range presets {
+		if preset.TaskType == taskType && preset.Key == key {
+			return preset, true
+		}
+	}
+	return ModelDegradationTaskPreset{}, false
+}
+
+// firstModelDegradationTaskPreset 取某类型排序最靠前的一道预制题。
+func firstModelDegradationTaskPreset(presets []ModelDegradationTaskPreset, taskType string) (ModelDegradationTaskPreset, bool) {
+	for _, preset := range presets {
+		if preset.TaskType == taskType {
+			return preset, true
+		}
+	}
+	return ModelDegradationTaskPreset{}, false
 }
 
 // findModelDegradationLogicTask 按 key 查一道预制逻辑题。
 func findModelDegradationLogicTask(key string) (modelDegradationLogicTask, bool) {
-	for _, task := range modelDegradationLogicTasks {
-		if task.Key == key {
-			return task, true
-		}
+	preset, ok := findModelDegradationTaskPreset(builtinModelDegradationTaskPresets(), ModelDegradationTaskLogic, key)
+	if !ok {
+		return modelDegradationLogicTask{}, false
 	}
-	return modelDegradationLogicTask{}, false
+	return modelDegradationLogicTask{
+		Key:      preset.Key,
+		Title:    preset.Title,
+		Prompt:   preset.Prompt,
+		Expected: preset.Expected,
+	}, true
 }
 
-// resolveModelDegradationQuestions 把「跑哪些检测项」解析成实际要跑的题目列表。
+// resolveModelDegradationQuestions 用内置题库解析题目，保留旧签名给单测与兜底路径。
+func resolveModelDegradationQuestions(tasks []string, questions []ModelDegradationQuestion) ([]ModelDegradationQuestion, error) {
+	return resolveModelDegradationQuestionsWithPresets(builtinModelDegradationTaskPresets(), tasks, questions)
+}
+
+// resolveModelDegradationQuestionsWithPresets 把「跑哪些检测项」解析成实际要跑的题目列表。
 //
 // questions 非空时以它为准，tasks 只用于兜底；为空时退回旧行为 ——
-// 选中哪个类型就跑该类型的第一道预制题，这样老调用方不用改。
+// 选中哪个类型就跑该类型排序最靠前的预制题，这样老调用方不用改。
 //
 // 生成题排在最后：它最慢，放后面能让逻辑题的结果尽早出现在轮询里。
-func resolveModelDegradationQuestions(tasks []string, questions []ModelDegradationQuestion) ([]ModelDegradationQuestion, error) {
+func resolveModelDegradationQuestionsWithPresets(presets []ModelDegradationTaskPreset, tasks []string, questions []ModelDegradationQuestion) ([]ModelDegradationQuestion, error) {
 	if len(questions) == 0 {
-		return presetModelDegradationQuestions(tasks), nil
+		return presetModelDegradationQuestions(presets, tasks), nil
 	}
 
 	logic := make([]ModelDegradationQuestion, 0, modelDegradationMaxLogicQuestions)
@@ -358,7 +461,7 @@ func resolveModelDegradationQuestions(tasks []string, questions []ModelDegradati
 	seenCustom := make(map[string]bool, 2)
 
 	for _, raw := range questions {
-		question, err := resolveModelDegradationQuestion(raw)
+		question, err := resolveModelDegradationQuestionWithPresets(presets, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -396,64 +499,68 @@ func resolveModelDegradationQuestions(tasks []string, questions []ModelDegradati
 	return append(logic, render...), nil
 }
 
-// presetModelDegradationQuestions 按检测项展开成该类型下的一道预制题。
+// presetModelDegradationQuestions 按检测项展开成该类型下排序最靠前的一道预制题。
 //
-// 不传 questions 的老调用方走这条路：每类只取第一道（与前端单选一致），
+// 不传 questions 的老调用方走这条路：每类只取一道（与前端单选一致），
 // 而不是把题库全跑一遍 —— 全跑会突破单题数量上限，也会把单轮拖到超时。
-func presetModelDegradationQuestions(tasks []string) []ModelDegradationQuestion {
+func presetModelDegradationQuestions(presets []ModelDegradationTaskPreset, tasks []string) []ModelDegradationQuestion {
 	selected := normalizeModelDegradationTasks(tasks)
 	resolved := make([]ModelDegradationQuestion, 0, 2)
 
-	if selected[ModelDegradationTaskLogic] && len(modelDegradationLogicTasks) > 0 {
-		task := modelDegradationLogicTasks[0]
-		resolved = append(resolved, ModelDegradationQuestion{
-			TaskType: ModelDegradationTaskLogic,
-			Key:      task.Key,
-			Prompt:   task.Prompt,
-			Expected: task.Expected,
-		})
+	if selected[ModelDegradationTaskLogic] {
+		if preset, ok := firstModelDegradationTaskPreset(presets, ModelDegradationTaskLogic); ok {
+			resolved = append(resolved, ModelDegradationQuestion{
+				TaskType: ModelDegradationTaskLogic,
+				Key:      preset.Key,
+				Prompt:   preset.Prompt,
+				Expected: preset.Expected,
+			})
+		}
 	}
 	if selected[ModelDegradationTaskRender] {
-		resolved = append(resolved, ModelDegradationQuestion{
-			TaskType: ModelDegradationTaskRender,
-			Key:      modelDegradationRenderKey,
-			// 老调用方不指定场景：题面里不插入场景句，由模型自由构图。
-			Prompt: buildModelDegradationRenderPrompt(""),
-		})
+		if preset, ok := firstModelDegradationTaskPreset(presets, ModelDegradationTaskRender); ok {
+			resolved = append(resolved, ModelDegradationQuestion{
+				TaskType: ModelDegradationTaskRender,
+				Key:      preset.Key,
+				// 老调用方不指定场景：题面里不插入场景句，由模型自由构图。
+				Prompt: buildModelDegradationRenderPromptForTemplate(preset.Prompt, ""),
+			})
+		}
 	}
 	return resolved
 }
 
-// resolveModelDegradationQuestion 解析单道题：带 key 取预制题，否则按自定义题校验。
-func resolveModelDegradationQuestion(raw ModelDegradationQuestion) (ModelDegradationQuestion, error) {
+// resolveModelDegradationQuestionWithPresets 解析单道题：带 key 取预制题，否则按自定义题校验。
+func resolveModelDegradationQuestionWithPresets(presets []ModelDegradationTaskPreset, raw ModelDegradationQuestion) (ModelDegradationQuestion, error) {
 	taskType := strings.TrimSpace(raw.TaskType)
 	key := strings.TrimSpace(raw.Key)
 
 	if key != "" {
 		switch taskType {
 		case ModelDegradationTaskLogic:
-			task, ok := findModelDegradationLogicTask(key)
+			preset, ok := findModelDegradationTaskPreset(presets, ModelDegradationTaskLogic, key)
 			if !ok {
 				return ModelDegradationQuestion{}, fmt.Errorf("逻辑题不存在：%s", key)
 			}
 			return ModelDegradationQuestion{
 				TaskType: ModelDegradationTaskLogic,
-				Key:      task.Key,
-				Prompt:   task.Prompt,
-				Expected: task.Expected,
+				Key:      preset.Key,
+				Prompt:   preset.Prompt,
+				Expected: preset.Expected,
 			}, nil
 		case ModelDegradationTaskRender:
-			if key != modelDegradationRenderKey {
+			preset, ok := findModelDegradationTaskPreset(presets, ModelDegradationTaskRender, key)
+			if !ok {
 				return ModelDegradationQuestion{}, fmt.Errorf("生成题不存在：%s", key)
 			}
-			scene, err := normalizeModelDegradationRenderScene(raw.Scene)
+			scene, err := normalizeModelDegradationRenderSceneForPool(preset.Scenes, raw.Scene)
 			if err != nil {
 				return ModelDegradationQuestion{}, err
 			}
 			return ModelDegradationQuestion{
 				TaskType: ModelDegradationTaskRender,
-				Key:      modelDegradationRenderKey,
-				Prompt:   buildModelDegradationRenderPrompt(scene),
+				Key:      preset.Key,
+				Prompt:   buildModelDegradationRenderPromptForTemplate(preset.Prompt, scene),
 				Scene:    scene,
 			}, nil
 		default:
@@ -495,4 +602,102 @@ func resolveModelDegradationQuestion(raw ModelDegradationQuestion) (ModelDegrada
 	default:
 		return ModelDegradationQuestion{}, fmt.Errorf("检测项无效：%s", raw.TaskType)
 	}
+}
+
+// normalizeModelDegradationTaskPresetInput 校验并归一化管理端提交的预制题。
+func normalizeModelDegradationTaskPresetInput(input ModelDegradationTaskPresetInput) (ModelDegradationTaskPreset, error) {
+	taskType := strings.TrimSpace(input.TaskType)
+	if taskType != ModelDegradationTaskLogic && taskType != ModelDegradationTaskRender {
+		return ModelDegradationTaskPreset{}, fmt.Errorf("检测项无效：%s", input.TaskType)
+	}
+
+	key := strings.TrimSpace(input.Key)
+	if key == "" {
+		return ModelDegradationTaskPreset{}, fmt.Errorf("请填写题目 key")
+	}
+	if key == modelDegradationCustomKey {
+		return ModelDegradationTaskPreset{}, fmt.Errorf("key 不能使用保留值 %s", modelDegradationCustomKey)
+	}
+	if !modelDegradationPresetKeyRegex.MatchString(key) {
+		return ModelDegradationTaskPreset{}, fmt.Errorf("key 只能由小写字母、数字和连字符组成，且以字母或数字开头")
+	}
+
+	title := strings.TrimSpace(input.Title)
+	if title == "" {
+		return ModelDegradationTaskPreset{}, fmt.Errorf("请填写题目短标题")
+	}
+	if utf8.RuneCountInString(title) > modelDegradationMaxPresetTitleRunes {
+		return ModelDegradationTaskPreset{}, fmt.Errorf("短标题最多 %d 个字", modelDegradationMaxPresetTitleRunes)
+	}
+
+	prompt := strings.TrimSpace(input.Prompt)
+	if prompt == "" {
+		return ModelDegradationTaskPreset{}, fmt.Errorf("请填写题目内容")
+	}
+	if utf8.RuneCountInString(prompt) > modelDegradationMaxPresetPromptRunes {
+		return ModelDegradationTaskPreset{}, fmt.Errorf("题目内容最多 %d 个字", modelDegradationMaxPresetPromptRunes)
+	}
+
+	preset := ModelDegradationTaskPreset{
+		TaskType:  taskType,
+		Key:       key,
+		Title:     title,
+		Prompt:    prompt,
+		Scenes:    []string{},
+		SortOrder: input.SortOrder,
+	}
+	if preset.SortOrder < 0 {
+		preset.SortOrder = 0
+	}
+
+	switch taskType {
+	case ModelDegradationTaskLogic:
+		expected := strings.TrimSpace(input.Expected)
+		if expected == "" {
+			return ModelDegradationTaskPreset{}, fmt.Errorf("逻辑题必须填写期望答案")
+		}
+		if _, err := strconv.ParseFloat(expected, 64); err != nil {
+			return ModelDegradationTaskPreset{}, fmt.Errorf("期望答案必须是数字：%s", expected)
+		}
+		preset.Expected = expected
+		return preset, nil
+	case ModelDegradationTaskRender:
+		if !strings.Contains(prompt, "{nonce}") {
+			return ModelDegradationTaskPreset{}, fmt.Errorf("生成题模板必须包含 {nonce} 校验码占位符")
+		}
+		scenes, err := normalizeModelDegradationPresetScenes(input.Scenes)
+		if err != nil {
+			return ModelDegradationTaskPreset{}, err
+		}
+		if len(scenes) > 0 && !strings.Contains(prompt, "{sceneClause}") {
+			return ModelDegradationTaskPreset{}, fmt.Errorf("已配置场景池时题面模板必须包含 {sceneClause} 占位符")
+		}
+		preset.Scenes = scenes
+		return preset, nil
+	}
+	return ModelDegradationTaskPreset{}, fmt.Errorf("检测项无效：%s", input.TaskType)
+}
+
+// normalizeModelDegradationPresetScenes 归一化生成题场景池：去空白、去重、限量。
+func normalizeModelDegradationPresetScenes(raw []string) ([]string, error) {
+	if len(raw) > modelDegradationMaxPresetScenes {
+		return nil, fmt.Errorf("场景最多 %d 个", modelDegradationMaxPresetScenes)
+	}
+	scenes := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		scene := strings.TrimSpace(item)
+		if scene == "" {
+			continue
+		}
+		if utf8.RuneCountInString(scene) > modelDegradationMaxPresetSceneRunes {
+			return nil, fmt.Errorf("场景名称最多 %d 个字：%s", modelDegradationMaxPresetSceneRunes, scene)
+		}
+		if seen[scene] {
+			continue
+		}
+		seen[scene] = true
+		scenes = append(scenes, scene)
+	}
+	return scenes, nil
 }

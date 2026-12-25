@@ -18,6 +18,14 @@ func registerModelDegradationAdminRoutes(admin *gin.RouterGroup, h *handler.Hand
 		visibility.PUT("/hosts", h.ModelDegradation.AdminSetHistoryHostVisibility)
 	}
 
+	presets := admin.Group("/model-degradation/task-presets")
+	{
+		presets.GET("", h.ModelDegradation.AdminListTaskPresets)
+		presets.POST("", h.ModelDegradation.AdminCreateTaskPreset)
+		presets.PUT("/:id", h.ModelDegradation.AdminUpdateTaskPreset)
+		presets.DELETE("/:id", h.ModelDegradation.AdminDeleteTaskPreset)
+	}
+
 	schedules := admin.Group("/model-degradation/schedules")
 	{
 		schedules.GET("", h.ModelDegradation.AdminListSchedules)

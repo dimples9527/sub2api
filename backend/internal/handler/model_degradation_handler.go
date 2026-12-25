@@ -199,7 +199,11 @@ func (h *ModelDegradationHandler) Tasks(c *gin.Context) {
 		return
 	}
 
-	logic, render := h.auditService.ListTasks()
+	logic, render, err := h.auditService.ListTasks(c.Request.Context())
+	if err != nil {
+		response.InternalError(c, "读取降智检测题库失败")
+		return
+	}
 	response.Success(c, gin.H{
 		"logic":  modelDegradationTaskOptionsToResponse(logic),
 		"render": modelDegradationTaskOptionsToResponse(render),

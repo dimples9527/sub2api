@@ -8,5 +8,6 @@ export const modelPlatformTabs: AdminSectionTab[] = [
 export const modelDegradationTabs: AdminSectionTab[] = [
   { label: '定时测试配置', to: '/admin/model-degradation/schedules' },
   { label: '测试结果', to: '/admin/model-degradation/scheduled-results' },
+  { label: '默认题库维护', to: '/admin/model-degradation/task-presets' },
   { label: '历史可见性', to: '/admin/model-degradation/history-visibility' },
 ]

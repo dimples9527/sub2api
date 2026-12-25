@@ -66,6 +66,11 @@ func scheduleKeyLookupKey(userID, groupID int64, name string) string {
 	return strings.Join([]string{strconv.FormatInt(userID, 10), strconv.FormatInt(groupID, 10), name}, "|")
 }
 
+func (r *scheduleRepoStub) ListModelDegradationTaskPresets(context.Context) ([]ModelDegradationTaskPreset, error) {
+	// 空列表让服务层回退内置默认题库。
+	return nil, nil
+}
+
 func (r *scheduleRepoStub) ListModelDegradationSchedules(context.Context) ([]ModelDegradationSchedule, error) {
 	return append([]ModelDegradationSchedule(nil), r.schedules...), nil
 }

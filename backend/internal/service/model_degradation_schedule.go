@@ -263,7 +263,15 @@ func (s *ModelDegradationScheduleService) applyScheduleInput(ctx context.Context
 	if err != nil {
 		return err
 	}
-	scene, err := normalizeModelDegradationRenderScene(input.Scene)
+	presets, err := s.audit.loadTaskPresets(ctx)
+	if err != nil {
+		return err
+	}
+	renderPreset, ok := firstModelDegradationTaskPreset(presets, ModelDegradationTaskRender)
+	if !ok {
+		return fmt.Errorf("题库里没有可用的生成题")
+	}
+	scene, err := normalizeModelDegradationRenderSceneForPool(renderPreset.Scenes, input.Scene)
 	if err != nil {
 		return err
 	}

@@ -89,6 +89,16 @@ var ErrModelDegradationHistoryHostInvalid = errors.New("上游主机名格式无
 // ErrModelDegradationHistoryGroupInvalid 要隐藏 / 恢复的分组 ID 不合法。
 var ErrModelDegradationHistoryGroupInvalid = errors.New("分组 ID 无效")
 
+// ErrModelDegradationTaskPresetNotFound 要编辑 / 删除的预制题不存在。
+var ErrModelDegradationTaskPresetNotFound = errors.New("预制题不存在")
+
+// ErrModelDegradationTaskPresetKeyExists 同类型下已有相同 key 的预制题。
+var ErrModelDegradationTaskPresetKeyExists = errors.New("同类型下已存在相同 key 的预制题")
+
+// ErrModelDegradationTaskPresetLastOfType 每种检测项至少要保留一道预制题，
+// 否则用户端会没有题可跑，删除最后一道时直接拒绝。
+var ErrModelDegradationTaskPresetLastOfType = errors.New("该类型至少保留一道预制题")
+
 // ModelDegradationCancelledMessage 中止原因。仓储的条件更新与 execute 收尾都写
 // 这一句，两处指向同一个常量，避免前端看到两种说法。
 const ModelDegradationCancelledMessage = "已手动中止"
@@ -386,6 +396,35 @@ type ModelDegradationTaskOption struct {
 	Scenes []string
 }
 
+// ModelDegradationTaskPreset 题库里可维护的一道预制题（持久化形态）。
+//
+// 逻辑题存题目全文与期望答案；生成题存题面模板（含 {sceneClause} / {nonce}
+// 占位符）与场景池。数据库为空时由内置默认值兜底。
+type ModelDegradationTaskPreset struct {
+	ID       int64
+	TaskType string
+	Key      string
+	Title    string
+	Prompt   string
+	Expected string
+	Scenes   []string
+	// SortOrder 越小越靠前；「默认选中」与老调用方兜底都取该类型的第一道。
+	SortOrder int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// ModelDegradationTaskPresetInput 管理端新建 / 更新预制题的入参。
+type ModelDegradationTaskPresetInput struct {
+	TaskType  string   `json:"task_type"`
+	Key       string   `json:"key"`
+	Title     string   `json:"title"`
+	Prompt    string   `json:"prompt"`
+	Expected  string   `json:"expected"`
+	Scenes    []string `json:"scenes"`
+	SortOrder int      `json:"sort_order"`
+}
+
 // ModelDegradationInput 发起一次检测的入参。
 type ModelDegradationInput struct {
 	BaseURL string
@@ -495,6 +534,18 @@ type ModelDegradationRepository interface {
 	// ListHistoryGroupStats 按分组归集历史里出现过的名称快照与时间范围，
 	// 供管理端可见性页补出已删除分组、展示名称变更时间线。
 	ListHistoryGroupStats(ctx context.Context) ([]ModelDegradationHistoryGroupStat, error)
+
+	// ---------- 预制题库 ----------
+	// ListModelDegradationTaskPresets 按 sort_order、ID 升序列出全部预制题。
+	ListModelDegradationTaskPresets(ctx context.Context) ([]ModelDegradationTaskPreset, error)
+	// GetModelDegradationTaskPreset 读取单个预制题；不存在返回 (nil, nil)。
+	GetModelDegradationTaskPreset(ctx context.Context, id int64) (*ModelDegradationTaskPreset, error)
+	// CreateModelDegradationTaskPreset 新建预制题并回填 ID 与时间戳。
+	CreateModelDegradationTaskPreset(ctx context.Context, preset *ModelDegradationTaskPreset) error
+	// UpdateModelDegradationTaskPreset 更新预制题的字段并刷新 updated_at。
+	UpdateModelDegradationTaskPreset(ctx context.Context, preset *ModelDegradationTaskPreset) error
+	// DeleteModelDegradationTaskPreset 删除单个预制题。
+	DeleteModelDegradationTaskPreset(ctx context.Context, id int64) error
 
 	// ---------- 定时鹈鹕测试配置 ----------
 	ListModelDegradationSchedules(ctx context.Context) ([]ModelDegradationSchedule, error)

@@ -305,10 +305,73 @@ export async function reviewModelDegradationScheduledResults(
   return data
 }
 
+/** 降智检测预制题类型：逻辑题 / 生成题。 */
+export type ModelDegradationTaskPresetType = 'logic' | 'render'
+
+/** 管理端题库里的单道预制题（生成题 prompt 为未替换占位符的模板原文）。 */
+export interface ModelDegradationTaskPreset {
+  id: number
+  task_type: ModelDegradationTaskPresetType
+  key: string
+  title: string
+  prompt: string
+  expected: string
+  scenes: string[]
+  sort_order: number
+  updated_at: string
+}
+
+export interface ModelDegradationTaskPresetPayload {
+  task_type: ModelDegradationTaskPresetType
+  key: string
+  title: string
+  prompt: string
+  expected: string
+  scenes: string[]
+  sort_order: number
+}
+
+/** 列出全部预制题（首次读取会把内置默认题落库）。 */
+export async function listModelDegradationTaskPresets(): Promise<ModelDegradationTaskPreset[]> {
+  const { data } = await apiClient.get<{ items: ModelDegradationTaskPreset[] }>(
+    '/admin/model-degradation/task-presets',
+  )
+  return data.items ?? []
+}
+
+export async function createModelDegradationTaskPreset(
+  payload: ModelDegradationTaskPresetPayload,
+): Promise<ModelDegradationTaskPreset> {
+  const { data } = await apiClient.post<ModelDegradationTaskPreset>(
+    '/admin/model-degradation/task-presets',
+    payload,
+  )
+  return data
+}
+
+export async function updateModelDegradationTaskPreset(
+  id: number,
+  payload: ModelDegradationTaskPresetPayload,
+): Promise<ModelDegradationTaskPreset> {
+  const { data } = await apiClient.put<ModelDegradationTaskPreset>(
+    `/admin/model-degradation/task-presets/${id}`,
+    payload,
+  )
+  return data
+}
+
+export async function deleteModelDegradationTaskPreset(id: number): Promise<void> {
+  await apiClient.delete(`/admin/model-degradation/task-presets/${id}`)
+}
+
 export const modelDegradationAPI = {
   getModelDegradationHistoryVisibility,
   setModelDegradationHistoryGroupHidden,
   setModelDegradationHistoryHostHidden,
+  listModelDegradationTaskPresets,
+  createModelDegradationTaskPreset,
+  updateModelDegradationTaskPreset,
+  deleteModelDegradationTaskPreset,
   listModelDegradationSchedules,
   listModelDegradationScheduleGroups,
   createModelDegradationScheduleGroupKey,

@@ -295,7 +295,7 @@ func NewModelDegradationService(repo ModelDegradationRepository) *ModelDegradati
 
 // Start 创建一次检测任务并异步执行，立即返回任务记录供前端轮询。
 func (s *ModelDegradationService) Start(ctx context.Context, userID int64, input ModelDegradationInput) (*ModelDegradationRun, error) {
-	normalized, err := s.validateInput(input)
+	normalized, err := s.validateInput(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +361,7 @@ func (s *ModelDegradationService) Start(ctx context.Context, userID int64, input
 //   - 结果先写 review_status=pending，审核通过后才进入现有历史墙；
 //   - 不受「同一用户只能有一轮手动检测」限制，由调度器按 schedule_id 控制轮次互斥。
 func (s *ModelDegradationService) StartScheduled(ctx context.Context, in ModelDegradationScheduledInput) (*ModelDegradationRun, error) {
-	normalized, err := validateModelDegradationScheduledInput(in)
+	normalized, err := s.validateModelDegradationScheduledInput(ctx, in)
 	if err != nil {
 		return nil, err
 	}
@@ -463,8 +463,9 @@ func validateModelDegradationScheduledBaseURL(rawBaseURL string) (string, error)
 	return validated, nil
 }
 
-// validateModelDegradationScheduledInput 校验并归一化定时检测入参，题目固定为鹈鹕生成题。
-func validateModelDegradationScheduledInput(in ModelDegradationScheduledInput) (ModelDegradationInput, error) {
+// validateModelDegradationScheduledInput 校验并归一化定时检测入参，
+// 题目取题库里排序最靠前的预制生成题（题面模板与场景池同样来自题库配置）。
+func (s *ModelDegradationService) validateModelDegradationScheduledInput(ctx context.Context, in ModelDegradationScheduledInput) (ModelDegradationInput, error) {
 	modelID := strings.TrimSpace(in.ModelID)
 	if modelID == "" {
 		return ModelDegradationInput{}, fmt.Errorf("请填写模型名称")
@@ -494,14 +495,22 @@ func validateModelDegradationScheduledInput(in ModelDegradationScheduledInput) (
 		return ModelDegradationInput{}, err
 	}
 	maxOutputTokens = modelDegradationEffectiveMaxOutputTokens(protocol, modelID, maxOutputTokens)
-	scene, err := normalizeModelDegradationRenderScene(in.Scene)
+	presets, err := s.loadTaskPresets(ctx)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	preset, ok := firstModelDegradationTaskPreset(presets, ModelDegradationTaskRender)
+	if !ok {
+		return ModelDegradationInput{}, fmt.Errorf("题库里没有可用的生成题")
+	}
+	scene, err := normalizeModelDegradationRenderSceneForPool(preset.Scenes, in.Scene)
 	if err != nil {
 		return ModelDegradationInput{}, err
 	}
 	questions := []ModelDegradationQuestion{{
 		TaskType: ModelDegradationTaskRender,
-		Key:      modelDegradationRenderKey,
-		Prompt:   buildModelDegradationRenderPrompt(scene),
+		Key:      preset.Key,
+		Prompt:   buildModelDegradationRenderPromptForTemplate(preset.Prompt, scene),
 		Scene:    scene,
 	}}
 	return ModelDegradationInput{
@@ -713,7 +722,7 @@ func validateModelDegradationCredentials(rawBaseURL, rawAPIKey string) (string, 
 }
 
 // validateInput 校验并归一化用户提交的入参，返回可直接使用的入参副本。
-func (s *ModelDegradationService) validateInput(input ModelDegradationInput) (ModelDegradationInput, error) {
+func (s *ModelDegradationService) validateInput(ctx context.Context, input ModelDegradationInput) (ModelDegradationInput, error) {
 	modelID := strings.TrimSpace(input.ModelID)
 	if modelID == "" {
 		return ModelDegradationInput{}, fmt.Errorf("请填写模型名称")
@@ -749,7 +758,11 @@ func (s *ModelDegradationService) validateInput(input ModelDegradationInput) (Mo
 
 	// 题目在入参校验阶段就定下来：这样「题号不存在 / 没填期望答案」这类错误
 	// 会在建 run 记录之前以 400 返回，而不是变成一个跑完才发现失败的记录。
-	questions, err := resolveModelDegradationQuestions(input.Tasks, input.Questions)
+	presets, err := s.loadTaskPresets(ctx)
+	if err != nil {
+		return ModelDegradationInput{}, err
+	}
+	questions, err := resolveModelDegradationQuestionsWithPresets(presets, input.Tasks, input.Questions)
 	if err != nil {
 		return ModelDegradationInput{}, err
 	}
@@ -767,11 +780,134 @@ func (s *ModelDegradationService) validateInput(input ModelDegradationInput) (Mo
 	}, nil
 }
 
-// ListTasks 返回内置题库，供前端铺下拉与「查看题目」。
-//
-// 题库是编译期常量、与用户无关，所以不需要凭据也不需要 ctx。
-func (s *ModelDegradationService) ListTasks() (logic, render []ModelDegradationTaskOption) {
-	return ModelDegradationLogicTaskOptions(), ModelDegradationRenderTaskOptions()
+// ListTasks 返回可维护题库（数据库配置，为空时回退内置默认），
+// 供前端铺下拉与「查看题目」。
+func (s *ModelDegradationService) ListTasks(ctx context.Context) (logic, render []ModelDegradationTaskOption, err error) {
+	presets, err := s.loadTaskPresets(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	logic, render = modelDegradationTaskOptionsFromPresets(presets)
+	return logic, render, nil
+}
+
+// loadTaskPresets 读取当前题库：数据库有配置就以数据库为准，为空时回退内置默认。
+func (s *ModelDegradationService) loadTaskPresets(ctx context.Context) ([]ModelDegradationTaskPreset, error) {
+	if s == nil || s.repo == nil {
+		return builtinModelDegradationTaskPresets(), nil
+	}
+	presets, err := s.repo.ListModelDegradationTaskPresets(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("读取模型降智检测题库失败：%w", err)
+	}
+	if len(presets) == 0 {
+		return builtinModelDegradationTaskPresets(), nil
+	}
+	return presets, nil
+}
+
+// ensureTaskPresets 确保内置默认题已落库，供管理端在空题库上直接编辑。
+func (s *ModelDegradationService) ensureTaskPresets(ctx context.Context) ([]ModelDegradationTaskPreset, error) {
+	presets, err := s.repo.ListModelDegradationTaskPresets(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("读取模型降智检测题库失败：%w", err)
+	}
+	if len(presets) > 0 {
+		return presets, nil
+	}
+	builtins := builtinModelDegradationTaskPresets()
+	for i := range builtins {
+		preset := builtins[i]
+		if err := s.repo.CreateModelDegradationTaskPreset(ctx, &preset); err != nil {
+			return nil, err
+		}
+		presets = append(presets, preset)
+	}
+	return presets, nil
+}
+
+// ListTaskPresets 管理端列出全部预制题（原始模板，不替换占位符）。
+func (s *ModelDegradationService) ListTaskPresets(ctx context.Context) ([]ModelDegradationTaskPreset, error) {
+	return s.ensureTaskPresets(ctx)
+}
+
+// CreateTaskPreset 管理端新建一道预制题。
+func (s *ModelDegradationService) CreateTaskPreset(ctx context.Context, input ModelDegradationTaskPresetInput) (*ModelDegradationTaskPreset, error) {
+	preset, err := normalizeModelDegradationTaskPresetInput(input)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.ensureTaskPresets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range existing {
+		if item.TaskType == preset.TaskType && item.Key == preset.Key {
+			return nil, ErrModelDegradationTaskPresetKeyExists
+		}
+	}
+	if err := s.repo.CreateModelDegradationTaskPreset(ctx, &preset); err != nil {
+		return nil, err
+	}
+	return &preset, nil
+}
+
+// UpdateTaskPreset 管理端更新一道预制题（类型不可修改）。
+func (s *ModelDegradationService) UpdateTaskPreset(ctx context.Context, id int64, input ModelDegradationTaskPresetInput) (*ModelDegradationTaskPreset, error) {
+	existing, err := s.repo.GetModelDegradationTaskPreset(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, ErrModelDegradationTaskPresetNotFound
+	}
+	preset, err := normalizeModelDegradationTaskPresetInput(input)
+	if err != nil {
+		return nil, err
+	}
+	if preset.TaskType != existing.TaskType {
+		return nil, fmt.Errorf("预制题类型不可修改")
+	}
+	all, err := s.ensureTaskPresets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range all {
+		if item.ID != id && item.TaskType == preset.TaskType && item.Key == preset.Key {
+			return nil, ErrModelDegradationTaskPresetKeyExists
+		}
+	}
+	preset.ID = id
+	preset.CreatedAt = existing.CreatedAt
+	if err := s.repo.UpdateModelDegradationTaskPreset(ctx, &preset); err != nil {
+		return nil, err
+	}
+	return &preset, nil
+}
+
+// DeleteTaskPreset 管理端删除一道预制题；每种类型至少保留一道。
+func (s *ModelDegradationService) DeleteTaskPreset(ctx context.Context, id int64) error {
+	existing, err := s.repo.GetModelDegradationTaskPreset(ctx, id)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return ErrModelDegradationTaskPresetNotFound
+	}
+	all, err := s.ensureTaskPresets(ctx)
+	if err != nil {
+		return err
+	}
+	sameType := 0
+	for _, item := range all {
+		if item.TaskType == existing.TaskType {
+			sameType++
+		}
+	}
+	if sameType <= 1 {
+		return ErrModelDegradationTaskPresetLastOfType
+	}
+	return s.repo.DeleteModelDegradationTaskPreset(ctx, id)
 }
 
 // execute 串行跑完全部检测项并落库。
