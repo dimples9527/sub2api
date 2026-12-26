@@ -8,11 +8,12 @@ export default {
     },
     presets: {
       title: 'Preset themes',
-      hint: 'Click a card to apply. Classic solids are timeless; bold gradients pair contrasting colors for impact.',
+      hint: 'Click a card to apply. Classic solids are timeless; contrast gradients pair two vivid colors, and rainbow flow spans the full spectrum.',
       groups: {
         classic: 'Classic solids',
-        bold: 'Bold gradients'
+        bold: 'Contrast gradients'
       },
+      rainbowBadge: 'Rainbow',
       default: 'Default',
       dawn: 'Dawn',
       ocean: 'Ocean',
@@ -31,7 +32,8 @@ export default {
       twilight: 'Twilight',
       mint: 'Mint blue',
       gold: 'Molten gold',
-      machopink: 'Macho pink'
+      machopink: 'Macho pink',
+      rainbow: 'Rainbow flow'
     },
     custom: {
       title: 'Custom accent color',

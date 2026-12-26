@@ -8,11 +8,12 @@ export default {
     },
     presets: {
       title: '预设主题',
-      hint: '点击卡片即可应用。经典纯色耐看稳妥，大胆渐变用撞色制造视觉冲击。',
+      hint: '点击卡片即可应用。经典纯色耐看稳妥，撞色渐变用双色碰撞制造视觉冲击，七彩流光铺开整道彩虹。',
       groups: {
         classic: '经典纯色',
-        bold: '大胆渐变'
+        bold: '撞色渐变'
       },
+      rainbowBadge: '七彩渐变',
       default: '默认',
       dawn: '曙光',
       ocean: '海洋',
@@ -31,7 +32,8 @@ export default {
       twilight: '暮光紫',
       mint: '薄荷蓝',
       gold: '流金红',
-      machopink: '猛男粉'
+      machopink: '猛男粉',
+      rainbow: '七彩流光'
     },
     custom: {
       title: '自定义主色',

@@ -62,10 +62,10 @@
                 <div class="h-20 w-full" :style="presetGradient(preset)" />
                 <!-- 渐变主题角标 -->
                 <span
-                  v-if="preset.to"
+                  v-if="preset.rainbow || preset.to"
                   class="absolute left-1.5 top-1.5 rounded bg-black/35 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm"
                 >
-                  {{ t('theme.presets.groups.bold') }}
+                  {{ preset.rainbow ? t('theme.presets.rainbowBadge') : t('theme.presets.groups.bold') }}
                 </span>
                 <!-- 选中角标 -->
                 <span
@@ -115,17 +115,33 @@
             <p class="mt-5 mb-2 text-xs font-medium text-gray-500 dark:text-dark-400">
               {{ t('theme.custom.quickColors') }}
             </p>
-            <div class="flex flex-wrap gap-2">
+            <div class="grid grid-cols-4 gap-2 sm:grid-cols-8">
               <button
                 v-for="color in quickColors"
-                :key="color"
+                :key="color.hex"
                 type="button"
-                class="h-8 w-8 rounded-lg border-2 transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-                :class="isQuickActive(color) ? 'border-primary-500' : 'border-white dark:border-dark-700 shadow'"
-                :style="{ background: color }"
-                :aria-label="color"
-                @click="themeStore.setCustomColor(color)"
-              />
+                class="group flex flex-col items-center gap-1.5 rounded-lg p-1 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                :aria-label="`${color.name} ${color.hex}`"
+                :aria-pressed="isQuickActive(color.hex)"
+                :title="color.hex"
+                @click="themeStore.setCustomColor(color.hex)"
+              >
+                <span
+                  class="h-8 w-8 rounded-lg border-2 transition-transform group-hover:scale-110"
+                  :class="isQuickActive(color.hex) ? 'border-primary-500' : 'border-white dark:border-dark-700 shadow'"
+                  :style="{ background: color.hex }"
+                />
+                <span
+                  class="text-[11px] leading-none"
+                  :class="
+                    isQuickActive(color.hex)
+                      ? 'font-medium text-primary-600 dark:text-primary-400'
+                      : 'text-gray-600 dark:text-gray-300'
+                  "
+                >
+                  {{ color.name }}
+                </span>
+              </button>
             </div>
             <p v-if="themeStore.presetId === 'custom'" class="mt-3 text-xs font-medium text-primary-600 dark:text-primary-400">
               {{ t('theme.custom.customActive') }}
@@ -240,6 +256,7 @@ import { useAppStore } from '@/stores/app'
 import {
   useThemeStore,
   resolvePalette,
+  RAINBOW_CARD_GRADIENT,
   type ThemeMode,
   type ThemeIntensity,
   type ThemePreset
@@ -282,14 +299,14 @@ const intensities: { value: ThemeIntensity; labelKey: string }[] = [
 ]
 
 const quickColors = [
-  '#14b8a6',
-  '#3b82f6',
-  '#8b5cf6',
-  '#ec4899',
-  '#e11d48',
-  '#f97316',
-  '#a3b009',
-  '#10a35a'
+  { name: '星灰绿', hex: '#003D37' },
+  { name: '洒蓝', hex: '#182876' },
+  { name: '晶石紫', hex: '#690DAD' },
+  { name: '霓虹粉', hex: '#EA6097' },
+  { name: '胭脂红', hex: '#9D1F2F' },
+  { name: '火星橙', hex: '#EB6127' },
+  { name: '枫叶橙', hex: '#F6AB00' },
+  { name: '春叶绿', hex: '#6FBA2C' }
 ]
 
 const fontSizeLevelKeys = ['standard', 'large', 'larger', 'largest'] as const
@@ -305,10 +322,16 @@ function rgbTripletToHex(triplet: string): string {
 }
 
 function presetGradient(preset: ThemePreset): Record<string, string> {
+  // 七彩流光直接铺开赤橙黄绿青蓝紫；双色主题两端保留纯色块；纯色主题保持同色系深浅渐变
+  if (preset.rainbow) return { background: RAINBOW_CARD_GRADIENT }
+  if (preset.to) {
+    return {
+      background: `linear-gradient(115deg, ${preset.base} 0%, ${preset.base} 30%, ${preset.to} 70%, ${preset.to} 100%)`
+    }
+  }
   const palette = resolvePalette(preset)
-  // 渐变主题突出 base→to 的撞色；纯色主题保持同色系深浅渐变
   const from = rgbTripletToHex(palette[300])
-  const via = rgbTripletToHex(preset.to ? palette[500] : palette[400])
+  const via = rgbTripletToHex(palette[400])
   const to = rgbTripletToHex(palette[700])
   return { background: `linear-gradient(120deg, ${from} 0%, ${via} 50%, ${to} 100%)` }
 }

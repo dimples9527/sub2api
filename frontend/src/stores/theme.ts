@@ -38,8 +38,21 @@ export interface ThemePreset {
   to?: string
   /** 主题分组 */
   group?: 'classic' | 'bold'
+  /** 七彩流光：卡片/侧栏/主按钮铺开整道彩虹 */
+  rainbow?: boolean
   palette?: Palette // 缺省时用算法从 base 生成
 }
+
+/**
+ * 七彩流光渐变：赤橙黄绿青蓝紫七色。
+ * 全站版使用压暗后的深阶，保证白字在任意色段对比度 >= 4.5:1；
+ * 卡片预览版用明亮饱和阶，让彩虹一眼可见。
+ */
+const RAINBOW_STOPS = '#c92a2a 0%, #c2410c 16%, #8f6b00 33%, #1f7a36 50%, #0b7285 66%, #364fc7 83%, #862e9c 100%'
+export const RAINBOW_GRADIENT = `linear-gradient(160deg, ${RAINBOW_STOPS})`
+export const RAINBOW_BUTTON_GRADIENT = `linear-gradient(90deg, ${RAINBOW_STOPS})`
+export const RAINBOW_CARD_GRADIENT =
+  'linear-gradient(115deg, #ff3b5c 0%, #ff8c1a 16%, #ffd60a 33%, #2ecc71 50%, #00c2d1 66%, #3b82f6 83%, #c026d3 100%)'
 
 /** 默认 teal 精确色板：保证升级前后视觉零差异 */
 const DEFAULT_PALETTE: Palette = {
@@ -59,7 +72,7 @@ const DEFAULT_PALETTE: Palette = {
 /**
  * 预设主题：base 为主色锚点（500 级），nameKey 对应 i18n theme.presets.*
  * - classic 经典纯色：单色系明暗色阶，稳妥耐看
- * - bold 大胆渐变：base→to 双色撞色，按钮/焦点呈现渐变冲击力
+ * - bold 撞色渐变：base→to 双色碰撞，按钮/侧栏呈现明显渐变冲击力
  * 深浅取值参考 2026 UI 配色趋势（多巴胺撞色 / ClickUp 粉紫青渐变 / 电光蓝），
  * 并避开白字对比度不足的浅紫 #8B5CF6（改用更深的 #7C3AED 等）。
  */
@@ -75,7 +88,7 @@ export const PRESETS: ThemePreset[] = [
   { id: 'orange', nameKey: 'orange', base: '#f97316', group: 'classic' },
   { id: 'lemon', nameKey: 'lemon', base: '#a3b009', group: 'classic' },
   { id: 'emerald', nameKey: 'emerald', base: '#10a35a', group: 'classic' },
-  // ---- 大胆渐变（双色撞色）----
+  // ---- 撞色渐变（双色碰撞）----
   { id: 'neonsunset', nameKey: 'neonsunset', base: '#f43f5e', to: '#8b5cf6', group: 'bold' },
   { id: 'electric', nameKey: 'electric', base: '#2563eb', to: '#06b6d4', group: 'bold' },
   { id: 'candy', nameKey: 'candy', base: '#ec4899', to: '#8338ec', group: 'bold' },
@@ -85,7 +98,9 @@ export const PRESETS: ThemePreset[] = [
   { id: 'mint', nameKey: 'mint', base: '#0d9488', to: '#3b82f6', group: 'bold' },
   { id: 'gold', nameKey: 'gold', base: '#d97706', to: '#e11d48', group: 'bold' },
   // 猛男粉：亮粉浅阶 + 芭比粉深阶，色调粉嫩明快，按钮白字对比度充足
-  { id: 'machopink', nameKey: 'machopink', base: '#ff5cb5', to: '#e0218a', group: 'bold' }
+  { id: 'machopink', nameKey: 'machopink', base: '#ff5cb5', to: '#e0218a', group: 'bold' },
+  // 七彩流光：base/to 仅用于浅色页面与边框色板，实际主视觉由彩虹渐变变量驱动
+  { id: 'rainbow', nameKey: 'rainbow', base: '#f43f5e', to: '#06b6d4', group: 'bold', rainbow: true }
 ]
 
 /** 字号档位（px） */
@@ -175,25 +190,49 @@ export function generatePalette(baseHex: string): Palette {
   return palette
 }
 
+/** WCAG 相对亮度与白字对比度，用于把双色渐变的可读性锁在安全区间 */
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const [rl, gl, bl] = [r, g, b].map((v) => {
+    const s = v / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * rl + 0.7152 * gl + 0.0722 * bl
+}
+
+function whiteContrast(rgb: [number, number, number]): number {
+  return 1.05 / (relativeLuminance(rgb) + 0.05)
+}
+
+/** 在给定色相/饱和度下，从 startL 起逐步压暗，取白字对比度 >= 4.5:1 的最高亮度 */
+function safeButtonLightness(h: number, sat: number, startL: number): number {
+  for (let l = startL; l >= 16; l -= 0.5) {
+    if (whiteContrast(hslToRgb(h, sat, l)) >= 4.5) return l
+  }
+  return 16
+}
+
 /**
- * 双色撞色色板：50~400 用 base，500 起过渡到 to 色系。
- * 这样 from-primary-500 → to-primary-600 的按钮会呈现自然的双色渐变，
- * 同时浅色背景/边框（50~200）保持 base 色系的稳定观感。
+ * 双色撞色色板：50~400 用 base 浅阶，保证浅色背景/边框稳定；
+ * 500(base)、700/800(base) 与 600(to)、900/950(to) 交错分配，
+ * 使 btn-primary(500→600) 与 vivid 侧边栏(base 500→to 950) 都呈现明显双色碰撞；
+ * 500~950 自动压暗至白字对比度 >= 4.5:1。
  */
 export function generateDualPalette(baseHex: string, toHex: string): Palette {
   const [br, bg, bb] = hexToRgb(baseHex)
   const [bh, bs] = rgbToHsl(br, bg, bb)
   const [tr, tg, tb] = hexToRgb(toHex)
   const [th, ts] = rgbToHsl(tr, tg, tb)
-  const bSat = Math.min(90, Math.max(35, bs))
-  const tSat = Math.min(90, Math.max(35, ts))
+  // 撞色主题提高饱和度下限与上限，让压暗后的按钮/侧栏仍保持鲜明色相
+  const bSat = Math.min(100, Math.max(55, bs))
+  const tSat = Math.min(100, Math.max(55, ts))
   const palette = {} as Palette
   SCALE_STEPS.forEach((step, i) => {
-    // 索引 0~3（50~400）用 base；4~10（500~950）用 to
-    const useBase = i <= 3
+    // 交错色相，避免按钮与侧栏退化为同一色系的深浅变化
+    const useBase = i <= 5 || i === 7 || i === 8
     const h = useBase ? bh : th
     const sat = useBase ? bSat : tSat
-    const [rr, gg, bb] = hslToRgb(h, sat, LIGHTNESS_CURVE[i])
+    const l = i >= 5 ? safeButtonLightness(h, sat, LIGHTNESS_CURVE[i]) : LIGHTNESS_CURVE[i]
+    const [rr, gg, bb] = hslToRgb(h, sat, l)
     palette[step] = `${rr} ${gg} ${bb}`
   })
   return palette
@@ -267,7 +306,8 @@ export interface SurfaceColors {
 export function generateSurfaces(
   palette: Palette,
   dark: boolean,
-  intensity: ThemeIntensity
+  intensity: ThemeIntensity,
+  dual = false
 ): SurfaceColors | null {
   if (intensity === 'standard') return null
 
@@ -281,9 +321,13 @@ export function generateSurfaces(
       cardBorder: mixTriplets(n.dark700, p[800], 0.35),
       header: mixTriplets(n.dark900, p[950], 0.4),
       sidebar: mixTriplets(n.dark900, p[950], 0.5),
-      // 深阶渐变 + 白字：vivid 侧边栏在深色下同样清晰
-      sidebarFrom: mixTriplets(p[800], n.dark950, 0.25),
-      sidebarTo: mixTriplets(p[950], n.dark950, 0.35),
+      // 撞色主题拉大侧栏两端的色相/明暗差，仍以深阶保证白字可读
+      sidebarFrom: dual
+        ? mixTriplets(p[700], n.dark950, 0.15)
+        : mixTriplets(p[800], n.dark950, 0.25),
+      sidebarTo: dual
+        ? mixTriplets(p[950], n.dark950, 0.25)
+        : mixTriplets(p[950], n.dark950, 0.35),
       sidebarFg: n.white
     }
   }
@@ -310,8 +354,9 @@ export function generateSurfaces(
     cardBorder: mixTriplets(n.gray100, p[200], 0.5),
     header: mixTriplets(n.white, p[50], 0.55),
     sidebar: mixTriplets(n.white, p[50], 0.5),
-    sidebarFrom: mixTriplets(p[700], p[800], 0.5),
-    sidebarTo: mixTriplets(p[900], p[950], 0.5),
+    // 撞色主题从 base 的 500 亮端渐变到 to 的极深端，双色碰撞一眼可见；白字对比度均 >= 4.5:1
+    sidebarFrom: dual ? p[500] : mixTriplets(p[700], p[800], 0.5),
+    sidebarTo: dual ? mixTriplets(p[950], n.dark950, 0.15) : mixTriplets(p[900], p[950], 0.5),
     sidebarFg: n.white
   }
 }
@@ -364,8 +409,12 @@ export const useThemeStore = defineStore('theme', () => {
   })
 
   const fontSize = computed(() => FONT_SIZES[fontSizeLevel.value])
+  const isDualPreset = computed(() => presetId.value !== 'custom' && Boolean(currentPreset.value.to))
+  const isRainbowPreset = computed(() => currentPreset.value.rainbow === true)
 
-  const surfaces = computed(() => generateSurfaces(palette.value, resolveDark(), intensity.value))
+  const surfaces = computed(() =>
+    generateSurfaces(palette.value, resolveDark(), intensity.value, isDualPreset.value)
+  )
 
   function systemPrefersDark(): boolean {
     return (
@@ -396,7 +445,7 @@ export const useThemeStore = defineStore('theme', () => {
     root.classList.toggle('dark', dark)
 
     // 表面染色：standard 移除属性使覆盖规则完全不生效；tint/vivid 写入对应变量
-    const surface = generateSurfaces(p, dark, intensity.value)
+    const surface = generateSurfaces(p, dark, intensity.value, isDualPreset.value)
     if (surface) {
       root.setAttribute('data-surface', intensity.value)
       root.style.setProperty('--surface-page', surface.page)
@@ -409,6 +458,15 @@ export const useThemeStore = defineStore('theme', () => {
       root.style.setProperty('--surface-sidebar-fg', surface.sidebarFg)
     } else {
       root.removeAttribute('data-surface')
+    }
+
+    // 七彩流光：侧栏与主按钮铺开彩虹渐变；其余主题移除标记
+    if (isRainbowPreset.value) {
+      root.setAttribute('data-rainbow', 'true')
+      root.style.setProperty('--theme-rainbow', RAINBOW_GRADIENT)
+      root.style.setProperty('--theme-rainbow-btn', RAINBOW_BUTTON_GRADIENT)
+    } else {
+      root.removeAttribute('data-rainbow')
     }
 
     // 与旧逻辑共用同一个 key，保证散落在各页面的旧切换读到一致状态

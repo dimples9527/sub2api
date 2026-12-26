@@ -73,6 +73,8 @@ html.theme-transition * {
   --surface-header: 255 255 255;
   --surface-card-border: 243 244 246;
   --surface-sidebar-fg: 255 255 255;
+  --theme-rainbow: linear-gradient(160deg, #c92a2a 0%, #c2410c 16%, #8f6b00 33%, #1f7a36 50%, #0b7285 66%, #364fc7 83%, #862e9c 100%);
+  --theme-rainbow-btn: linear-gradient(90deg, #c92a2a 0%, #c2410c 16%, #8f6b00 33%, #1f7a36 50%, #0b7285 66%, #364fc7 83%, #862e9c 100%);
 }
 
 /* ---- 页面底色（AppLayout 根节点带 .app-surface）---- */
@@ -110,6 +112,8 @@ html[data-surface='vivid'] .sidebar {
   background-image: linear-gradient(
     165deg,
     rgb(var(--surface-sidebar-from)) 0%,
+    rgb(var(--surface-sidebar-from)) 15%,
+    rgb(var(--surface-sidebar-to)) 85%,
     rgb(var(--surface-sidebar-to)) 100%
   ) !important;
   background-color: transparent !important;
@@ -143,4 +147,45 @@ html[data-surface='vivid'] .sidebar .sidebar-section-title::after {
 /* 折叠按钮：深底上改为半透明白，避免沿用灰色边框 */
 html[data-surface='vivid'] .sidebar button {
   border-color: rgb(255 255 255 / 0.18) !important;
+}
+
+/* ==========================================================================
+ * 七彩流光：侧栏与主按钮铺开赤橙黄绿青蓝紫渐变，不依赖染色强度。
+ * 色标均为压暗深阶，白字在任意色段对比度 >= 4.5:1。
+ * ========================================================================== */
+html[data-rainbow='true'] .sidebar {
+  background-image: var(--theme-rainbow) !important;
+  background-color: transparent !important;
+  border-right-color: rgb(255 255 255 / 0.12) !important;
+}
+html[data-rainbow='true'] .sidebar .sidebar-link,
+html[data-rainbow='true'] .sidebar .sidebar-brand-title,
+html[data-rainbow='true'] .sidebar .sidebar-section-title,
+html[data-rainbow='true'] .sidebar .sidebar-section-title-text {
+  color: rgb(255 255 255 / 0.88) !important;
+}
+html[data-rainbow='true'] .sidebar .sidebar-brand-title,
+html[data-rainbow='true'] .sidebar .sidebar-brand-title:hover,
+html[data-rainbow='true'] .sidebar .sidebar-link:hover {
+  color: rgb(255 255 255) !important;
+}
+html[data-rainbow='true'] .sidebar .sidebar-link:hover {
+  background-color: rgb(255 255 255 / 0.12) !important;
+}
+html[data-rainbow='true'] .sidebar .sidebar-link-active,
+html[data-rainbow='true'] .sidebar .sidebar-link-active:hover {
+  color: rgb(255 255 255) !important;
+  background-color: rgb(255 255 255 / 0.18) !important;
+}
+html[data-rainbow='true'] .sidebar .sidebar-section-title::after {
+  background: rgb(255 255 255 / 0.18) !important;
+}
+html[data-rainbow='true'] .sidebar button {
+  border-color: rgb(255 255 255 / 0.18) !important;
+}
+html[data-rainbow='true'] .btn-primary {
+  background-image: var(--theme-rainbow-btn) !important;
+}
+html[data-rainbow='true'] .btn-primary:hover {
+  filter: brightness(1.08);
 }
