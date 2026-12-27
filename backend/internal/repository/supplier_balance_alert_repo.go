@@ -26,13 +26,59 @@ SELECT COALESCE(c.id, 0), p.id, p.code, p.name, p.provider_type, p.enabled,
        COALESCE(c.cooldown_seconds, 3600), c.last_scan_at, c.last_balance,
        COALESCE(c.last_scan_status, 'never'), COALESCE(c.last_scan_error, ''),
        COALESCE(c.created_at, p.created_at), COALESCE(c.updated_at, p.updated_at),
-       COALESCE(c.depletion_enabled, FALSE),
-       COALESCE(c.depletion_window_seconds, 1800),
-       COALESCE(c.depletion_minutes, 60),
-       COALESCE(c.depletion_min_drop, 1::numeric)
+       COALESCE(g.enabled, FALSE), g.window_seconds, g.depletion_minutes, g.min_drop,
+       c.depletion_enabled, c.depletion_window_seconds, c.depletion_minutes, c.depletion_min_drop
 FROM supplier_providers p
 LEFT JOIN supplier_balance_alert_configs c ON c.provider_id = p.id
+LEFT JOIN supplier_balance_depletion_settings g ON g.id = 1
 WHERE p.deleted_at IS NULL`
+
+func (r *supplierBalanceAlertRepository) GetDepletionGlobalSettings(ctx context.Context) (*service.SupplierBalanceDepletionGlobalSettings, error) {
+	var item service.SupplierBalanceDepletionGlobalSettings
+	var windowSeconds, minutes sql.NullInt64
+	var minDrop sql.NullString
+	err := r.db.QueryRowContext(ctx, `
+SELECT enabled, window_seconds, depletion_minutes, min_drop, updated_at
+FROM supplier_balance_depletion_settings
+WHERE id = 1`).Scan(&item.Enabled, &windowSeconds, &minutes, &minDrop, &item.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		item = defaultSupplierBalanceDepletionGlobalSettings()
+		return &item, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("查询预计耗尽预警全局设置失败: %w", err)
+	}
+	item.WindowSeconds = int(windowSeconds.Int64)
+	item.DepletionMinutes = int(minutes.Int64)
+	item.MinDrop = parseSupplierNotificationDecimal(minDrop.String)
+	return &item, nil
+}
+
+func (r *supplierBalanceAlertRepository) UpsertDepletionGlobalSettings(ctx context.Context, input service.SupplierBalanceDepletionGlobalSettingsInput) (*service.SupplierBalanceDepletionGlobalSettings, error) {
+	_, err := r.db.ExecContext(ctx, `
+INSERT INTO supplier_balance_depletion_settings (id, enabled, window_seconds, depletion_minutes, min_drop)
+VALUES (1, $1, $2, $3, $4)
+ON CONFLICT (id) DO UPDATE SET
+  enabled = EXCLUDED.enabled,
+  window_seconds = EXCLUDED.window_seconds,
+  depletion_minutes = EXCLUDED.depletion_minutes,
+  min_drop = EXCLUDED.min_drop,
+  updated_at = NOW()`, input.Enabled, input.WindowSeconds, input.DepletionMinutes, input.MinDrop)
+	if err != nil {
+		return nil, fmt.Errorf("保存预计耗尽预警全局设置失败: %w", err)
+	}
+	return r.GetDepletionGlobalSettings(ctx)
+}
+
+func defaultSupplierBalanceDepletionGlobalSettings() service.SupplierBalanceDepletionGlobalSettings {
+	minDrop, _ := decimal.NewFromString(service.SupplierBalanceAlertDefaultDepletionMinDrop)
+	return service.SupplierBalanceDepletionGlobalSettings{
+		Enabled:          false,
+		WindowSeconds:    int(service.SupplierBalanceAlertDefaultDepletionWindow / time.Second),
+		DepletionMinutes: service.SupplierBalanceAlertDefaultDepletionMinutes,
+		MinDrop:          minDrop,
+	}
+}
 
 func (r *supplierBalanceAlertRepository) ListConfigs(ctx context.Context, providerID int64) ([]service.SupplierBalanceAlertConfig, error) {
 	query := supplierBalanceAlertConfigSelect
@@ -81,21 +127,13 @@ func (r *supplierBalanceAlertRepository) UpsertConfig(ctx context.Context, provi
 	if cooldownSeconds <= 0 {
 		cooldownSeconds = int(service.SupplierBalanceAlertDefaultCooldown / time.Second)
 	}
-	windowSeconds := input.DepletionWindowSeconds
-	if windowSeconds <= 0 {
-		windowSeconds = int(service.SupplierBalanceAlertDefaultDepletionWindow / time.Second)
-	}
-	depletionMinutes := input.DepletionMinutes
-	if depletionMinutes <= 0 {
-		depletionMinutes = service.SupplierBalanceAlertDefaultDepletionMinutes
-	}
-	minDropRaw := strings.TrimSpace(input.DepletionMinDrop)
-	if minDropRaw == "" {
-		minDropRaw = service.SupplierBalanceAlertDefaultDepletionMinDrop
-	}
-	minDrop, err := decimal.NewFromString(minDropRaw)
-	if err != nil || minDrop.IsNegative() {
-		return nil, service.ErrSupplierBalanceAlertInvalid
+	var minDropOverride any
+	if raw := strings.TrimSpace(input.DepletionMinDropOverride); raw != "" {
+		minDrop, parseErr := decimal.NewFromString(raw)
+		if parseErr != nil || minDrop.IsNegative() {
+			return nil, service.ErrSupplierBalanceAlertInvalid
+		}
+		minDropOverride = minDrop.String()
 	}
 	_, err = r.db.ExecContext(ctx, `
 INSERT INTO supplier_balance_alert_configs (
@@ -112,7 +150,8 @@ ON CONFLICT (provider_id) DO UPDATE SET
   depletion_minutes = EXCLUDED.depletion_minutes,
   depletion_min_drop = EXCLUDED.depletion_min_drop,
   updated_at = NOW()`, providerID, input.Enabled, threshold.String(), cooldownSeconds,
-		input.DepletionEnabled, windowSeconds, depletionMinutes, minDrop.String())
+		input.DepletionEnabledOverride, input.DepletionWindowSecondsOverride,
+		input.DepletionMinutesOverride, minDropOverride)
 	if err != nil {
 		return nil, fmt.Errorf("保存供应商余额预警配置失败: %w", err)
 	}
@@ -345,14 +384,20 @@ type supplierBalanceAlertScanner interface {
 
 func scanSupplierBalanceAlertConfig(scanner supplierBalanceAlertScanner) (service.SupplierBalanceAlertConfig, error) {
 	var item service.SupplierBalanceAlertConfig
-	var thresholdRaw, balanceRaw, minDropRaw sql.NullString
+	var thresholdRaw, balanceRaw sql.NullString
 	var lastScanAt sql.NullTime
-	var providerEnabled bool
+	var providerEnabled, globalEnabled bool
+	var globalWindow, globalMinutes sql.NullInt64
+	var globalMinDrop sql.NullString
+	var overrideEnabled sql.NullBool
+	var overrideWindow, overrideMinutes sql.NullInt64
+	var overrideMinDrop sql.NullString
 	if err := scanner.Scan(
 		&item.ID, &item.ProviderID, &item.ProviderCode, &item.ProviderName, &item.ProviderType,
 		&providerEnabled, &item.Enabled, &thresholdRaw, &item.CooldownSeconds, &lastScanAt,
 		&balanceRaw, &item.LastScanStatus, &item.LastScanError, &item.CreatedAt, &item.UpdatedAt,
-		&item.DepletionEnabled, &item.DepletionWindowSeconds, &item.DepletionMinutes, &minDropRaw,
+		&globalEnabled, &globalWindow, &globalMinutes, &globalMinDrop,
+		&overrideEnabled, &overrideWindow, &overrideMinutes, &overrideMinDrop,
 	); err != nil {
 		return item, err
 	}
@@ -362,16 +407,36 @@ func scanSupplierBalanceAlertConfig(scanner supplierBalanceAlertScanner) (servic
 		item.CooldownSeconds = int(service.SupplierBalanceAlertDefaultCooldown / time.Second)
 	}
 	item.Cooldown = time.Duration(item.CooldownSeconds) * time.Second
-	if item.DepletionWindowSeconds <= 0 {
-		item.DepletionWindowSeconds = int(service.SupplierBalanceAlertDefaultDepletionWindow / time.Second)
+
+	global := defaultSupplierBalanceDepletionGlobalSettings()
+	global.Enabled = globalEnabled
+	if globalWindow.Valid && globalWindow.Int64 > 0 {
+		global.WindowSeconds = int(globalWindow.Int64)
 	}
-	if item.DepletionMinutes <= 0 {
-		item.DepletionMinutes = service.SupplierBalanceAlertDefaultDepletionMinutes
+	if globalMinutes.Valid && globalMinutes.Int64 > 0 {
+		global.DepletionMinutes = int(globalMinutes.Int64)
 	}
-	item.DepletionMinDrop = parseSupplierNotificationDecimal(minDropRaw.String)
-	if minDropRaw.String == "" {
-		item.DepletionMinDrop, _ = decimal.NewFromString(service.SupplierBalanceAlertDefaultDepletionMinDrop)
+	if globalMinDrop.Valid && globalMinDrop.String != "" {
+		global.MinDrop = parseSupplierNotificationDecimal(globalMinDrop.String)
 	}
+	if overrideEnabled.Valid {
+		value := overrideEnabled.Bool
+		item.DepletionEnabledOverride = &value
+	}
+	if overrideWindow.Valid {
+		value := int(overrideWindow.Int64)
+		item.DepletionWindowSecondsOverride = &value
+	}
+	if overrideMinutes.Valid {
+		value := int(overrideMinutes.Int64)
+		item.DepletionMinutesOverride = &value
+	}
+	if overrideMinDrop.Valid && overrideMinDrop.String != "" {
+		value := parseSupplierNotificationDecimal(overrideMinDrop.String)
+		item.DepletionMinDropOverride = &value
+	}
+	resolveSupplierBalanceDepletionEffective(&item, global)
+
 	if lastScanAt.Valid {
 		item.LastScanAt = &lastScanAt.Time
 	}
@@ -380,6 +445,27 @@ func scanSupplierBalanceAlertConfig(scanner supplierBalanceAlertScanner) (servic
 		item.LastBalance = &value
 	}
 	return item, nil
+}
+
+// resolveSupplierBalanceDepletionEffective 将全局总开关与默认参数合并为供应商级生效值。
+// 总开关关闭时任何供应商都不会触发；开启后按供应商覆盖值优先、否则继承全局值。
+func resolveSupplierBalanceDepletionEffective(item *service.SupplierBalanceAlertConfig, global service.SupplierBalanceDepletionGlobalSettings) {
+	item.DepletionEnabled = global.Enabled
+	if item.DepletionEnabledOverride != nil {
+		item.DepletionEnabled = global.Enabled && *item.DepletionEnabledOverride
+	}
+	item.DepletionWindowSeconds = global.WindowSeconds
+	if item.DepletionWindowSecondsOverride != nil && *item.DepletionWindowSecondsOverride > 0 {
+		item.DepletionWindowSeconds = *item.DepletionWindowSecondsOverride
+	}
+	item.DepletionMinutes = global.DepletionMinutes
+	if item.DepletionMinutesOverride != nil && *item.DepletionMinutesOverride > 0 {
+		item.DepletionMinutes = *item.DepletionMinutesOverride
+	}
+	item.DepletionMinDrop = global.MinDrop
+	if item.DepletionMinDropOverride != nil {
+		item.DepletionMinDrop = *item.DepletionMinDropOverride
+	}
 }
 
 func scanSupplierBalanceAlertEvent(scanner supplierBalanceAlertScanner) (service.SupplierBalanceAlertEvent, error) {

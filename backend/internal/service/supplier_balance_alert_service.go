@@ -57,6 +57,35 @@ func (s *SupplierBalanceAlertService) GetConfig(ctx context.Context, providerID 
 	return s.repo.GetConfig(ctx, providerID)
 }
 
+func (s *SupplierBalanceAlertService) GetDepletionGlobalSettings(ctx context.Context) (*SupplierBalanceDepletionGlobalSettings, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrSupplierBalanceAlertInvalid
+	}
+	return s.repo.GetDepletionGlobalSettings(ctx)
+}
+
+func (s *SupplierBalanceAlertService) UpdateDepletionGlobalSettings(ctx context.Context, input SupplierBalanceDepletionGlobalSettingsInput) (*SupplierBalanceDepletionGlobalSettings, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrSupplierBalanceAlertInvalid
+	}
+	if input.WindowSeconds < int(SupplierBalanceAlertMinDepletionWindow/time.Second) ||
+		input.WindowSeconds > int(SupplierBalanceAlertMaxDepletionWindow/time.Second) ||
+		input.DepletionMinutes < SupplierBalanceAlertMinDepletionMinutes ||
+		input.DepletionMinutes > SupplierBalanceAlertMaxDepletionMinutes {
+		return nil, ErrSupplierBalanceAlertInvalid
+	}
+	minDropRaw := strings.TrimSpace(input.MinDrop)
+	if minDropRaw == "" {
+		minDropRaw = SupplierBalanceAlertDefaultDepletionMinDrop
+	}
+	minDrop, err := decimal.NewFromString(minDropRaw)
+	if err != nil || minDrop.IsNegative() {
+		return nil, ErrSupplierBalanceAlertInvalid
+	}
+	input.MinDrop = minDrop.String()
+	return s.repo.UpsertDepletionGlobalSettings(ctx, input)
+}
+
 func (s *SupplierBalanceAlertService) UpdateConfig(ctx context.Context, providerID int64, input SupplierBalanceAlertConfigInput) (*SupplierBalanceAlertConfig, error) {
 	if s == nil || s.repo == nil || providerID <= 0 {
 		return nil, ErrSupplierBalanceAlertInvalid
@@ -72,25 +101,23 @@ func (s *SupplierBalanceAlertService) UpdateConfig(ctx context.Context, provider
 	if cooldown > 7*24*60*60 {
 		return nil, ErrSupplierBalanceAlertInvalid
 	}
-	if strings.TrimSpace(input.DepletionMinDrop) != "" {
-		minDrop, parseErr := decimal.NewFromString(strings.TrimSpace(input.DepletionMinDrop))
-		if parseErr != nil || minDrop.IsNegative() {
+	if input.DepletionWindowSecondsOverride != nil {
+		window := *input.DepletionWindowSecondsOverride
+		if window < int(SupplierBalanceAlertMinDepletionWindow/time.Second) ||
+			window > int(SupplierBalanceAlertMaxDepletionWindow/time.Second) {
 			return nil, ErrSupplierBalanceAlertInvalid
 		}
 	}
-	if input.DepletionEnabled {
-		window := input.DepletionWindowSeconds
-		if window <= 0 {
-			window = int(SupplierBalanceAlertDefaultDepletionWindow / time.Second)
-		}
-		minutes := input.DepletionMinutes
-		if minutes <= 0 {
-			minutes = SupplierBalanceAlertDefaultDepletionMinutes
-		}
-		if window < int(SupplierBalanceAlertMinDepletionWindow/time.Second) ||
-			window > int(SupplierBalanceAlertMaxDepletionWindow/time.Second) ||
-			minutes < SupplierBalanceAlertMinDepletionMinutes ||
+	if input.DepletionMinutesOverride != nil {
+		minutes := *input.DepletionMinutesOverride
+		if minutes < SupplierBalanceAlertMinDepletionMinutes ||
 			minutes > SupplierBalanceAlertMaxDepletionMinutes {
+			return nil, ErrSupplierBalanceAlertInvalid
+		}
+	}
+	if stringOverride := strings.TrimSpace(input.DepletionMinDropOverride); stringOverride != "" {
+		minDrop, parseErr := decimal.NewFromString(stringOverride)
+		if parseErr != nil || minDrop.IsNegative() {
 			return nil, ErrSupplierBalanceAlertInvalid
 		}
 	}

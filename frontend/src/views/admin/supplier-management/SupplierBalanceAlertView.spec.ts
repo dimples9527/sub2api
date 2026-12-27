@@ -37,7 +37,7 @@ describe('SupplierBalanceAlertView', () => {
   })
 
   it('does not report a scan as fully refreshed when event loading fails', () => {
-    expect(source).toContain('const [configResult, eventsLoaded]')
+    expect(source).toContain('const [globalSettings, configResult, eventsLoaded]')
     expect(source).toContain('if (!eventsLoaded) return false')
     expect(source).toContain('if (!(await loadAll())) return')
   })
@@ -79,5 +79,20 @@ describe('SupplierBalanceAlertView', () => {
     expect(toastAt).toBeGreaterThan(closeAt)
     expect(source).toContain("import { useAppStore } from '@/stores/app'")
     expect(source).not.toContain('data-test="balance-alert-toast"')
+  })
+
+  it('exposes a global depletion master switch with per-provider overrides', () => {
+    expect(source).toContain('data-test="depletion-global-section"')
+    expect(source).toContain('getSupplierBalanceDepletionGlobalSettings')
+    expect(source).toContain('updateSupplierBalanceDepletionGlobalSettings')
+    expect(source).toContain('预计耗尽预警总开关')
+    expect(source).toContain("value: 'inherit'")
+    expect(source).toContain("value: 'enabled'")
+    expect(source).toContain("value: 'disabled'")
+    expect(source).toContain('depletion_enabled_override')
+    expect(source).toContain('depletion_window_seconds_override')
+    expect(source).toContain('depletion_minutes_override')
+    expect(source).toContain('depletion_min_drop_override')
+    expect(source).toContain('总开关关闭')
   })
 })

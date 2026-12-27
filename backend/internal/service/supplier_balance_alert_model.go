@@ -17,27 +17,27 @@ var (
 )
 
 const (
-	SupplierBalanceAlertEventLow                  = "balance_low"
-	SupplierBalanceAlertEventRecovered            = "balance_recovered"
-	SupplierBalanceAlertEventDepletionExpected    = "balance_depletion_expected"
-	SupplierBalanceAlertEventActive               = "active"
-	SupplierBalanceAlertEventResolved             = "resolved"
-	SupplierBalanceAlertScanStatusNever           = "never"
-	SupplierBalanceAlertScanStatusOK              = "ok"
-	SupplierBalanceAlertScanStatusSkip            = "skipped"
-	SupplierBalanceAlertScanStatusError           = "error"
+	SupplierBalanceAlertEventLow               = "balance_low"
+	SupplierBalanceAlertEventRecovered         = "balance_recovered"
+	SupplierBalanceAlertEventDepletionExpected = "balance_depletion_expected"
+	SupplierBalanceAlertEventActive            = "active"
+	SupplierBalanceAlertEventResolved          = "resolved"
+	SupplierBalanceAlertScanStatusNever        = "never"
+	SupplierBalanceAlertScanStatusOK           = "ok"
+	SupplierBalanceAlertScanStatusSkip         = "skipped"
+	SupplierBalanceAlertScanStatusError        = "error"
 )
 
 const (
-	SupplierBalanceAlertDefaultInterval          = 15 * time.Minute
-	SupplierBalanceAlertDefaultCooldown          = time.Hour
-	SupplierBalanceAlertDefaultDepletionWindow   = 30 * time.Minute
-	SupplierBalanceAlertDefaultDepletionMinutes  = 60
-	SupplierBalanceAlertDefaultDepletionMinDrop  = "1"
-	SupplierBalanceAlertMinDepletionWindow       = time.Minute
-	SupplierBalanceAlertMaxDepletionWindow       = 24 * time.Hour
-	SupplierBalanceAlertMinDepletionMinutes      = 1
-	SupplierBalanceAlertMaxDepletionMinutes      = 7 * 24 * 60
+	SupplierBalanceAlertDefaultInterval         = 15 * time.Minute
+	SupplierBalanceAlertDefaultCooldown         = time.Hour
+	SupplierBalanceAlertDefaultDepletionWindow  = 30 * time.Minute
+	SupplierBalanceAlertDefaultDepletionMinutes = 60
+	SupplierBalanceAlertDefaultDepletionMinDrop = "1"
+	SupplierBalanceAlertMinDepletionWindow      = time.Minute
+	SupplierBalanceAlertMaxDepletionWindow      = 24 * time.Hour
+	SupplierBalanceAlertMinDepletionMinutes     = 1
+	SupplierBalanceAlertMaxDepletionMinutes     = 7 * 24 * 60
 )
 
 type SupplierBalanceProvider struct {
@@ -65,37 +65,59 @@ type SupplierBalanceSource interface {
 	FetchBalance(ctx context.Context, provider SupplierBalanceProvider) (decimal.Decimal, error)
 }
 
+// SupplierBalanceDepletionGlobalSettings 是预计耗尽预警的全局总开关与默认参数。
+// 总开关关闭时所有供应商均不触发；开启后供应商级可按需覆盖开关与三项参数。
+type SupplierBalanceDepletionGlobalSettings struct {
+	Enabled          bool            `json:"enabled"`
+	WindowSeconds    int             `json:"window_seconds"`
+	DepletionMinutes int             `json:"depletion_minutes"`
+	MinDrop          decimal.Decimal `json:"min_drop"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type SupplierBalanceDepletionGlobalSettingsInput struct {
+	Enabled          bool   `json:"enabled"`
+	WindowSeconds    int    `json:"window_seconds"`
+	DepletionMinutes int    `json:"depletion_minutes"`
+	MinDrop          string `json:"min_drop"`
+}
+
 type SupplierBalanceAlertConfig struct {
-	ID                     int64            `json:"id"`
-	ProviderID             int64            `json:"provider_id"`
-	ProviderCode           string           `json:"provider_code"`
-	ProviderName           string           `json:"provider_name"`
-	ProviderType           string           `json:"provider_type"`
-	ProviderEnabled        bool             `json:"provider_enabled"`
-	Enabled                bool             `json:"enabled"`
-	Threshold              decimal.Decimal  `json:"threshold"`
-	Cooldown               time.Duration    `json:"-"`
-	CooldownSeconds        int              `json:"cooldown_seconds"`
-	DepletionEnabled       bool             `json:"depletion_enabled"`
-	DepletionWindowSeconds int              `json:"depletion_window_seconds"`
-	DepletionMinutes       int              `json:"depletion_minutes"`
-	DepletionMinDrop       decimal.Decimal  `json:"depletion_min_drop"`
-	LastScanAt             *time.Time       `json:"last_scan_at,omitempty"`
-	LastBalance            *decimal.Decimal `json:"last_balance,omitempty"`
-	LastScanStatus         string           `json:"last_scan_status"`
-	LastScanError          string           `json:"last_scan_error,omitempty"`
-	CreatedAt              time.Time        `json:"created_at"`
-	UpdatedAt              time.Time        `json:"updated_at"`
+	ID              int64           `json:"id"`
+	ProviderID      int64           `json:"provider_id"`
+	ProviderCode    string          `json:"provider_code"`
+	ProviderName    string          `json:"provider_name"`
+	ProviderType    string          `json:"provider_type"`
+	ProviderEnabled bool            `json:"provider_enabled"`
+	Enabled         bool            `json:"enabled"`
+	Threshold       decimal.Decimal `json:"threshold"`
+	Cooldown        time.Duration   `json:"-"`
+	CooldownSeconds int             `json:"cooldown_seconds"`
+	// 以下四项为合并全局设置后的生效值，供扫描逻辑直接使用。
+	DepletionEnabled               bool             `json:"depletion_enabled"`
+	DepletionWindowSeconds         int              `json:"depletion_window_seconds"`
+	DepletionMinutes               int              `json:"depletion_minutes"`
+	DepletionMinDrop               decimal.Decimal  `json:"depletion_min_drop"`
+	DepletionEnabledOverride       *bool            `json:"depletion_enabled_override,omitempty"`
+	DepletionWindowSecondsOverride *int             `json:"depletion_window_seconds_override,omitempty"`
+	DepletionMinutesOverride       *int             `json:"depletion_minutes_override,omitempty"`
+	DepletionMinDropOverride       *decimal.Decimal `json:"depletion_min_drop_override,omitempty"`
+	LastScanAt                     *time.Time       `json:"last_scan_at,omitempty"`
+	LastBalance                    *decimal.Decimal `json:"last_balance,omitempty"`
+	LastScanStatus                 string           `json:"last_scan_status"`
+	LastScanError                  string           `json:"last_scan_error,omitempty"`
+	CreatedAt                      time.Time        `json:"created_at"`
+	UpdatedAt                      time.Time        `json:"updated_at"`
 }
 
 type SupplierBalanceAlertConfigInput struct {
-	Enabled                bool   `json:"enabled"`
-	Threshold              string `json:"threshold"`
-	CooldownSeconds        int    `json:"cooldown_seconds"`
-	DepletionEnabled       bool   `json:"depletion_enabled"`
-	DepletionWindowSeconds int    `json:"depletion_window_seconds"`
-	DepletionMinutes       int    `json:"depletion_minutes"`
-	DepletionMinDrop       string `json:"depletion_min_drop"`
+	Enabled                        bool   `json:"enabled"`
+	Threshold                      string `json:"threshold"`
+	CooldownSeconds                int    `json:"cooldown_seconds"`
+	DepletionEnabledOverride       *bool  `json:"depletion_enabled_override,omitempty"`
+	DepletionWindowSecondsOverride *int   `json:"depletion_window_seconds_override,omitempty"`
+	DepletionMinutesOverride       *int   `json:"depletion_minutes_override,omitempty"`
+	DepletionMinDropOverride       string `json:"depletion_min_drop_override,omitempty"`
 }
 
 // SupplierBalanceSnapshot 是供应商余额历史中的一条有效快照。
@@ -170,6 +192,8 @@ type SupplierBalanceAlertScanResult struct {
 }
 
 type SupplierBalanceAlertRepository interface {
+	GetDepletionGlobalSettings(ctx context.Context) (*SupplierBalanceDepletionGlobalSettings, error)
+	UpsertDepletionGlobalSettings(ctx context.Context, input SupplierBalanceDepletionGlobalSettingsInput) (*SupplierBalanceDepletionGlobalSettings, error)
 	ListConfigs(ctx context.Context, providerID int64) ([]SupplierBalanceAlertConfig, error)
 	GetConfig(ctx context.Context, providerID int64) (*SupplierBalanceAlertConfig, error)
 	UpsertConfig(ctx context.Context, providerID int64, input SupplierBalanceAlertConfigInput) (*SupplierBalanceAlertConfig, error)

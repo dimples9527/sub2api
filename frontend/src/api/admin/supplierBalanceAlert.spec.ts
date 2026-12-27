@@ -17,6 +17,8 @@ vi.mock('../client', () => ({
 }))
 
 import {
+  getSupplierBalanceDepletionGlobalSettings,
+  updateSupplierBalanceDepletionGlobalSettings,
   listSupplierBalanceAlertConfigs,
   listSupplierBalanceAlertEvents,
   deleteSupplierBalanceAlertEvent,
@@ -87,5 +89,22 @@ describe('supplierBalanceAlert API', () => {
     await deleteSupplierBalanceAlertEvent(12)
 
     expect(deleteMock).toHaveBeenCalledWith('/admin/supplier-management/balance-alert/events/12')
+  })
+
+  it('reads and updates the global depletion master switch settings', async () => {
+    getMock.mockResolvedValueOnce({ data: { enabled: false, window_seconds: 1800, depletion_minutes: 60, min_drop: '1', updated_at: '' } })
+    putMock.mockResolvedValueOnce({ data: { enabled: true, window_seconds: 600, depletion_minutes: 10, min_drop: '2', updated_at: '' } })
+
+    const current = await getSupplierBalanceDepletionGlobalSettings()
+    expect(getMock).toHaveBeenCalledWith('/admin/supplier-management/balance-alert/depletion-settings')
+    expect(current.enabled).toBe(false)
+
+    const saved = await updateSupplierBalanceDepletionGlobalSettings({
+      enabled: true, window_seconds: 600, depletion_minutes: 10, min_drop: '2',
+    })
+    expect(putMock).toHaveBeenCalledWith('/admin/supplier-management/balance-alert/depletion-settings', {
+      enabled: true, window_seconds: 600, depletion_minutes: 10, min_drop: '2',
+    })
+    expect(saved.enabled).toBe(true)
   })
 })

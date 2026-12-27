@@ -47,6 +47,14 @@ type supplierBalanceAlertDeleteRepoStub struct {
 	deleteErr error
 }
 
+func (r *supplierBalanceAlertDeleteRepoStub) GetDepletionGlobalSettings(context.Context) (*service.SupplierBalanceDepletionGlobalSettings, error) {
+	return nil, nil
+}
+
+func (r *supplierBalanceAlertDeleteRepoStub) UpsertDepletionGlobalSettings(context.Context, service.SupplierBalanceDepletionGlobalSettingsInput) (*service.SupplierBalanceDepletionGlobalSettings, error) {
+	return nil, nil
+}
+
 func (r *supplierBalanceAlertDeleteRepoStub) ListConfigs(context.Context, int64) ([]service.SupplierBalanceAlertConfig, error) {
 	return nil, nil
 }

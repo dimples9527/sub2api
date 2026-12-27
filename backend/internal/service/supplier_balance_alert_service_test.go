@@ -11,6 +11,7 @@ import (
 
 type supplierBalanceAlertRepoStub struct {
 	configs   map[int64]SupplierBalanceAlertConfig
+	global    SupplierBalanceDepletionGlobalSettings
 	active    map[int64]*SupplierBalanceAlertEvent
 	events    []SupplierBalanceAlertEvent
 	states    map[int64]supplierBalanceAlertState
@@ -32,6 +33,32 @@ func supplierBalanceAlertTestSyncTime() *time.Time {
 	return &syncedAt
 }
 
+func (r *supplierBalanceAlertRepoStub) GetDepletionGlobalSettings(context.Context) (*SupplierBalanceDepletionGlobalSettings, error) {
+	item := r.global
+	if item.WindowSeconds <= 0 {
+		item.WindowSeconds = int(SupplierBalanceAlertDefaultDepletionWindow / time.Second)
+	}
+	if item.DepletionMinutes <= 0 {
+		item.DepletionMinutes = SupplierBalanceAlertDefaultDepletionMinutes
+	}
+	if item.MinDrop.IsZero() {
+		item.MinDrop, _ = decimal.NewFromString(SupplierBalanceAlertDefaultDepletionMinDrop)
+	}
+	return &item, nil
+}
+
+func (r *supplierBalanceAlertRepoStub) UpsertDepletionGlobalSettings(_ context.Context, input SupplierBalanceDepletionGlobalSettingsInput) (*SupplierBalanceDepletionGlobalSettings, error) {
+	minDrop, err := decimal.NewFromString(input.MinDrop)
+	if err != nil {
+		return nil, ErrSupplierBalanceAlertInvalid
+	}
+	r.global = SupplierBalanceDepletionGlobalSettings{
+		Enabled: input.Enabled, WindowSeconds: input.WindowSeconds,
+		DepletionMinutes: input.DepletionMinutes, MinDrop: minDrop,
+	}
+	return r.GetDepletionGlobalSettings(context.Background())
+}
+
 func (r *supplierBalanceAlertRepoStub) ListConfigs(context.Context, int64) ([]SupplierBalanceAlertConfig, error) {
 	items := make([]SupplierBalanceAlertConfig, 0, len(r.configs))
 	for _, item := range r.configs {
@@ -51,19 +78,40 @@ func (r *supplierBalanceAlertRepoStub) UpsertConfig(_ context.Context, providerI
 	if err != nil {
 		return nil, ErrSupplierBalanceAlertInvalid
 	}
-	minDrop, err := decimal.NewFromString(input.DepletionMinDrop)
-	if err != nil {
-		return nil, ErrSupplierBalanceAlertInvalid
+	global, _ := r.GetDepletionGlobalSettings(context.Background())
+	var minDropOverride *decimal.Decimal
+	if raw := input.DepletionMinDropOverride; raw != "" {
+		value, parseErr := decimal.NewFromString(raw)
+		if parseErr != nil {
+			return nil, ErrSupplierBalanceAlertInvalid
+		}
+		minDropOverride = &value
 	}
 	item := SupplierBalanceAlertConfig{
-		ProviderID:             providerID,
-		Enabled:                input.Enabled,
-		Threshold:              threshold,
-		CooldownSeconds:        input.CooldownSeconds,
-		DepletionEnabled:       input.DepletionEnabled,
-		DepletionWindowSeconds: input.DepletionWindowSeconds,
-		DepletionMinutes:       input.DepletionMinutes,
-		DepletionMinDrop:       minDrop,
+		ProviderID:                     providerID,
+		Enabled:                        input.Enabled,
+		Threshold:                      threshold,
+		CooldownSeconds:                input.CooldownSeconds,
+		DepletionEnabledOverride:       input.DepletionEnabledOverride,
+		DepletionWindowSecondsOverride: input.DepletionWindowSecondsOverride,
+		DepletionMinutesOverride:       input.DepletionMinutesOverride,
+		DepletionMinDropOverride:       minDropOverride,
+	}
+	item.DepletionEnabled = global.Enabled
+	if item.DepletionEnabledOverride != nil {
+		item.DepletionEnabled = global.Enabled && *item.DepletionEnabledOverride
+	}
+	item.DepletionWindowSeconds = global.WindowSeconds
+	if item.DepletionWindowSecondsOverride != nil {
+		item.DepletionWindowSeconds = *item.DepletionWindowSecondsOverride
+	}
+	item.DepletionMinutes = global.DepletionMinutes
+	if item.DepletionMinutesOverride != nil {
+		item.DepletionMinutes = *item.DepletionMinutesOverride
+	}
+	item.DepletionMinDrop = global.MinDrop
+	if item.DepletionMinDropOverride != nil {
+		item.DepletionMinDrop = *item.DepletionMinDropOverride
 	}
 	if r.configs == nil {
 		r.configs = make(map[int64]SupplierBalanceAlertConfig)
@@ -396,9 +444,9 @@ func supplierDepletionTestFixture(balance decimal.Decimal) (*supplierBalanceAler
 				DepletionMinDrop:       decimal.NewFromInt(1),
 			},
 		},
-		active:  make(map[int64]*SupplierBalanceAlertEvent),
-		states:  make(map[int64]supplierBalanceAlertState),
-		events:  make([]SupplierBalanceAlertEvent, 0),
+		active: make(map[int64]*SupplierBalanceAlertEvent),
+		states: make(map[int64]supplierBalanceAlertState),
+		events: make([]SupplierBalanceAlertEvent, 0),
 		baselines: map[int64]*SupplierBalanceSnapshot{
 			1: {Balance: decimal.NewFromInt(100), CapturedAt: time.Now().Add(-30 * time.Minute)},
 		},
@@ -523,9 +571,9 @@ func TestSupplierBalanceAlertServiceRunForProviderChecksOnlyTarget(t *testing.T)
 				ProviderID: 2, Enabled: true, Threshold: decimal.NewFromInt(50), CooldownSeconds: 3600,
 			},
 		},
-		active:  make(map[int64]*SupplierBalanceAlertEvent),
-		states:  make(map[int64]supplierBalanceAlertState),
-		events:  make([]SupplierBalanceAlertEvent, 0),
+		active: make(map[int64]*SupplierBalanceAlertEvent),
+		states: make(map[int64]supplierBalanceAlertState),
+		events: make([]SupplierBalanceAlertEvent, 0),
 		baselines: map[int64]*SupplierBalanceSnapshot{
 			1: {Balance: decimal.NewFromInt(100), CapturedAt: time.Now().Add(-30 * time.Minute)},
 		},
@@ -550,5 +598,53 @@ func TestSupplierBalanceAlertServiceRunForProviderChecksOnlyTarget(t *testing.T)
 	}
 	if len(repo.states) != 1 || repo.states[1].status != SupplierBalanceAlertScanStatusOK {
 		t.Fatalf("states = %+v, want only provider 1 checked", repo.states)
+	}
+}
+
+func TestSupplierBalanceAlertServiceDepletionGlobalSettingsAndOverrides(t *testing.T) {
+	repo := &supplierBalanceAlertRepoStub{}
+	svc := NewSupplierBalanceAlertService(repo, nil, nil)
+	ctx := context.Background()
+
+	global, err := svc.GetDepletionGlobalSettings(ctx)
+	if err != nil || global.Enabled {
+		t.Fatalf("GetDepletionGlobalSettings = %+v, %v, want disabled default", global, err)
+	}
+	updated, err := svc.UpdateDepletionGlobalSettings(ctx, SupplierBalanceDepletionGlobalSettingsInput{
+		Enabled: true, WindowSeconds: 600, DepletionMinutes: 10, MinDrop: "2.5",
+	})
+	if err != nil || !updated.Enabled || updated.WindowSeconds != 600 || updated.DepletionMinutes != 10 || updated.MinDrop.String() != "2.5" {
+		t.Fatalf("UpdateDepletionGlobalSettings = %+v, %v", updated, err)
+	}
+	if _, err := svc.UpdateDepletionGlobalSettings(ctx, SupplierBalanceDepletionGlobalSettingsInput{
+		Enabled: true, WindowSeconds: 10, DepletionMinutes: 10, MinDrop: "1",
+	}); err == nil {
+		t.Fatal("expected invalid window error")
+	}
+
+	falseVal := false
+	windowOverride := 300
+	minutesOverride := 5
+	config, err := svc.UpdateConfig(ctx, 1, SupplierBalanceAlertConfigInput{
+		Enabled: true, Threshold: "0", CooldownSeconds: 3600,
+		DepletionEnabledOverride:       &falseVal,
+		DepletionWindowSecondsOverride: &windowOverride,
+		DepletionMinutesOverride:       &minutesOverride,
+		DepletionMinDropOverride:       "3",
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfig returned error: %v", err)
+	}
+	if config.DepletionEnabled || config.DepletionWindowSeconds != 300 || config.DepletionMinutes != 5 || config.DepletionMinDrop.String() != "3" {
+		t.Fatalf("effective config = %+v", config)
+	}
+	if config.DepletionEnabledOverride == nil || *config.DepletionEnabledOverride {
+		t.Fatalf("depletion override = %+v, want false", config.DepletionEnabledOverride)
+	}
+	if _, err := svc.UpdateConfig(ctx, 1, SupplierBalanceAlertConfigInput{
+		Enabled: true, Threshold: "0", CooldownSeconds: 3600,
+		DepletionMinutesOverride: func() *int { v := 0; return &v }(),
+	}); err == nil {
+		t.Fatal("expected invalid depletion minutes override error")
 	}
 }

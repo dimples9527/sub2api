@@ -5,6 +5,21 @@ export type SupplierBalanceAlertEventType = 'balance_low' | 'balance_recovered' 
 export type SupplierBalanceAlertEventStatus = 'active' | 'resolved'
 export type SupplierBalanceAlertScanStatus = 'never' | 'ok' | 'skipped' | 'error'
 
+export interface SupplierBalanceDepletionGlobalSettings {
+  enabled: boolean
+  window_seconds: number
+  depletion_minutes: number
+  min_drop: string
+  updated_at: string
+}
+
+export interface SupplierBalanceDepletionGlobalSettingsInput {
+  enabled: boolean
+  window_seconds: number
+  depletion_minutes: number
+  min_drop: string
+}
+
 export interface SupplierBalanceAlertConfig {
   id: number
   provider_id: number
@@ -19,6 +34,10 @@ export interface SupplierBalanceAlertConfig {
   depletion_window_seconds: number
   depletion_minutes: number
   depletion_min_drop: string
+  depletion_enabled_override?: boolean | null
+  depletion_window_seconds_override?: number | null
+  depletion_minutes_override?: number | null
+  depletion_min_drop_override?: string | null
   last_scan_at?: string
   last_balance?: string
   last_scan_status: SupplierBalanceAlertScanStatus | string
@@ -31,10 +50,10 @@ export interface SupplierBalanceAlertConfigInput {
   enabled: boolean
   threshold: string
   cooldown_seconds: number
-  depletion_enabled?: boolean
-  depletion_window_seconds?: number
-  depletion_minutes?: number
-  depletion_min_drop?: string
+  depletion_enabled_override?: boolean | null
+  depletion_window_seconds_override?: number | null
+  depletion_minutes_override?: number | null
+  depletion_min_drop_override?: string | null
 }
 
 export interface SupplierBalanceAlertEvent {
@@ -91,6 +110,23 @@ function compactParams(params: object): Record<string, unknown> | undefined {
   return entries.length > 0 ? Object.fromEntries(entries) : undefined
 }
 
+export async function getSupplierBalanceDepletionGlobalSettings(): Promise<SupplierBalanceDepletionGlobalSettings> {
+  const { data } = await apiClient.get<SupplierBalanceDepletionGlobalSettings>(
+    '/admin/supplier-management/balance-alert/depletion-settings'
+  )
+  return data
+}
+
+export async function updateSupplierBalanceDepletionGlobalSettings(
+  input: SupplierBalanceDepletionGlobalSettingsInput
+): Promise<SupplierBalanceDepletionGlobalSettings> {
+  const { data } = await apiClient.put<SupplierBalanceDepletionGlobalSettings>(
+    '/admin/supplier-management/balance-alert/depletion-settings',
+    input
+  )
+  return data
+}
+
 export async function listSupplierBalanceAlertConfigs(providerId?: number): Promise<{ items: SupplierBalanceAlertConfig[] }> {
   const { data } = await apiClient.get<{ items: SupplierBalanceAlertConfig[] }>(
     '/admin/supplier-management/balance-alert/configs',
@@ -135,6 +171,8 @@ export async function deleteSupplierBalanceAlertEvent(id: number): Promise<{ eve
 }
 
 export const supplierBalanceAlertAPI = {
+  getSupplierBalanceDepletionGlobalSettings,
+  updateSupplierBalanceDepletionGlobalSettings,
   listSupplierBalanceAlertConfigs,
   updateSupplierBalanceAlertConfig,
   scanSupplierBalanceAlerts,

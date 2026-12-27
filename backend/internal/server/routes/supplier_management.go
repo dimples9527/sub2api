@@ -96,6 +96,8 @@ func registerSupplierManagementRoutes(admin *gin.RouterGroup, h *handler.Handler
 
 		balanceAlert := supplier.Group("/balance-alert")
 		{
+			balanceAlert.GET("/depletion-settings", h.Admin.SupplierBalanceAlert.GetDepletionGlobalSettings)
+			balanceAlert.PUT("/depletion-settings", h.Admin.SupplierBalanceAlert.UpdateDepletionGlobalSettings)
 			balanceAlert.GET("/configs", h.Admin.SupplierBalanceAlert.ListConfigs)
 			balanceAlert.PUT("/configs/:provider_id", h.Admin.SupplierBalanceAlert.UpdateConfig)
 			balanceAlert.POST("/scan", h.Admin.SupplierBalanceAlert.Scan)

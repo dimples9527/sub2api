@@ -46,6 +46,59 @@
       </article>
     </section>
 
+    <section class="sp-panel sp-balance-alert-panel" data-test="depletion-global-section">
+      <header class="sp-panel-head">
+        <div class="sp-panel-title">
+          <span class="sp-section-index">00</span>
+          <div>
+            <h2>预计耗尽预警总开关</h2>
+            <span>开启后按供应商余额下降速率提前预警；单个供应商可在下方配置中覆盖开关与参数</span>
+          </div>
+        </div>
+        <label class="sp-switch-field">
+          <span>全局启用</span>
+          <span class="sp-inline">
+            <Toggle v-model="globalForm.enabled" />
+            <span class="sp-status" :class="globalForm.enabled ? 'good' : 'info'">{{ globalForm.enabled ? '已启用' : '已停用' }}</span>
+          </span>
+        </label>
+      </header>
+      <div v-if="globalForm.enabled" class="sp-panel-body sp-form">
+        <div class="sp-form-grid">
+          <Input
+            v-model="globalForm.window_minutes"
+            type="number"
+            min="1"
+            max="1440"
+            step="1"
+            label="默认速率观测窗口（分钟）"
+            hint="取窗口内最早的有效余额快照计算消耗速率，默认 30 分钟。"
+          />
+          <Input
+            v-model="globalForm.depletion_minutes"
+            type="number"
+            min="1"
+            max="10080"
+            step="1"
+            label="默认预计耗尽阈值（分钟）"
+            hint="按当前速率预计在此时长内耗尽时触发预警，默认 60 分钟。"
+          />
+          <Input
+            v-model="globalForm.min_drop"
+            type="number"
+            min="0"
+            step="0.01"
+            label="默认窗口最小下降金额"
+            hint="窗口内余额下降不足该金额时不触发，默认 1。"
+          />
+        </div>
+        <div class="sp-form-note">总开关关闭时所有供应商均不触发；开启后未单独覆盖的供应商自动使用以上默认参数。切换开关或修改参数后请点击「保存全局默认」生效。</div>
+        <button class="sp-button primary" type="button" :disabled="savingGlobal" @click="saveGlobalSettings">
+          {{ savingGlobal ? '保存中…' : '保存全局默认' }}
+        </button>
+      </div>
+    </section>
+
     <section class="sp-panel sp-balance-alert-panel" data-test="balance-config-section">
       <header class="sp-panel-head">
         <div class="sp-panel-title">
@@ -95,6 +148,8 @@
         </template>
         <template #cell-depletion_minutes="{ row }">
           <span v-if="row.depletion_enabled">{{ formatDepletionConfig(row) }}</span>
+          <span v-else-if="row.depletion_enabled_override === false" class="sp-sub">强制停用</span>
+          <span v-else-if="!globalForm.enabled" class="sp-sub">总开关关闭</span>
           <span v-else class="sp-sub">未启用</span>
         </template>
         <template #cell-last_scan_status="{ row }">
@@ -237,41 +292,45 @@
           </span>
         </label>
         <label class="sp-switch-field">
-          <span>启用预计耗尽预警</span>
+          <span>预计耗尽预警</span>
           <span class="sp-inline">
-            <Toggle v-model="configForm.depletion_enabled" />
-            <span class="sp-status" :class="configForm.depletion_enabled ? 'good' : 'info'">{{ configForm.depletion_enabled ? '已启用' : '已停用' }}</span>
+            <Select
+              v-model="configForm.depletion_mode"
+              :options="depletionModeOptions"
+              :searchable="false"
+              aria-label="预计耗尽预警"
+            />
           </span>
         </label>
-        <Input
-          v-if="configForm.depletion_enabled"
-          v-model="configForm.depletion_window_minutes"
-          type="number"
-          min="1"
-          max="1440"
-          step="1"
-          label="速率观测窗口（分钟）"
-          hint="取窗口内最早的有效余额快照计算消耗速率，默认 30 分钟。"
-        />
-        <Input
-          v-if="configForm.depletion_enabled"
-          v-model="configForm.depletion_minutes"
-          type="number"
-          min="1"
-          max="10080"
-          step="1"
-          label="预计耗尽阈值（分钟）"
-          hint="按当前速率预计在此时长内耗尽时触发预警，默认 60 分钟。"
-        />
-        <Input
-          v-if="configForm.depletion_enabled"
-          v-model="configForm.depletion_min_drop"
-          type="number"
-          min="0"
-          step="0.01"
-          label="窗口最小下降金额"
-          hint="窗口内余额下降不足该金额时不触发，避免同步抖动误报，默认 1。"
-        />
+        <div class="sp-form-note">当前全局总开关{{ globalForm.enabled ? '已启用' : '已停用' }}；默认窗口 {{ Math.round(globalForm.window_seconds / 60) }} 分钟、预计耗尽 {{ globalForm.depletion_minutes }} 分钟、最小下降 {{ globalForm.min_drop }}。下方参数留空即继承全局默认。</div>
+        <template v-if="configForm.depletion_mode !== 'disabled'">
+          <Input
+            v-model="configForm.depletion_window_minutes"
+            type="number"
+            min="1"
+            max="1440"
+            step="1"
+            label="速率观测窗口覆盖（分钟）"
+            hint="留空表示继承全局默认；填写后仅对该供应商生效。"
+          />
+          <Input
+            v-model="configForm.depletion_minutes"
+            type="number"
+            min="1"
+            max="10080"
+            step="1"
+            label="预计耗尽阈值覆盖（分钟）"
+            hint="留空表示继承全局默认；填写后仅对该供应商生效。"
+          />
+          <Input
+            v-model="configForm.depletion_min_drop"
+            type="number"
+            min="0"
+            step="0.01"
+            label="窗口最小下降金额覆盖"
+            hint="留空表示继承全局默认；填写后仅对该供应商生效。"
+          />
+        </template>
         <div class="sp-form-note">余额同步成功后会立即触发该供应商检查；定时扫描每 15 分钟执行一次。</div>
       </div>
       <template #footer>
@@ -297,6 +356,8 @@ import Select, { type SelectOption } from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import type { Column } from '@/components/common/types'
 import {
+  getSupplierBalanceDepletionGlobalSettings,
+  updateSupplierBalanceDepletionGlobalSettings,
   listSupplierBalanceAlertConfigs,
   listSupplierBalanceAlertEvents,
   deleteSupplierBalanceAlertEvent,
@@ -312,6 +373,14 @@ import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 const appStore = useAppStore()
+const globalForm = ref({
+  enabled: false,
+  window_seconds: 1800,
+  depletion_minutes: 60,
+  min_drop: '1',
+  window_minutes: '30',
+})
+const savingGlobal = ref(false)
 const configs = ref<SupplierBalanceAlertConfig[]>([])
 const events = ref<SupplierBalanceAlertEvent[]>([])
 const loading = ref(false)
@@ -336,7 +405,7 @@ const configForm = ref<{
   enabled: boolean
   threshold: string
   cooldown_seconds: string
-  depletion_enabled: boolean
+  depletion_mode: 'inherit' | 'enabled' | 'disabled'
   depletion_window_minutes: string
   depletion_minutes: string
   depletion_min_drop: string
@@ -378,6 +447,12 @@ const eventStatusOptions: SelectOption[] = [
   { value: 'resolved', label: '已恢复' },
 ]
 
+const depletionModeOptions: SelectOption[] = [
+  { value: 'inherit', label: '跟随全局' },
+  { value: 'enabled', label: '强制启用' },
+  { value: 'disabled', label: '强制停用' },
+]
+
 const enabledConfigCount = computed(() => configs.value.filter((item) => item.enabled).length)
 const activeLowCount = computed(() => configs.value.filter((item) => isActiveLowConfig(item)).length)
 const scanFailureCount = computed(() => configs.value.filter((item) => item.last_scan_status === 'error').length)
@@ -386,10 +461,18 @@ async function loadAll(): Promise<boolean> {
   loading.value = true
   error.value = ''
   try {
-    const [configResult, eventsLoaded] = await Promise.all([
+    const [globalSettings, configResult, eventsLoaded] = await Promise.all([
+      getSupplierBalanceDepletionGlobalSettings(),
       listSupplierBalanceAlertConfigs(),
       loadEvents(),
     ])
+    globalForm.value = {
+      enabled: globalSettings.enabled,
+      window_seconds: globalSettings.window_seconds,
+      depletion_minutes: globalSettings.depletion_minutes,
+      min_drop: globalSettings.min_drop || '1',
+      window_minutes: String(Math.round((globalSettings.window_seconds || 1800) / 60)),
+    }
     configs.value = configResult.items ?? []
     if (!eventsLoaded) return false
     lastLoadedAt.value = new Date().toISOString()
@@ -399,6 +482,49 @@ async function loadAll(): Promise<boolean> {
     return false
   } finally {
     loading.value = false
+  }
+}
+
+async function saveGlobalSettings(): Promise<void> {
+  const form = globalForm.value
+  const windowMinutes = Number(form.window_minutes)
+  const minutes = Number(form.depletion_minutes)
+  const minDrop = form.min_drop.trim()
+  if (!Number.isFinite(windowMinutes) || windowMinutes < 1 || windowMinutes > 1440) {
+    error.value = '默认速率观测窗口必须是 1 到 1440 之间的分钟数'
+    return
+  }
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 10080) {
+    error.value = '默认预计耗尽阈值必须是 1 到 10080 之间的分钟数'
+    return
+  }
+  if (!minDrop || Number.isNaN(Number(minDrop)) || Number(minDrop) < 0) {
+    error.value = '默认窗口最小下降金额必须是大于或等于 0 的数字'
+    return
+  }
+  savingGlobal.value = true
+  error.value = ''
+  try {
+    const saved = await updateSupplierBalanceDepletionGlobalSettings({
+      enabled: form.enabled,
+      window_seconds: Math.floor(windowMinutes * 60),
+      depletion_minutes: Math.floor(minutes),
+      min_drop: minDrop,
+    })
+    globalForm.value = {
+      enabled: saved.enabled,
+      window_seconds: saved.window_seconds,
+      depletion_minutes: saved.depletion_minutes,
+      min_drop: saved.min_drop || '1',
+      window_minutes: String(Math.round((saved.window_seconds || 1800) / 60)),
+    }
+    const configResult = await listSupplierBalanceAlertConfigs()
+    configs.value = configResult.items ?? []
+    appStore.showSuccess('预计耗尽预警全局设置已保存')
+  } catch (err) {
+    error.value = extractApiErrorMessage(err, '保存预计耗尽预警全局设置失败')
+  } finally {
+    savingGlobal.value = false
   }
 }
 
@@ -473,10 +599,16 @@ function openConfigDialog(config: SupplierBalanceAlertConfig): void {
     enabled: config.enabled,
     threshold: config.threshold || '0',
     cooldown_seconds: String(config.cooldown_seconds || 0),
-    depletion_enabled: config.depletion_enabled,
-    depletion_window_minutes: String(Math.round((config.depletion_window_seconds || 1800) / 60)),
-    depletion_minutes: String(config.depletion_minutes || 60),
-    depletion_min_drop: config.depletion_min_drop || '1',
+    depletion_mode: config.depletion_enabled_override === true
+      ? 'enabled'
+      : config.depletion_enabled_override === false
+        ? 'disabled'
+        : 'inherit',
+    depletion_window_minutes: config.depletion_window_seconds_override
+      ? String(Math.round(config.depletion_window_seconds_override / 60))
+      : '',
+    depletion_minutes: config.depletion_minutes_override ? String(config.depletion_minutes_override) : '',
+    depletion_min_drop: config.depletion_min_drop_override ?? '',
     balanceDisplay: formatBalance(config.last_balance),
     balanceTone: isActiveLowConfig(config) ? 'sp-balance-alert-low' : 'sp-balance-alert-normal',
     scanLabel: scanStatusLabel(config.last_scan_status),
@@ -509,39 +641,46 @@ async function saveConfig(): Promise<void> {
     return
   }
 
-  const current = configs.value.find((item) => item.provider_id === form.providerId)
-  let depletionWindowSeconds = current?.depletion_window_seconds || 1800
-  let depletionMinutes = current?.depletion_minutes || 60
-  let depletionMinDrop = current?.depletion_min_drop || '1'
-  if (form.depletion_enabled) {
-    const windowMinutes = Number(form.depletion_window_minutes)
-    const minutes = Number(form.depletion_minutes)
+  let depletionWindowSecondsOverride: number | null = null
+  let depletionMinutesOverride: number | null = null
+  let depletionMinDropOverride = ''
+  if (form.depletion_mode !== 'disabled') {
+    const windowRaw = form.depletion_window_minutes.trim()
+    const minutesRaw = form.depletion_minutes.trim()
     const minDrop = form.depletion_min_drop.trim()
-    if (!Number.isFinite(windowMinutes) || windowMinutes < 1 || windowMinutes > 1440) {
-      error.value = '速率观测窗口必须是 1 到 1440 之间的分钟数'
-      return
+    if (windowRaw !== '') {
+      const windowMinutes = Number(windowRaw)
+      if (!Number.isFinite(windowMinutes) || windowMinutes < 1 || windowMinutes > 1440) {
+        error.value = '速率观测窗口必须是 1 到 1440 之间的分钟数'
+        return
+      }
+      depletionWindowSecondsOverride = Math.floor(windowMinutes * 60)
     }
-    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 10080) {
-      error.value = '预计耗尽阈值必须是 1 到 10080 之间的分钟数'
-      return
+    if (minutesRaw !== '') {
+      const minutes = Number(minutesRaw)
+      if (!Number.isFinite(minutes) || minutes < 1 || minutes > 10080) {
+        error.value = '预计耗尽阈值必须是 1 到 10080 之间的分钟数'
+        return
+      }
+      depletionMinutesOverride = Math.floor(minutes)
     }
-    if (!minDrop || Number.isNaN(Number(minDrop)) || Number(minDrop) < 0) {
-      error.value = '窗口最小下降金额必须是大于或等于 0 的数字'
-      return
+    if (minDrop !== '') {
+      if (Number.isNaN(Number(minDrop)) || Number(minDrop) < 0) {
+        error.value = '窗口最小下降金额必须是大于或等于 0 的数字'
+        return
+      }
+      depletionMinDropOverride = minDrop
     }
-    depletionWindowSeconds = Math.floor(windowMinutes * 60)
-    depletionMinutes = Math.floor(minutes)
-    depletionMinDrop = minDrop
   }
 
   const input: SupplierBalanceAlertConfigInput = {
     enabled: form.enabled,
     threshold,
     cooldown_seconds: Math.floor(cooldownSeconds),
-    depletion_enabled: form.depletion_enabled,
-    depletion_window_seconds: depletionWindowSeconds,
-    depletion_minutes: depletionMinutes,
-    depletion_min_drop: depletionMinDrop,
+    depletion_enabled_override: form.depletion_mode === 'inherit' ? null : form.depletion_mode === 'enabled',
+    depletion_window_seconds_override: depletionWindowSecondsOverride,
+    depletion_minutes_override: depletionMinutesOverride,
+    depletion_min_drop_override: depletionMinDropOverride === '' ? null : depletionMinDropOverride,
   }
   savingProviderId.value = form.providerId
   error.value = ''
@@ -566,10 +705,10 @@ async function toggleConfig(config: SupplierBalanceAlertConfig, enabled: boolean
       enabled,
       threshold: config.threshold,
       cooldown_seconds: config.cooldown_seconds,
-      depletion_enabled: config.depletion_enabled,
-      depletion_window_seconds: config.depletion_window_seconds,
-      depletion_minutes: config.depletion_minutes,
-      depletion_min_drop: config.depletion_min_drop,
+      depletion_enabled_override: config.depletion_enabled_override ?? null,
+      depletion_window_seconds_override: config.depletion_window_seconds_override ?? null,
+      depletion_minutes_override: config.depletion_minutes_override ?? null,
+      depletion_min_drop_override: config.depletion_min_drop_override ?? null,
     })
     const index = configs.value.findIndex((item) => item.provider_id === config.provider_id)
     if (index >= 0) configs.value[index] = saved
@@ -598,7 +737,9 @@ function scanSummary(result: SupplierBalanceAlertScanResult): string {
 }
 
 function formatDepletionConfig(config: SupplierBalanceAlertConfig): string {
-  return `≤ ${config.depletion_minutes || 60} 分钟（窗口 ${Math.round((config.depletion_window_seconds || 1800) / 60)} 分钟）`
+  const prefix = config.depletion_enabled_override === true ? '强制启用' : '跟随全局'
+  const params = `≤ ${config.depletion_minutes || 60} 分钟（窗口 ${Math.round((config.depletion_window_seconds || 1800) / 60)} 分钟）`
+  return `${prefix} · ${params}`
 }
 
 function depletionDetail(event: SupplierBalanceAlertEvent): string {

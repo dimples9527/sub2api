@@ -18,6 +18,29 @@ func NewSupplierBalanceAlertHandler(svc *service.SupplierBalanceAlertService) *S
 	return &SupplierBalanceAlertHandler{service: svc}
 }
 
+func (h *SupplierBalanceAlertHandler) GetDepletionGlobalSettings(c *gin.Context) {
+	item, err := h.service.GetDepletionGlobalSettings(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, item)
+}
+
+func (h *SupplierBalanceAlertHandler) UpdateDepletionGlobalSettings(c *gin.Context) {
+	var input service.SupplierBalanceDepletionGlobalSettingsInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.ErrorFrom(c, infraerrors.BadRequest("VALIDATION_ERROR", err.Error()))
+		return
+	}
+	item, err := h.service.UpdateDepletionGlobalSettings(c.Request.Context(), input)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, item)
+}
+
 func (h *SupplierBalanceAlertHandler) ListConfigs(c *gin.Context) {
 	providerID, ok := parseSupplierNotificationOptionalID(c, "provider_id")
 	if !ok {

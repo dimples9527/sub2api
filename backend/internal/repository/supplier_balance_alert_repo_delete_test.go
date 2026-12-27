@@ -71,16 +71,18 @@ func TestSupplierBalanceAlertRepositoryListConfigsExcludesDeletedProviders(t *te
 	defer db.Close()
 
 	now := time.Now()
-	mock.ExpectQuery(`(?s)FROM supplier_providers p\s+LEFT JOIN supplier_balance_alert_configs c ON c\.provider_id = p\.id\s+WHERE p\.deleted_at IS NULL\s+ORDER BY p\.sort_order ASC, p\.id ASC`).
+	mock.ExpectQuery(`(?s)FROM supplier_providers p\s+LEFT JOIN supplier_balance_alert_configs c ON c\.provider_id = p\.id\s+LEFT JOIN supplier_balance_depletion_settings g ON g\.id = 1\s+WHERE p\.deleted_at IS NULL\s+ORDER BY p\.sort_order ASC, p\.id ASC`).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "provider_id", "provider_code", "provider_name", "provider_type", "provider_enabled",
 			"enabled", "threshold", "cooldown_seconds", "last_scan_at", "last_balance", "last_scan_status",
 			"last_scan_error", "created_at", "updated_at",
+			"global_enabled", "global_window_seconds", "global_depletion_minutes", "global_min_drop",
 			"depletion_enabled", "depletion_window_seconds", "depletion_minutes", "depletion_min_drop",
 		}).AddRow(
 			int64(0), int64(7), "active-provider", "Active Provider", "custom", true,
 			false, "0", 3600, nil, nil, "never", "", now, now,
 			false, 1800, 60, "1",
+			nil, nil, nil, nil,
 		))
 
 	repo := &supplierBalanceAlertRepository{db: db}
