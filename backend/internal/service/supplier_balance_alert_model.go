@@ -17,19 +17,27 @@ var (
 )
 
 const (
-	SupplierBalanceAlertEventLow        = "balance_low"
-	SupplierBalanceAlertEventRecovered  = "balance_recovered"
-	SupplierBalanceAlertEventActive     = "active"
-	SupplierBalanceAlertEventResolved   = "resolved"
-	SupplierBalanceAlertScanStatusNever = "never"
-	SupplierBalanceAlertScanStatusOK    = "ok"
-	SupplierBalanceAlertScanStatusSkip  = "skipped"
-	SupplierBalanceAlertScanStatusError = "error"
+	SupplierBalanceAlertEventLow                  = "balance_low"
+	SupplierBalanceAlertEventRecovered            = "balance_recovered"
+	SupplierBalanceAlertEventDepletionExpected    = "balance_depletion_expected"
+	SupplierBalanceAlertEventActive               = "active"
+	SupplierBalanceAlertEventResolved             = "resolved"
+	SupplierBalanceAlertScanStatusNever           = "never"
+	SupplierBalanceAlertScanStatusOK              = "ok"
+	SupplierBalanceAlertScanStatusSkip            = "skipped"
+	SupplierBalanceAlertScanStatusError           = "error"
 )
 
 const (
-	SupplierBalanceAlertDefaultInterval = 15 * time.Minute
-	SupplierBalanceAlertDefaultCooldown = time.Hour
+	SupplierBalanceAlertDefaultInterval          = 15 * time.Minute
+	SupplierBalanceAlertDefaultCooldown          = time.Hour
+	SupplierBalanceAlertDefaultDepletionWindow   = 30 * time.Minute
+	SupplierBalanceAlertDefaultDepletionMinutes  = 60
+	SupplierBalanceAlertDefaultDepletionMinDrop  = "1"
+	SupplierBalanceAlertMinDepletionWindow       = time.Minute
+	SupplierBalanceAlertMaxDepletionWindow       = 24 * time.Hour
+	SupplierBalanceAlertMinDepletionMinutes      = 1
+	SupplierBalanceAlertMaxDepletionMinutes      = 7 * 24 * 60
 )
 
 type SupplierBalanceProvider struct {
@@ -58,28 +66,43 @@ type SupplierBalanceSource interface {
 }
 
 type SupplierBalanceAlertConfig struct {
-	ID              int64            `json:"id"`
-	ProviderID      int64            `json:"provider_id"`
-	ProviderCode    string           `json:"provider_code"`
-	ProviderName    string           `json:"provider_name"`
-	ProviderType    string           `json:"provider_type"`
-	ProviderEnabled bool             `json:"provider_enabled"`
-	Enabled         bool             `json:"enabled"`
-	Threshold       decimal.Decimal  `json:"threshold"`
-	Cooldown        time.Duration    `json:"-"`
-	CooldownSeconds int              `json:"cooldown_seconds"`
-	LastScanAt      *time.Time       `json:"last_scan_at,omitempty"`
-	LastBalance     *decimal.Decimal `json:"last_balance,omitempty"`
-	LastScanStatus  string           `json:"last_scan_status"`
-	LastScanError   string           `json:"last_scan_error,omitempty"`
-	CreatedAt       time.Time        `json:"created_at"`
-	UpdatedAt       time.Time        `json:"updated_at"`
+	ID                     int64            `json:"id"`
+	ProviderID             int64            `json:"provider_id"`
+	ProviderCode           string           `json:"provider_code"`
+	ProviderName           string           `json:"provider_name"`
+	ProviderType           string           `json:"provider_type"`
+	ProviderEnabled        bool             `json:"provider_enabled"`
+	Enabled                bool             `json:"enabled"`
+	Threshold              decimal.Decimal  `json:"threshold"`
+	Cooldown               time.Duration    `json:"-"`
+	CooldownSeconds        int              `json:"cooldown_seconds"`
+	DepletionEnabled       bool             `json:"depletion_enabled"`
+	DepletionWindowSeconds int              `json:"depletion_window_seconds"`
+	DepletionMinutes       int              `json:"depletion_minutes"`
+	DepletionMinDrop       decimal.Decimal  `json:"depletion_min_drop"`
+	LastScanAt             *time.Time       `json:"last_scan_at,omitempty"`
+	LastBalance            *decimal.Decimal `json:"last_balance,omitempty"`
+	LastScanStatus         string           `json:"last_scan_status"`
+	LastScanError          string           `json:"last_scan_error,omitempty"`
+	CreatedAt              time.Time        `json:"created_at"`
+	UpdatedAt              time.Time        `json:"updated_at"`
 }
 
 type SupplierBalanceAlertConfigInput struct {
-	Enabled         bool   `json:"enabled"`
-	Threshold       string `json:"threshold"`
-	CooldownSeconds int    `json:"cooldown_seconds"`
+	Enabled                bool   `json:"enabled"`
+	Threshold              string `json:"threshold"`
+	CooldownSeconds        int    `json:"cooldown_seconds"`
+	DepletionEnabled       bool   `json:"depletion_enabled"`
+	DepletionWindowSeconds int    `json:"depletion_window_seconds"`
+	DepletionMinutes       int    `json:"depletion_minutes"`
+	DepletionMinDrop       string `json:"depletion_min_drop"`
+}
+
+// SupplierBalanceSnapshot 是供应商余额历史中的一条有效快照。
+// 余额与成本快照共用 supplier_provider_metric_snapshots，只认 current_balance > 0 的记录。
+type SupplierBalanceSnapshot struct {
+	Balance    decimal.Decimal
+	CapturedAt time.Time
 }
 
 type SupplierBalanceAlertEvent struct {
@@ -103,6 +126,10 @@ type SupplierBalanceAlertEvent struct {
 	AccountID   int64  `json:"account_id,omitempty"`
 	AccountName string `json:"account_name,omitempty"`
 	UpstreamKey string `json:"upstream_key,omitempty"`
+	// 只有「预计耗尽」事件会填这三项，用于说明速率与预计耗尽时间：
+	DepletionETAMinutes *decimal.Decimal `json:"depletion_eta_minutes,omitempty"`
+	BurnRatePerHour     *decimal.Decimal `json:"burn_rate_per_hour,omitempty"`
+	WindowSeconds       *int             `json:"window_seconds,omitempty"`
 }
 
 type SupplierBalanceAlertEventListParams struct {
@@ -121,30 +148,34 @@ type SupplierBalanceAlertEventListResult struct {
 }
 
 type SupplierBalanceAlertScanProviderResult struct {
-	ProviderID   int64            `json:"provider_id"`
-	ProviderName string           `json:"provider_name"`
-	Status       string           `json:"status"`
-	Balance      *decimal.Decimal `json:"balance,omitempty"`
-	EventType    string           `json:"event_type,omitempty"`
-	Message      string           `json:"message,omitempty"`
+	ProviderID         int64            `json:"provider_id"`
+	ProviderName       string           `json:"provider_name"`
+	Status             string           `json:"status"`
+	Balance            *decimal.Decimal `json:"balance,omitempty"`
+	EventType          string           `json:"event_type,omitempty"`
+	DepletionTriggered bool             `json:"depletion_triggered,omitempty"`
+	Message            string           `json:"message,omitempty"`
 }
 
 type SupplierBalanceAlertScanResult struct {
-	StartedAt  time.Time                                `json:"started_at"`
-	FinishedAt time.Time                                `json:"finished_at"`
-	Checked    int                                      `json:"checked"`
-	Skipped    int                                      `json:"skipped"`
-	Triggered  int                                      `json:"triggered"`
-	Recovered  int                                      `json:"recovered"`
-	Failed     int                                      `json:"failed"`
-	Providers  []SupplierBalanceAlertScanProviderResult `json:"providers"`
+	StartedAt          time.Time                                `json:"started_at"`
+	FinishedAt         time.Time                                `json:"finished_at"`
+	Checked            int                                      `json:"checked"`
+	Skipped            int                                      `json:"skipped"`
+	Triggered          int                                      `json:"triggered"`
+	Recovered          int                                      `json:"recovered"`
+	DepletionTriggered int                                      `json:"depletion_triggered"`
+	Failed             int                                      `json:"failed"`
+	Providers          []SupplierBalanceAlertScanProviderResult `json:"providers"`
 }
 
 type SupplierBalanceAlertRepository interface {
 	ListConfigs(ctx context.Context, providerID int64) ([]SupplierBalanceAlertConfig, error)
 	GetConfig(ctx context.Context, providerID int64) (*SupplierBalanceAlertConfig, error)
-	UpsertConfig(ctx context.Context, providerID int64, enabled bool, threshold decimal.Decimal, cooldownSeconds int) (*SupplierBalanceAlertConfig, error)
+	UpsertConfig(ctx context.Context, providerID int64, input SupplierBalanceAlertConfigInput) (*SupplierBalanceAlertConfig, error)
 	UpdateScanState(ctx context.Context, providerID int64, now time.Time, balance *decimal.Decimal, status, message string) error
+	// GetBalanceBaseline 返回观测窗口内最早的一条有效余额快照；不足时返回 nil。
+	GetBalanceBaseline(ctx context.Context, providerID int64, window time.Duration, now time.Time) (*SupplierBalanceSnapshot, error)
 	GetActiveLowEvent(ctx context.Context, providerID int64) (*SupplierBalanceAlertEvent, error)
 	CreateEvent(ctx context.Context, event *SupplierBalanceAlertEvent) error
 	TouchActiveLowEvent(ctx context.Context, eventID int64, balance decimal.Decimal, now time.Time) error

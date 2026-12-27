@@ -56,6 +56,16 @@ describe('SupplierBalanceAlertView', () => {
     expect(source).toContain('.sp-balance-alert-muted { color: var(--sp-muted)')
   })
 
+  it('exposes depletion-expected configuration and event details', () => {
+    expect(source).toContain("value: 'balance_depletion_expected'")
+    expect(source).toContain('depletion_enabled')
+    expect(source).toContain('depletion_window_minutes')
+    expect(source).toContain('depletion_minutes')
+    expect(source).toContain('depletion_min_drop')
+    expect(source).toContain('function depletionDetail')
+    expect(source).toContain('depletion_triggered')
+  })
+
   it('keeps manual close guarded and uses the global success toast after closing', () => {
     const closeStart = source.indexOf('function closeConfigDialog')
     const saveStart = source.indexOf('async function saveConfig')

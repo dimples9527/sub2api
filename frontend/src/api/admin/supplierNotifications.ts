@@ -5,6 +5,7 @@ export type SupplierNotificationChannelType = 'feishu' | 'email'
 export type SupplierNotificationEventType =
   | 'balance_low'
   | 'balance_recovered'
+  | 'balance_depletion_expected'
   | 'cost_overrun'
   | 'cost_recovered'
   | 'account_cost_overrun'

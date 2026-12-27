@@ -18,7 +18,13 @@ func ProvideSupplierBalanceAlertService(
 	return svc
 }
 
+// ProvideSupplierBalanceAlertTrigger 把余额预警服务暴露为余额同步后的即时检查触发器。
+func ProvideSupplierBalanceAlertTrigger(svc *SupplierBalanceAlertService) SupplierBalanceAlertTrigger {
+	return svc
+}
+
 var SupplierBalanceAlertWiringSet = wire.NewSet(
 	ProvideSupplierBalanceAlertSource,
 	ProvideSupplierBalanceAlertService,
+	ProvideSupplierBalanceAlertTrigger,
 )

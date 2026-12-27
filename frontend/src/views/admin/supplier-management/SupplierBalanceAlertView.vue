@@ -9,7 +9,7 @@
       <div>
         <div class="sp-eyebrow">供应商运营 / 余额预警</div>
         <h1>供应商余额预警</h1>
-        <p class="sp-subtitle">按供应商设置余额阈值，追踪低余额与恢复事件，并把事件交给独立通知渠道投递。</p>
+        <p class="sp-subtitle">按供应商设置余额阈值与预计耗尽预警，追踪低余额、耗尽风险与恢复事件，并把事件交给独立通知渠道投递。</p>
       </div>
       <div class="sp-controls">
         <span v-if="lastLoadedAt" class="sp-data-note sp-balance-alert-loaded">更新于 {{ formatDateTime(lastLoadedAt) }}</span>
@@ -32,7 +32,7 @@
       <article class="sp-metric-card sp-green">
         <div class="sp-metric-label">已启用预警</div>
         <div class="sp-metric-value">{{ enabledConfigCount }}</div>
-        <div class="sp-metric-foot">阈值为 0 的配置不会触发</div>
+        <div class="sp-metric-foot">阈值为 0 且未开启耗尽预警时不会触发</div>
       </article>
       <article class="sp-metric-card sp-amber">
         <div class="sp-metric-label">活动低余额</div>
@@ -52,7 +52,7 @@
           <span class="sp-section-index">01</span>
           <div>
             <h2>供应商余额配置</h2>
-            <span>余额严格小于阈值时产生低余额事件</span>
+            <span>余额严格小于阈值时产生低余额事件；余额同步后自动触发一次检查</span>
           </div>
         </div>
         <span class="sp-status info">{{ configs.length }} 个供应商</span>
@@ -93,6 +93,10 @@
         <template #cell-cooldown_seconds="{ row }">
           {{ formatCooldown(row.cooldown_seconds) }}
         </template>
+        <template #cell-depletion_minutes="{ row }">
+          <span v-if="row.depletion_enabled">{{ formatDepletionConfig(row) }}</span>
+          <span v-else class="sp-sub">未启用</span>
+        </template>
         <template #cell-last_scan_status="{ row }">
           <span class="sp-status" :class="scanStatusTone(row.last_scan_status)">{{ scanStatusLabel(row.last_scan_status) }}</span>
           <div v-if="row.last_scan_error" class="sp-sub sp-balance-alert-error-text">{{ row.last_scan_error }}</div>
@@ -112,7 +116,7 @@
           <span class="sp-section-index">02</span>
           <div>
             <h2>余额预警事件</h2>
-            <span>低余额事件去重，余额恢复后自动闭环</span>
+            <span>低余额事件去重并自动闭环，耗尽风险按余额下降速率实时预警</span>
           </div>
         </div>
         <div class="sp-controls sp-balance-alert-filters">
@@ -151,6 +155,7 @@
         </template>
         <template #cell-event_type="{ row }">
           <span class="sp-tag" :class="row.event_type === 'balance_recovered' ? 'good' : 'warn'">{{ eventTypeLabel(row.event_type) }}</span>
+          <div v-if="row.event_type === 'balance_depletion_expected'" class="sp-sub">{{ depletionDetail(row) }}</div>
         </template>
         <template #cell-status="{ row }">
           <span class="sp-status" :class="row.status === 'active' ? 'warn' : 'good'">{{ eventStatusLabel(row.status) }}</span>
@@ -159,7 +164,10 @@
           <span :class="eventBalanceTone(row)">{{ formatBalance(row.balance) }}</span>
         </template>
         <template #cell-threshold="{ row }">
-          <span :class="eventThresholdTone(row)">{{ formatBalance(row.threshold) }}</span>
+          <span v-if="row.event_type === 'balance_depletion_expected'" :class="eventThresholdTone(row)">
+            ≤ {{ formatBalance(row.threshold) }} 分钟
+          </span>
+          <span v-else :class="eventThresholdTone(row)">{{ formatBalance(row.threshold) }}</span>
         </template>
         <template #cell-observed_at="{ row }">{{ formatDateTime(row.observed_at) }}</template>
         <template #cell-actions="{ row }">
@@ -228,7 +236,43 @@
             <span class="sp-status" :class="configForm.enabled ? 'good' : 'info'">{{ configForm.enabled ? '已启用' : '已停用' }}</span>
           </span>
         </label>
-        <div class="sp-form-note">保存后下一次定时扫描会使用新的阈值和冷却时间。</div>
+        <label class="sp-switch-field">
+          <span>启用预计耗尽预警</span>
+          <span class="sp-inline">
+            <Toggle v-model="configForm.depletion_enabled" />
+            <span class="sp-status" :class="configForm.depletion_enabled ? 'good' : 'info'">{{ configForm.depletion_enabled ? '已启用' : '已停用' }}</span>
+          </span>
+        </label>
+        <Input
+          v-if="configForm.depletion_enabled"
+          v-model="configForm.depletion_window_minutes"
+          type="number"
+          min="1"
+          max="1440"
+          step="1"
+          label="速率观测窗口（分钟）"
+          hint="取窗口内最早的有效余额快照计算消耗速率，默认 30 分钟。"
+        />
+        <Input
+          v-if="configForm.depletion_enabled"
+          v-model="configForm.depletion_minutes"
+          type="number"
+          min="1"
+          max="10080"
+          step="1"
+          label="预计耗尽阈值（分钟）"
+          hint="按当前速率预计在此时长内耗尽时触发预警，默认 60 分钟。"
+        />
+        <Input
+          v-if="configForm.depletion_enabled"
+          v-model="configForm.depletion_min_drop"
+          type="number"
+          min="0"
+          step="0.01"
+          label="窗口最小下降金额"
+          hint="窗口内余额下降不足该金额时不触发，避免同步抖动误报，默认 1。"
+        />
+        <div class="sp-form-note">余额同步成功后会立即触发该供应商检查；定时扫描每 15 分钟执行一次。</div>
       </div>
       <template #footer>
         <button class="sp-button" type="button" @click="closeConfigDialog">取消</button>
@@ -292,6 +336,10 @@ const configForm = ref<{
   enabled: boolean
   threshold: string
   cooldown_seconds: string
+  depletion_enabled: boolean
+  depletion_window_minutes: string
+  depletion_minutes: string
+  depletion_min_drop: string
   balanceDisplay: string
   balanceTone: string
   scanLabel: string
@@ -304,6 +352,7 @@ const configColumns: Column[] = [
   { key: 'threshold', label: '预警阈值' },
   { key: 'enabled', label: '预警开关' },
   { key: 'cooldown_seconds', label: '冷却时间' },
+  { key: 'depletion_minutes', label: '预计耗尽预警' },
   { key: 'last_scan_status', label: '最近扫描' },
   { key: 'actions', label: '操作' },
 ]
@@ -321,6 +370,7 @@ const eventColumns: Column[] = [
 const eventTypeOptions: SelectOption[] = [
   { value: 'balance_low', label: '余额不足' },
   { value: 'balance_recovered', label: '余额恢复' },
+  { value: 'balance_depletion_expected', label: '余额预计耗尽' },
 ]
 
 const eventStatusOptions: SelectOption[] = [
@@ -423,6 +473,10 @@ function openConfigDialog(config: SupplierBalanceAlertConfig): void {
     enabled: config.enabled,
     threshold: config.threshold || '0',
     cooldown_seconds: String(config.cooldown_seconds || 0),
+    depletion_enabled: config.depletion_enabled,
+    depletion_window_minutes: String(Math.round((config.depletion_window_seconds || 1800) / 60)),
+    depletion_minutes: String(config.depletion_minutes || 60),
+    depletion_min_drop: config.depletion_min_drop || '1',
     balanceDisplay: formatBalance(config.last_balance),
     balanceTone: isActiveLowConfig(config) ? 'sp-balance-alert-low' : 'sp-balance-alert-normal',
     scanLabel: scanStatusLabel(config.last_scan_status),
@@ -455,10 +509,39 @@ async function saveConfig(): Promise<void> {
     return
   }
 
+  const current = configs.value.find((item) => item.provider_id === form.providerId)
+  let depletionWindowSeconds = current?.depletion_window_seconds || 1800
+  let depletionMinutes = current?.depletion_minutes || 60
+  let depletionMinDrop = current?.depletion_min_drop || '1'
+  if (form.depletion_enabled) {
+    const windowMinutes = Number(form.depletion_window_minutes)
+    const minutes = Number(form.depletion_minutes)
+    const minDrop = form.depletion_min_drop.trim()
+    if (!Number.isFinite(windowMinutes) || windowMinutes < 1 || windowMinutes > 1440) {
+      error.value = '速率观测窗口必须是 1 到 1440 之间的分钟数'
+      return
+    }
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 10080) {
+      error.value = '预计耗尽阈值必须是 1 到 10080 之间的分钟数'
+      return
+    }
+    if (!minDrop || Number.isNaN(Number(minDrop)) || Number(minDrop) < 0) {
+      error.value = '窗口最小下降金额必须是大于或等于 0 的数字'
+      return
+    }
+    depletionWindowSeconds = Math.floor(windowMinutes * 60)
+    depletionMinutes = Math.floor(minutes)
+    depletionMinDrop = minDrop
+  }
+
   const input: SupplierBalanceAlertConfigInput = {
     enabled: form.enabled,
     threshold,
     cooldown_seconds: Math.floor(cooldownSeconds),
+    depletion_enabled: form.depletion_enabled,
+    depletion_window_seconds: depletionWindowSeconds,
+    depletion_minutes: depletionMinutes,
+    depletion_min_drop: depletionMinDrop,
   }
   savingProviderId.value = form.providerId
   error.value = ''
@@ -483,6 +566,10 @@ async function toggleConfig(config: SupplierBalanceAlertConfig, enabled: boolean
       enabled,
       threshold: config.threshold,
       cooldown_seconds: config.cooldown_seconds,
+      depletion_enabled: config.depletion_enabled,
+      depletion_window_seconds: config.depletion_window_seconds,
+      depletion_minutes: config.depletion_minutes,
+      depletion_min_drop: config.depletion_min_drop,
     })
     const index = configs.value.findIndex((item) => item.provider_id === config.provider_id)
     if (index >= 0) configs.value[index] = saved
@@ -507,7 +594,19 @@ function onEventPageSizeChange(): void {
 }
 
 function scanSummary(result: SupplierBalanceAlertScanResult): string {
-  return `扫描完成：检查 ${result.checked} 个，触发 ${result.triggered} 个，恢复 ${result.recovered} 个，失败 ${result.failed} 个`
+  return `扫描完成：检查 ${result.checked} 个，触发 ${result.triggered} 个，恢复 ${result.recovered} 个，预计耗尽 ${result.depletion_triggered ?? 0} 个，失败 ${result.failed} 个`
+}
+
+function formatDepletionConfig(config: SupplierBalanceAlertConfig): string {
+  return `≤ ${config.depletion_minutes || 60} 分钟（窗口 ${Math.round((config.depletion_window_seconds || 1800) / 60)} 分钟）`
+}
+
+function depletionDetail(event: SupplierBalanceAlertEvent): string {
+  const parts: string[] = []
+  if (event.depletion_eta_minutes) parts.push(`预计 ${formatBalance(event.depletion_eta_minutes)} 分钟耗尽`)
+  if (event.burn_rate_per_hour) parts.push(`速率 ${formatBalance(event.burn_rate_per_hour)}/小时`)
+  if (event.window_seconds) parts.push(`窗口 ${Math.round(event.window_seconds / 60)} 分钟`)
+  return parts.join(' · ')
 }
 
 function formatBalance(value?: string | null): string {
@@ -591,7 +690,9 @@ function eventThresholdTone(event: SupplierBalanceAlertEvent): string {
 }
 
 function eventTypeLabel(eventType: string): string {
-  return eventType === 'balance_recovered' ? '余额恢复' : '余额不足'
+  if (eventType === 'balance_recovered') return '余额恢复'
+  if (eventType === 'balance_depletion_expected') return '余额预计耗尽'
+  return '余额不足'
 }
 
 function eventStatusLabel(status: string): string {

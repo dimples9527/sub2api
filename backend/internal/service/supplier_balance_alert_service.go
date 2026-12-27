@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,7 +61,7 @@ func (s *SupplierBalanceAlertService) UpdateConfig(ctx context.Context, provider
 	if s == nil || s.repo == nil || providerID <= 0 {
 		return nil, ErrSupplierBalanceAlertInvalid
 	}
-	threshold, err := decimal.NewFromString(input.Threshold)
+	threshold, err := decimal.NewFromString(strings.TrimSpace(input.Threshold))
 	if err != nil || threshold.IsNegative() {
 		return nil, ErrSupplierBalanceAlertInvalid
 	}
@@ -71,7 +72,29 @@ func (s *SupplierBalanceAlertService) UpdateConfig(ctx context.Context, provider
 	if cooldown > 7*24*60*60 {
 		return nil, ErrSupplierBalanceAlertInvalid
 	}
-	return s.repo.UpsertConfig(ctx, providerID, input.Enabled, threshold, cooldown)
+	if strings.TrimSpace(input.DepletionMinDrop) != "" {
+		minDrop, parseErr := decimal.NewFromString(strings.TrimSpace(input.DepletionMinDrop))
+		if parseErr != nil || minDrop.IsNegative() {
+			return nil, ErrSupplierBalanceAlertInvalid
+		}
+	}
+	if input.DepletionEnabled {
+		window := input.DepletionWindowSeconds
+		if window <= 0 {
+			window = int(SupplierBalanceAlertDefaultDepletionWindow / time.Second)
+		}
+		minutes := input.DepletionMinutes
+		if minutes <= 0 {
+			minutes = SupplierBalanceAlertDefaultDepletionMinutes
+		}
+		if window < int(SupplierBalanceAlertMinDepletionWindow/time.Second) ||
+			window > int(SupplierBalanceAlertMaxDepletionWindow/time.Second) ||
+			minutes < SupplierBalanceAlertMinDepletionMinutes ||
+			minutes > SupplierBalanceAlertMaxDepletionMinutes {
+			return nil, ErrSupplierBalanceAlertInvalid
+		}
+	}
+	return s.repo.UpsertConfig(ctx, providerID, input)
 }
 
 func (s *SupplierBalanceAlertService) ListEvents(ctx context.Context, params SupplierBalanceAlertEventListParams) (SupplierBalanceAlertEventListResult, error) {
@@ -106,6 +129,30 @@ func (s *SupplierBalanceAlertService) RunNow(ctx context.Context) (SupplierBalan
 		result.FinishedAt = time.Now()
 		return result, fmt.Errorf("查询启用供应商失败: %w", err)
 	}
+	s.scanProviders(ctx, providers, &result)
+	result.FinishedAt = time.Now()
+	return result, nil
+}
+
+// RunForProvider 在指定供应商余额同步写库后立即检查该供应商，避免等待 15 分钟定时扫描。
+// 同步失败或预警异常都不影响同步主链路，调用方只记录日志。
+func (s *SupplierBalanceAlertService) RunForProvider(ctx context.Context, providerID int64) (SupplierBalanceAlertScanProviderResult, error) {
+	if s == nil || s.repo == nil || s.source == nil || providerID <= 0 {
+		return SupplierBalanceAlertScanProviderResult{ProviderID: providerID, Status: SupplierBalanceAlertScanStatusSkip, Message: "余额预警服务未就绪"}, ErrSupplierBalanceAlertInvalid
+	}
+	providers, err := s.source.ListEnabledProviders(ctx)
+	if err != nil {
+		return SupplierBalanceAlertScanProviderResult{ProviderID: providerID, Status: SupplierBalanceAlertScanStatusError, Message: err.Error()}, err
+	}
+	for _, provider := range providers {
+		if provider.ID == providerID {
+			return s.scanProvider(ctx, provider)
+		}
+	}
+	return SupplierBalanceAlertScanProviderResult{ProviderID: providerID, Status: SupplierBalanceAlertScanStatusSkip, Message: "供应商未启用或不存在"}, nil
+}
+
+func (s *SupplierBalanceAlertService) scanProviders(ctx context.Context, providers []SupplierBalanceProvider, result *SupplierBalanceAlertScanResult) {
 	for _, provider := range providers {
 		item, _ := s.scanProvider(ctx, provider)
 		result.Providers = append(result.Providers, item)
@@ -122,9 +169,10 @@ func (s *SupplierBalanceAlertService) RunNow(ctx context.Context) (SupplierBalan
 		case SupplierBalanceAlertEventRecovered:
 			result.Recovered++
 		}
+		if item.DepletionTriggered {
+			result.DepletionTriggered++
+		}
 	}
-	result.FinishedAt = time.Now()
-	return result, nil
 }
 
 func (s *SupplierBalanceAlertService) scanProvider(ctx context.Context, provider SupplierBalanceProvider) (SupplierBalanceAlertScanProviderResult, error) {
@@ -140,7 +188,7 @@ func (s *SupplierBalanceAlertService) scanProvider(ctx context.Context, provider
 		result.Message = err.Error()
 		return result, err
 	}
-	if config == nil || !config.Enabled || config.Threshold.LessThanOrEqual(decimal.Zero) {
+	if config == nil || !config.Enabled || (config.Threshold.LessThanOrEqual(decimal.Zero) && !config.DepletionEnabled) {
 		result.Status = SupplierBalanceAlertScanStatusSkip
 		result.Message = "余额预警未启用或阈值为 0"
 		if config != nil {
@@ -180,7 +228,7 @@ func (s *SupplierBalanceAlertService) scanProvider(ctx context.Context, provider
 		result.Message = err.Error()
 		return result, err
 	}
-	isLow := balance.LessThan(config.Threshold)
+	isLow := config.Threshold.GreaterThan(decimal.Zero) && balance.LessThan(config.Threshold)
 	if isLow {
 		result.Status = SupplierBalanceAlertScanStatusOK
 		result.EventType = SupplierBalanceAlertEventLow
@@ -215,12 +263,12 @@ func (s *SupplierBalanceAlertService) scanProvider(ctx context.Context, provider
 				result.Message = dispatchErr.Error()
 			}
 		}
-		return result, nil
+		return s.finishWithDepletion(ctx, provider, config, balance, now, &result)
 	}
 
 	if active == nil {
 		result.Status = SupplierBalanceAlertScanStatusOK
-		return result, nil
+		return s.finishWithDepletion(ctx, provider, config, balance, now, &result)
 	}
 	if err := s.repo.ResolveActiveLowEvent(ctx, active.ID, now, balance); err != nil {
 		result.Status = SupplierBalanceAlertScanStatusError
@@ -252,7 +300,91 @@ func (s *SupplierBalanceAlertService) scanProvider(ctx context.Context, provider
 			result.Message = dispatchErr.Error()
 		}
 	}
-	return result, nil
+	return s.finishWithDepletion(ctx, provider, config, balance, now, &result)
+}
+
+func (s *SupplierBalanceAlertService) finishWithDepletion(ctx context.Context, provider SupplierBalanceProvider, config *SupplierBalanceAlertConfig, balance decimal.Decimal, now time.Time, result *SupplierBalanceAlertScanProviderResult) (SupplierBalanceAlertScanProviderResult, error) {
+	if err := s.scanDepletion(ctx, provider, config, balance, now, result); err != nil && result.Message == "" {
+		result.Message = err.Error()
+	}
+	return *result, nil
+}
+
+// scanDepletion 基于观测窗口内最早的有效余额快照计算消耗速率与预计耗尽时间。
+// 只有「余额下降 >= 最小下降金额」且「按当前速率预计在配置分钟内耗尽」时才生成一次性事件；
+// 该事件与 balance_low 独立，各自走订阅与冷却策略。
+func (s *SupplierBalanceAlertService) scanDepletion(ctx context.Context, provider SupplierBalanceProvider, config *SupplierBalanceAlertConfig, balance decimal.Decimal, now time.Time, result *SupplierBalanceAlertScanProviderResult) error {
+	if s == nil || s.repo == nil || config == nil || !config.DepletionEnabled {
+		return nil
+	}
+	window := time.Duration(config.DepletionWindowSeconds) * time.Second
+	if window < SupplierBalanceAlertMinDepletionWindow {
+		window = SupplierBalanceAlertDefaultDepletionWindow
+	}
+	baseline, err := s.repo.GetBalanceBaseline(ctx, provider.ID, window, now)
+	if err != nil {
+		return err
+	}
+	if baseline == nil || baseline.Balance.LessThanOrEqual(decimal.Zero) {
+		return nil
+	}
+	elapsed := now.Sub(baseline.CapturedAt)
+	if elapsed < SupplierBalanceAlertMinDepletionWindow {
+		return nil
+	}
+	drop := baseline.Balance.Sub(balance)
+	minDrop := config.DepletionMinDrop
+	if minDrop.IsNegative() {
+		minDrop, _ = decimal.NewFromString(SupplierBalanceAlertDefaultDepletionMinDrop)
+	}
+	if drop.LessThanOrEqual(decimal.Zero) || drop.LessThan(minDrop) {
+		return nil
+	}
+	elapsedMinutes := decimal.NewFromFloat(elapsed.Minutes())
+	burnRatePerMinute := drop.Div(elapsedMinutes)
+	eta := decimal.Zero
+	if balance.GreaterThan(decimal.Zero) {
+		eta = balance.Div(burnRatePerMinute)
+		if eta.GreaterThan(decimal.NewFromInt(int64(config.DepletionMinutes))) {
+			return nil
+		}
+	}
+
+	etaRounded := eta.Round(2)
+	burnRatePerHour := burnRatePerMinute.Mul(decimal.NewFromInt(60)).Round(4)
+	windowSeconds := int(window / time.Second)
+	event := SupplierBalanceAlertEvent{
+		ProviderID:          provider.ID,
+		ProviderCode:        firstNonEmptySupplierText(provider.Code, config.ProviderCode),
+		ProviderName:        firstNonEmptySupplierText(provider.Name, config.ProviderName),
+		EventType:           SupplierBalanceAlertEventDepletionExpected,
+		Status:              SupplierBalanceAlertEventResolved,
+		Balance:             balance,
+		Threshold:           decimal.NewFromInt(int64(config.DepletionMinutes)),
+		Cooldown:            supplierBalanceAlertCooldown(config),
+		ObservedAt:          now,
+		ResolvedAt:          &now,
+		LastSeenAt:          now,
+		DepletionETAMinutes: &etaRounded,
+		BurnRatePerHour:     &burnRatePerHour,
+		WindowSeconds:       &windowSeconds,
+	}
+	if err := s.repo.CreateEvent(ctx, &event); err != nil {
+		return err
+	}
+	result.DepletionTriggered = true
+	if result.EventType == "" {
+		result.EventType = SupplierBalanceAlertEventDepletionExpected
+	}
+	if s.dispatcher != nil {
+		if dispatchErr := s.dispatcher.Dispatch(ctx, event); dispatchErr != nil {
+			if result.Message != "" {
+				result.Message += "; "
+			}
+			result.Message += dispatchErr.Error()
+		}
+	}
+	return nil
 }
 
 func supplierBalanceAlertCooldown(config *SupplierBalanceAlertConfig) time.Duration {

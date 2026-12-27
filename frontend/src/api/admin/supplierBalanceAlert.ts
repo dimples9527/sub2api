@@ -1,7 +1,7 @@
 import { apiClient } from '../client'
 import type { BasePaginationResponse } from '@/types'
 
-export type SupplierBalanceAlertEventType = 'balance_low' | 'balance_recovered'
+export type SupplierBalanceAlertEventType = 'balance_low' | 'balance_recovered' | 'balance_depletion_expected'
 export type SupplierBalanceAlertEventStatus = 'active' | 'resolved'
 export type SupplierBalanceAlertScanStatus = 'never' | 'ok' | 'skipped' | 'error'
 
@@ -15,6 +15,10 @@ export interface SupplierBalanceAlertConfig {
   enabled: boolean
   threshold: string
   cooldown_seconds: number
+  depletion_enabled: boolean
+  depletion_window_seconds: number
+  depletion_minutes: number
+  depletion_min_drop: string
   last_scan_at?: string
   last_balance?: string
   last_scan_status: SupplierBalanceAlertScanStatus | string
@@ -27,6 +31,10 @@ export interface SupplierBalanceAlertConfigInput {
   enabled: boolean
   threshold: string
   cooldown_seconds: number
+  depletion_enabled?: boolean
+  depletion_window_seconds?: number
+  depletion_minutes?: number
+  depletion_min_drop?: string
 }
 
 export interface SupplierBalanceAlertEvent {
@@ -39,6 +47,9 @@ export interface SupplierBalanceAlertEvent {
   status: SupplierBalanceAlertEventStatus | string
   balance: string
   threshold: string
+  depletion_eta_minutes?: string
+  burn_rate_per_hour?: string
+  window_seconds?: number
   observed_at: string
   resolved_at?: string
   last_seen_at: string
@@ -70,6 +81,7 @@ export interface SupplierBalanceAlertScanResult {
   skipped: number
   triggered: number
   recovered: number
+  depletion_triggered: number
   failed: number
   providers: SupplierBalanceAlertScanProviderResult[]
 }

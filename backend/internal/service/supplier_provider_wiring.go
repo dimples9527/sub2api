@@ -46,6 +46,7 @@ func ProvideSupplierProviderSyncService(
 	costReviewService *SupplierProviderCostReviewService,
 	costAlertHandler SupplierCostAlertHandler,
 	groupChangeNotifier SupplierGroupChangeNotifier,
+	balanceAlertTrigger SupplierBalanceAlertTrigger,
 ) *SupplierProviderSyncService {
 	svc := NewSupplierProviderSyncService(providerRepo, dataRepo, remote, encryptor, syncLock, rechargeRepo)
 	svc.SetGroupMatcher(groupMatcher)
@@ -54,6 +55,7 @@ func ProvideSupplierProviderSyncService(
 	svc.SetCostReviewService(costReviewService)
 	svc.SetCostAlertHandler(costAlertHandler)
 	svc.SetGroupChangeNotifier(groupChangeNotifier)
+	svc.SetBalanceAlertTrigger(balanceAlertTrigger)
 	return svc
 }
 

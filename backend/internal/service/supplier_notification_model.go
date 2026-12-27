@@ -181,7 +181,11 @@ type SupplierNotificationEventPayload struct {
 	AccountID   int64  `json:"account_id,omitempty"`
 	AccountName string `json:"account_name,omitempty"`
 	UpstreamKey string `json:"upstream_key,omitempty"`
-	Test        bool   `json:"test,omitempty"`
+	// 以下三项只服务于「余额预计耗尽」事件：给出消耗速率、预计耗尽分钟数与观测窗口。
+	DepletionETAMinutes *decimal.Decimal `json:"depletion_eta_minutes,omitempty"`
+	BurnRatePerHour     *decimal.Decimal `json:"burn_rate_per_hour,omitempty"`
+	WindowSeconds       *int             `json:"window_seconds,omitempty"`
+	Test                bool             `json:"test,omitempty"`
 }
 
 // SupplierGroupAccountAbnormalAccount 是「分组账号异常」通知里的单个账号摘要。

@@ -366,6 +366,7 @@ func (d *SupplierNotificationDispatcher) DispatchModelDegradationAlert(ctx conte
 // 新增类型时必须同步更新迁移中订阅、投递、冷却三张表的 event_type 约束。
 var supportedSupplierNotificationEventTypes = []string{
 	SupplierBalanceAlertEventLow, SupplierBalanceAlertEventRecovered,
+	SupplierBalanceAlertEventDepletionExpected,
 	SupplierCostAlertEventOverrun, SupplierCostAlertEventRecovered,
 	SupplierAccountCostAlertEventOverrun, SupplierAccountCostAlertEventRecovered,
 	SupplierGroupChangeEventType, SupplierGroupAccountAbnormalEventType,
@@ -403,9 +404,12 @@ func supplierNotificationPayloadFromEvent(event SupplierBalanceAlertEvent) Suppl
 		Threshold:    event.Threshold,
 		ObservedAt:   observedAt,
 		ResolvedAt:   event.ResolvedAt,
-		AccountID:    event.AccountID,
-		AccountName:  event.AccountName,
-		UpstreamKey:  event.UpstreamKey,
+		AccountID:           event.AccountID,
+		AccountName:         event.AccountName,
+		UpstreamKey:         event.UpstreamKey,
+		DepletionETAMinutes: event.DepletionETAMinutes,
+		BurnRatePerHour:     event.BurnRatePerHour,
+		WindowSeconds:       event.WindowSeconds,
 	}
 }
 

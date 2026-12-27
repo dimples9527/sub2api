@@ -55,12 +55,16 @@ func (r *supplierBalanceAlertDeleteRepoStub) GetConfig(context.Context, int64) (
 	return nil, nil
 }
 
-func (r *supplierBalanceAlertDeleteRepoStub) UpsertConfig(context.Context, int64, bool, decimal.Decimal, int) (*service.SupplierBalanceAlertConfig, error) {
+func (r *supplierBalanceAlertDeleteRepoStub) UpsertConfig(context.Context, int64, service.SupplierBalanceAlertConfigInput) (*service.SupplierBalanceAlertConfig, error) {
 	return nil, nil
 }
 
 func (r *supplierBalanceAlertDeleteRepoStub) UpdateScanState(context.Context, int64, time.Time, *decimal.Decimal, string, string) error {
 	return nil
+}
+
+func (r *supplierBalanceAlertDeleteRepoStub) GetBalanceBaseline(context.Context, int64, time.Duration, time.Time) (*service.SupplierBalanceSnapshot, error) {
+	return nil, nil
 }
 
 func (r *supplierBalanceAlertDeleteRepoStub) GetActiveLowEvent(context.Context, int64) (*service.SupplierBalanceAlertEvent, error) {

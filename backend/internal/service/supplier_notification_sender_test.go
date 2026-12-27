@@ -207,3 +207,30 @@ func TestSupplierNotificationMessageIncludesModelDegradationAlertFields(t *testi
 	})
 	require.Contains(t, email, "Subject: [定时测试] 定时鹈鹕测试告警")
 }
+
+func TestSupplierNotificationMessageDepletionExpected(t *testing.T) {
+	eta := decimal.RequireFromString("3.33")
+	rate := decimal.NewFromInt(180)
+	window := 1800
+	message := supplierNotificationMessage(SupplierNotificationEventPayload{
+		ProviderName:        "Claude 供应商",
+		EventType:           SupplierBalanceAlertEventDepletionExpected,
+		Balance:             decimal.NewFromInt(10),
+		Threshold:           decimal.NewFromInt(60),
+		DepletionETAMinutes: &eta,
+		BurnRatePerHour:     &rate,
+		WindowSeconds:       &window,
+		ObservedAt:          time.Now(),
+	})
+	for _, expected := range []string{
+		"类型: 余额预计耗尽",
+		"供应商: Claude 供应商",
+		"当前余额: 10",
+		"消耗速率: 180 /小时",
+		"观测窗口: 30 分钟",
+		"预计耗尽: 3.33 分钟",
+		"告警阈值: 60 分钟内",
+	} {
+		require.Contains(t, message, expected)
+	}
+}

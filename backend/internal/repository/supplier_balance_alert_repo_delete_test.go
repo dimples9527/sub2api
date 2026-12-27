@@ -76,9 +76,11 @@ func TestSupplierBalanceAlertRepositoryListConfigsExcludesDeletedProviders(t *te
 			"id", "provider_id", "provider_code", "provider_name", "provider_type", "provider_enabled",
 			"enabled", "threshold", "cooldown_seconds", "last_scan_at", "last_balance", "last_scan_status",
 			"last_scan_error", "created_at", "updated_at",
+			"depletion_enabled", "depletion_window_seconds", "depletion_minutes", "depletion_min_drop",
 		}).AddRow(
 			int64(0), int64(7), "active-provider", "Active Provider", "custom", true,
 			false, "0", 3600, nil, nil, "never", "", now, now,
+			false, 1800, 60, "1",
 		))
 
 	repo := &supplierBalanceAlertRepository{db: db}

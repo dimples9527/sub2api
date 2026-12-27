@@ -503,6 +503,29 @@ type SupplierProviderSyncService struct {
 	costReviewService   *SupplierProviderCostReviewService
 	costAlertHandler    SupplierCostAlertHandler
 	groupChangeNotifier SupplierGroupChangeNotifier
+	balanceAlertTrigger SupplierBalanceAlertTrigger
+}
+
+// SupplierBalanceAlertTrigger 在余额快照写入后立刻检查单个供应商的余额预警。
+// 由 SupplierBalanceAlertService 实现，避免轮询等待 15 分钟固定扫描间隔。
+type SupplierBalanceAlertTrigger interface {
+	RunForProvider(ctx context.Context, providerID int64) (SupplierBalanceAlertScanProviderResult, error)
+}
+
+// SetBalanceAlertTrigger 注入余额同步后的即时预警触发器；预警属于旁路能力，不会阻断同步。
+func (s *SupplierProviderSyncService) SetBalanceAlertTrigger(trigger SupplierBalanceAlertTrigger) {
+	if s != nil {
+		s.balanceAlertTrigger = trigger
+	}
+}
+
+func (s *SupplierProviderSyncService) triggerBalanceAlert(ctx context.Context, providerID int64) {
+	if s == nil || s.balanceAlertTrigger == nil {
+		return
+	}
+	if _, err := s.balanceAlertTrigger.RunForProvider(ctx, providerID); err != nil {
+		logger.LegacyPrintf("supplier_balance_alert", "provider_id=%d trigger failed: %v", providerID, err)
+	}
 }
 
 func (s *SupplierProviderSyncService) SetGroupMatcher(matcher SupplierProviderGroupAutoMatcher) {
@@ -1818,6 +1841,7 @@ func (s *SupplierProviderSyncService) executeStage(ctx context.Context, provider
 			return supplierSyncStageExecution{}, err
 		}
 		SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePersist, "余额数据写入完成")
+		s.triggerBalanceAlert(ctx, provider.ID)
 		return supplierSyncStageExecution{Counts: SupplierSyncCounts{CheckedCount: 1, UpdatedCount: 1}}, nil
 	default:
 		SupplierSyncProgressFail(ctx, SupplierSyncProgressStageError, ErrSupplierProviderInvalid)

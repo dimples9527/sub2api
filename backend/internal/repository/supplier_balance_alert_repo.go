@@ -25,7 +25,11 @@ SELECT COALESCE(c.id, 0), p.id, p.code, p.name, p.provider_type, p.enabled,
        COALESCE(c.enabled, FALSE), COALESCE(c.threshold, 0::numeric),
        COALESCE(c.cooldown_seconds, 3600), c.last_scan_at, c.last_balance,
        COALESCE(c.last_scan_status, 'never'), COALESCE(c.last_scan_error, ''),
-       COALESCE(c.created_at, p.created_at), COALESCE(c.updated_at, p.updated_at)
+       COALESCE(c.created_at, p.created_at), COALESCE(c.updated_at, p.updated_at),
+       COALESCE(c.depletion_enabled, FALSE),
+       COALESCE(c.depletion_window_seconds, 1800),
+       COALESCE(c.depletion_minutes, 60),
+       COALESCE(c.depletion_min_drop, 1::numeric)
 FROM supplier_providers p
 LEFT JOIN supplier_balance_alert_configs c ON c.provider_id = p.id
 WHERE p.deleted_at IS NULL`
@@ -68,22 +72,81 @@ func (r *supplierBalanceAlertRepository) GetConfig(ctx context.Context, provider
 	return &item, nil
 }
 
-func (r *supplierBalanceAlertRepository) UpsertConfig(ctx context.Context, providerID int64, enabled bool, threshold decimal.Decimal, cooldownSeconds int) (*service.SupplierBalanceAlertConfig, error) {
+func (r *supplierBalanceAlertRepository) UpsertConfig(ctx context.Context, providerID int64, input service.SupplierBalanceAlertConfigInput) (*service.SupplierBalanceAlertConfig, error) {
+	threshold, err := decimal.NewFromString(strings.TrimSpace(input.Threshold))
+	if err != nil || threshold.IsNegative() {
+		return nil, service.ErrSupplierBalanceAlertInvalid
+	}
+	cooldownSeconds := input.CooldownSeconds
 	if cooldownSeconds <= 0 {
 		cooldownSeconds = int(service.SupplierBalanceAlertDefaultCooldown / time.Second)
 	}
-	_, err := r.db.ExecContext(ctx, `
-INSERT INTO supplier_balance_alert_configs (provider_id, enabled, threshold, cooldown_seconds)
-VALUES ($1, $2, $3, $4)
+	windowSeconds := input.DepletionWindowSeconds
+	if windowSeconds <= 0 {
+		windowSeconds = int(service.SupplierBalanceAlertDefaultDepletionWindow / time.Second)
+	}
+	depletionMinutes := input.DepletionMinutes
+	if depletionMinutes <= 0 {
+		depletionMinutes = service.SupplierBalanceAlertDefaultDepletionMinutes
+	}
+	minDropRaw := strings.TrimSpace(input.DepletionMinDrop)
+	if minDropRaw == "" {
+		minDropRaw = service.SupplierBalanceAlertDefaultDepletionMinDrop
+	}
+	minDrop, err := decimal.NewFromString(minDropRaw)
+	if err != nil || minDrop.IsNegative() {
+		return nil, service.ErrSupplierBalanceAlertInvalid
+	}
+	_, err = r.db.ExecContext(ctx, `
+INSERT INTO supplier_balance_alert_configs (
+  provider_id, enabled, threshold, cooldown_seconds,
+  depletion_enabled, depletion_window_seconds, depletion_minutes, depletion_min_drop
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (provider_id) DO UPDATE SET
   enabled = EXCLUDED.enabled,
   threshold = EXCLUDED.threshold,
   cooldown_seconds = EXCLUDED.cooldown_seconds,
-  updated_at = NOW()`, providerID, enabled, threshold.String(), cooldownSeconds)
+  depletion_enabled = EXCLUDED.depletion_enabled,
+  depletion_window_seconds = EXCLUDED.depletion_window_seconds,
+  depletion_minutes = EXCLUDED.depletion_minutes,
+  depletion_min_drop = EXCLUDED.depletion_min_drop,
+  updated_at = NOW()`, providerID, input.Enabled, threshold.String(), cooldownSeconds,
+		input.DepletionEnabled, windowSeconds, depletionMinutes, minDrop.String())
 	if err != nil {
 		return nil, fmt.Errorf("保存供应商余额预警配置失败: %w", err)
 	}
 	return r.GetConfig(ctx, providerID)
+}
+
+// GetBalanceBaseline 返回观测窗口内最早的一条有效余额快照。
+// 仅认 current_balance > 0 的记录：余额与成本快照共用一张表，成本快照会写 0 余额。
+func (r *supplierBalanceAlertRepository) GetBalanceBaseline(ctx context.Context, providerID int64, window time.Duration, now time.Time) (*service.SupplierBalanceSnapshot, error) {
+	if window <= 0 {
+		window = service.SupplierBalanceAlertDefaultDepletionWindow
+	}
+	var balanceRaw string
+	var capturedAt time.Time
+	err := r.db.QueryRowContext(ctx, `
+SELECT current_balance::text, captured_at
+FROM supplier_provider_metric_snapshots
+WHERE provider_id = $1
+  AND current_balance > 0
+  AND captured_at >= $2
+  AND captured_at <= $3
+ORDER BY captured_at ASC, id ASC
+LIMIT 1`, providerID, now.Add(-window), now).Scan(&balanceRaw, &capturedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("查询供应商余额基线快照失败: %w", err)
+	}
+	balance, err := decimal.NewFromString(balanceRaw)
+	if err != nil {
+		return nil, fmt.Errorf("解析供应商余额基线快照失败: %w", err)
+	}
+	return &service.SupplierBalanceSnapshot{Balance: balance, CapturedAt: capturedAt}, nil
 }
 
 func (r *supplierBalanceAlertRepository) UpdateScanState(ctx context.Context, providerID int64, now time.Time, balance *decimal.Decimal, status, message string) error {
@@ -111,7 +174,8 @@ WHERE provider_id = $1`, providerID, now, balanceValue, status, truncateSupplier
 const supplierBalanceAlertEventSelect = `
 SELECT e.id, e.provider_id, p.code, p.name, p.provider_type, e.event_type, e.status,
        e.balance, e.threshold, e.observed_at, e.resolved_at, e.last_seen_at,
-       e.created_at, e.updated_at
+       e.created_at, e.updated_at,
+       e.depletion_eta_minutes, e.burn_rate_per_hour, e.window_seconds
 FROM supplier_balance_alert_events e
 JOIN supplier_providers p ON p.id = e.provider_id`
 
@@ -140,12 +204,21 @@ func (r *supplierBalanceAlertRepository) CreateEvent(ctx context.Context, event 
 	if event.Status == "" {
 		event.Status = service.SupplierBalanceAlertEventActive
 	}
+	var etaValue, burnRateValue any
+	if event.DepletionETAMinutes != nil {
+		etaValue = event.DepletionETAMinutes.String()
+	}
+	if event.BurnRatePerHour != nil {
+		burnRateValue = event.BurnRatePerHour.String()
+	}
 	err := r.db.QueryRowContext(ctx, `
 INSERT INTO supplier_balance_alert_events (
-  provider_id, event_type, status, balance, threshold, observed_at, last_seen_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7)
+  provider_id, event_type, status, balance, threshold, observed_at, last_seen_at,
+  depletion_eta_minutes, burn_rate_per_hour, window_seconds
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id, created_at, updated_at`, event.ProviderID, event.EventType, event.Status,
-		event.Balance.String(), event.Threshold.String(), event.ObservedAt, event.LastSeenAt).
+		event.Balance.String(), event.Threshold.String(), event.ObservedAt, event.LastSeenAt,
+		etaValue, burnRateValue, event.WindowSeconds).
 		Scan(&event.ID, &event.CreatedAt, &event.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("创建供应商余额预警事件失败: %w", err)
@@ -272,13 +345,14 @@ type supplierBalanceAlertScanner interface {
 
 func scanSupplierBalanceAlertConfig(scanner supplierBalanceAlertScanner) (service.SupplierBalanceAlertConfig, error) {
 	var item service.SupplierBalanceAlertConfig
-	var thresholdRaw, balanceRaw sql.NullString
+	var thresholdRaw, balanceRaw, minDropRaw sql.NullString
 	var lastScanAt sql.NullTime
 	var providerEnabled bool
 	if err := scanner.Scan(
 		&item.ID, &item.ProviderID, &item.ProviderCode, &item.ProviderName, &item.ProviderType,
 		&providerEnabled, &item.Enabled, &thresholdRaw, &item.CooldownSeconds, &lastScanAt,
 		&balanceRaw, &item.LastScanStatus, &item.LastScanError, &item.CreatedAt, &item.UpdatedAt,
+		&item.DepletionEnabled, &item.DepletionWindowSeconds, &item.DepletionMinutes, &minDropRaw,
 	); err != nil {
 		return item, err
 	}
@@ -288,6 +362,16 @@ func scanSupplierBalanceAlertConfig(scanner supplierBalanceAlertScanner) (servic
 		item.CooldownSeconds = int(service.SupplierBalanceAlertDefaultCooldown / time.Second)
 	}
 	item.Cooldown = time.Duration(item.CooldownSeconds) * time.Second
+	if item.DepletionWindowSeconds <= 0 {
+		item.DepletionWindowSeconds = int(service.SupplierBalanceAlertDefaultDepletionWindow / time.Second)
+	}
+	if item.DepletionMinutes <= 0 {
+		item.DepletionMinutes = service.SupplierBalanceAlertDefaultDepletionMinutes
+	}
+	item.DepletionMinDrop = parseSupplierNotificationDecimal(minDropRaw.String)
+	if minDropRaw.String == "" {
+		item.DepletionMinDrop, _ = decimal.NewFromString(service.SupplierBalanceAlertDefaultDepletionMinDrop)
+	}
 	if lastScanAt.Valid {
 		item.LastScanAt = &lastScanAt.Time
 	}
@@ -300,16 +384,30 @@ func scanSupplierBalanceAlertConfig(scanner supplierBalanceAlertScanner) (servic
 
 func scanSupplierBalanceAlertEvent(scanner supplierBalanceAlertScanner) (service.SupplierBalanceAlertEvent, error) {
 	var item service.SupplierBalanceAlertEvent
-	var balanceRaw, thresholdRaw sql.NullString
+	var balanceRaw, thresholdRaw, etaRaw, burnRateRaw sql.NullString
+	var windowSeconds sql.NullInt64
 	if err := scanner.Scan(
 		&item.ID, &item.ProviderID, &item.ProviderCode, &item.ProviderName, &item.ProviderType, &item.EventType,
 		&item.Status, &balanceRaw, &thresholdRaw, &item.ObservedAt, &item.ResolvedAt,
 		&item.LastSeenAt, &item.CreatedAt, &item.UpdatedAt,
+		&etaRaw, &burnRateRaw, &windowSeconds,
 	); err != nil {
 		return item, err
 	}
 	item.Balance = parseSupplierNotificationDecimal(balanceRaw.String)
 	item.Threshold = parseSupplierNotificationDecimal(thresholdRaw.String)
+	if etaRaw.Valid {
+		value := parseSupplierNotificationDecimal(etaRaw.String)
+		item.DepletionETAMinutes = &value
+	}
+	if burnRateRaw.Valid {
+		value := parseSupplierNotificationDecimal(burnRateRaw.String)
+		item.BurnRatePerHour = &value
+	}
+	if windowSeconds.Valid {
+		value := int(windowSeconds.Int64)
+		item.WindowSeconds = &value
+	}
 	return item, nil
 }
 

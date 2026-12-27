@@ -14,6 +14,7 @@ type supplierBalanceAlertRepoStub struct {
 	active    map[int64]*SupplierBalanceAlertEvent
 	events    []SupplierBalanceAlertEvent
 	states    map[int64]supplierBalanceAlertState
+	baselines map[int64]*SupplierBalanceSnapshot
 	nextEvent int64
 	deletedID int64
 	deleteErr error
@@ -45,14 +46,37 @@ func (r *supplierBalanceAlertRepoStub) GetConfig(_ context.Context, providerID i
 	}
 	return &item, nil
 }
-func (r *supplierBalanceAlertRepoStub) UpsertConfig(_ context.Context, providerID int64, enabled bool, threshold decimal.Decimal, cooldownSeconds int) (*SupplierBalanceAlertConfig, error) {
-	item := SupplierBalanceAlertConfig{ProviderID: providerID, Enabled: enabled, Threshold: threshold, CooldownSeconds: cooldownSeconds}
+func (r *supplierBalanceAlertRepoStub) UpsertConfig(_ context.Context, providerID int64, input SupplierBalanceAlertConfigInput) (*SupplierBalanceAlertConfig, error) {
+	threshold, err := decimal.NewFromString(input.Threshold)
+	if err != nil {
+		return nil, ErrSupplierBalanceAlertInvalid
+	}
+	minDrop, err := decimal.NewFromString(input.DepletionMinDrop)
+	if err != nil {
+		return nil, ErrSupplierBalanceAlertInvalid
+	}
+	item := SupplierBalanceAlertConfig{
+		ProviderID:             providerID,
+		Enabled:                input.Enabled,
+		Threshold:              threshold,
+		CooldownSeconds:        input.CooldownSeconds,
+		DepletionEnabled:       input.DepletionEnabled,
+		DepletionWindowSeconds: input.DepletionWindowSeconds,
+		DepletionMinutes:       input.DepletionMinutes,
+		DepletionMinDrop:       minDrop,
+	}
+	if r.configs == nil {
+		r.configs = make(map[int64]SupplierBalanceAlertConfig)
+	}
 	r.configs[providerID] = item
 	return &item, nil
 }
 func (r *supplierBalanceAlertRepoStub) UpdateScanState(_ context.Context, providerID int64, now time.Time, balance *decimal.Decimal, status, message string) error {
 	r.states[providerID] = supplierBalanceAlertState{now: now, balance: balance, status: status, message: message}
 	return nil
+}
+func (r *supplierBalanceAlertRepoStub) GetBalanceBaseline(_ context.Context, providerID int64, _ time.Duration, _ time.Time) (*SupplierBalanceSnapshot, error) {
+	return r.baselines[providerID], nil
 }
 func (r *supplierBalanceAlertRepoStub) GetActiveLowEvent(_ context.Context, providerID int64) (*SupplierBalanceAlertEvent, error) {
 	item := r.active[providerID]
@@ -353,5 +377,178 @@ func TestSupplierBalanceAlertServiceSkipsProviderWithoutLocalBalance(t *testing.
 	}
 	if repo.states[7].message != "暂无本地余额数据" {
 		t.Fatalf("scan state message = %q, want 暂无本地余额数据", repo.states[7].message)
+	}
+}
+
+func supplierDepletionTestFixture(balance decimal.Decimal) (*supplierBalanceAlertRepoStub, *supplierBalanceSourceStub, *supplierBalanceDispatcherStub) {
+	syncedAt := supplierBalanceAlertTestSyncTime()
+	repo := &supplierBalanceAlertRepoStub{
+		configs: map[int64]SupplierBalanceAlertConfig{
+			1: {
+				ProviderID:             1,
+				ProviderName:           "Claude 供应商",
+				Enabled:                true,
+				Threshold:              decimal.Zero,
+				CooldownSeconds:        3600,
+				DepletionEnabled:       true,
+				DepletionWindowSeconds: 1800,
+				DepletionMinutes:       60,
+				DepletionMinDrop:       decimal.NewFromInt(1),
+			},
+		},
+		active:  make(map[int64]*SupplierBalanceAlertEvent),
+		states:  make(map[int64]supplierBalanceAlertState),
+		events:  make([]SupplierBalanceAlertEvent, 0),
+		baselines: map[int64]*SupplierBalanceSnapshot{
+			1: {Balance: decimal.NewFromInt(100), CapturedAt: time.Now().Add(-30 * time.Minute)},
+		},
+	}
+	source := &supplierBalanceSourceStub{
+		providers: []SupplierBalanceProvider{{ID: 1, Name: "Claude 供应商", LastSyncAt: syncedAt}},
+		balances:  map[int64]decimal.Decimal{1: balance},
+		errors:    make(map[int64]error),
+	}
+	dispatcher := &supplierBalanceDispatcherStub{}
+	return repo, source, dispatcher
+}
+
+func findEventsByType(events []SupplierBalanceAlertEvent, eventType string) []SupplierBalanceAlertEvent {
+	found := make([]SupplierBalanceAlertEvent, 0)
+	for _, event := range events {
+		if event.EventType == eventType {
+			found = append(found, event)
+		}
+	}
+	return found
+}
+
+func TestSupplierBalanceAlertServiceTriggersDepletionExpected(t *testing.T) {
+	repo, source, dispatcher := supplierDepletionTestFixture(decimal.NewFromInt(10))
+	now := time.Now()
+	svc := NewSupplierBalanceAlertService(repo, source, dispatcher)
+
+	result, err := svc.RunNow(context.Background())
+	if err != nil {
+		t.Fatalf("RunNow returned error: %v", err)
+	}
+	if result.DepletionTriggered != 1 || result.Triggered != 0 {
+		t.Fatalf("depletion/triggered = %d/%d, want 1/0", result.DepletionTriggered, result.Triggered)
+	}
+	events := findEventsByType(repo.events, SupplierBalanceAlertEventDepletionExpected)
+	if len(events) != 1 {
+		t.Fatalf("depletion events = %d, want 1", len(events))
+	}
+	event := events[0]
+	if event.Status != SupplierBalanceAlertEventResolved {
+		t.Fatalf("event status = %q, want resolved", event.Status)
+	}
+	if !event.Balance.Equal(decimal.NewFromInt(10)) || !event.Threshold.Equal(decimal.NewFromInt(60)) {
+		t.Fatalf("balance/threshold = %s/%s, want 10/60", event.Balance, event.Threshold)
+	}
+	if event.DepletionETAMinutes == nil || !event.DepletionETAMinutes.Equal(decimal.RequireFromString("3.33")) {
+		t.Fatalf("eta minutes = %v, want 3.33", event.DepletionETAMinutes)
+	}
+	if event.BurnRatePerHour == nil || !event.BurnRatePerHour.Equal(decimal.NewFromInt(180)) {
+		t.Fatalf("burn rate = %v, want 180", event.BurnRatePerHour)
+	}
+	if len(dispatcher.events) != 1 || dispatcher.events[0].EventType != SupplierBalanceAlertEventDepletionExpected {
+		t.Fatalf("dispatcher events = %+v, want 1 depletion event", dispatcher.events)
+	}
+	if now.Sub(event.ObservedAt) > time.Minute {
+		t.Fatalf("observed at = %v, want near now", event.ObservedAt)
+	}
+}
+
+func TestSupplierBalanceAlertServiceSkipsDepletionWhenTooSlow(t *testing.T) {
+	repo, source, dispatcher := supplierDepletionTestFixture(decimal.NewFromInt(90))
+	svc := NewSupplierBalanceAlertService(repo, source, dispatcher)
+
+	result, err := svc.RunNow(context.Background())
+	if err != nil {
+		t.Fatalf("RunNow returned error: %v", err)
+	}
+	if result.DepletionTriggered != 0 || len(repo.events) != 0 || len(dispatcher.events) != 0 {
+		t.Fatalf("expected no depletion event, result=%+v events=%+v", result, repo.events)
+	}
+}
+
+func TestSupplierBalanceAlertServiceSkipsDepletionWithoutBaseline(t *testing.T) {
+	repo, source, dispatcher := supplierDepletionTestFixture(decimal.NewFromInt(10))
+	repo.baselines = nil
+	svc := NewSupplierBalanceAlertService(repo, source, dispatcher)
+
+	result, err := svc.RunNow(context.Background())
+	if err != nil {
+		t.Fatalf("RunNow returned error: %v", err)
+	}
+	if result.DepletionTriggered != 0 || len(repo.events) != 0 {
+		t.Fatalf("expected no depletion event without baseline, result=%+v", result)
+	}
+}
+
+func TestSupplierBalanceAlertServiceDepletionAlongsideLowBalance(t *testing.T) {
+	repo, source, dispatcher := supplierDepletionTestFixture(decimal.NewFromInt(10))
+	repo.configs[1] = SupplierBalanceAlertConfig{
+		ProviderID:             1,
+		ProviderName:           "Claude 供应商",
+		Enabled:                true,
+		Threshold:              decimal.NewFromInt(20),
+		CooldownSeconds:        3600,
+		DepletionEnabled:       true,
+		DepletionWindowSeconds: 1800,
+		DepletionMinutes:       60,
+		DepletionMinDrop:       decimal.NewFromInt(1),
+	}
+	svc := NewSupplierBalanceAlertService(repo, source, dispatcher)
+
+	result, err := svc.RunNow(context.Background())
+	if err != nil {
+		t.Fatalf("RunNow returned error: %v", err)
+	}
+	if result.Triggered != 1 || result.DepletionTriggered != 1 || len(dispatcher.events) != 2 {
+		t.Fatalf("triggered/depletion/dispatched = %d/%d/%d, want 1/1/2", result.Triggered, result.DepletionTriggered, len(dispatcher.events))
+	}
+}
+
+func TestSupplierBalanceAlertServiceRunForProviderChecksOnlyTarget(t *testing.T) {
+	syncedAt := supplierBalanceAlertTestSyncTime()
+	repo := &supplierBalanceAlertRepoStub{
+		configs: map[int64]SupplierBalanceAlertConfig{
+			1: {
+				ProviderID: 1, Enabled: true, DepletionEnabled: true,
+				DepletionWindowSeconds: 1800, DepletionMinutes: 60, DepletionMinDrop: decimal.NewFromInt(1),
+				CooldownSeconds: 3600,
+			},
+			2: {
+				ProviderID: 2, Enabled: true, Threshold: decimal.NewFromInt(50), CooldownSeconds: 3600,
+			},
+		},
+		active:  make(map[int64]*SupplierBalanceAlertEvent),
+		states:  make(map[int64]supplierBalanceAlertState),
+		events:  make([]SupplierBalanceAlertEvent, 0),
+		baselines: map[int64]*SupplierBalanceSnapshot{
+			1: {Balance: decimal.NewFromInt(100), CapturedAt: time.Now().Add(-30 * time.Minute)},
+		},
+	}
+	source := &supplierBalanceSourceStub{
+		providers: []SupplierBalanceProvider{
+			{ID: 1, Name: "供应商一", LastSyncAt: syncedAt},
+			{ID: 2, Name: "供应商二", LastSyncAt: syncedAt},
+		},
+		balances: map[int64]decimal.Decimal{1: decimal.NewFromInt(10), 2: decimal.NewFromInt(5)},
+		errors:   make(map[int64]error),
+	}
+	dispatcher := &supplierBalanceDispatcherStub{}
+	svc := NewSupplierBalanceAlertService(repo, source, dispatcher)
+
+	item, err := svc.RunForProvider(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("RunForProvider returned error: %v", err)
+	}
+	if item.EventType != SupplierBalanceAlertEventDepletionExpected {
+		t.Fatalf("event type = %q, want %q", item.EventType, SupplierBalanceAlertEventDepletionExpected)
+	}
+	if len(repo.states) != 1 || repo.states[1].status != SupplierBalanceAlertScanStatusOK {
+		t.Fatalf("states = %+v, want only provider 1 checked", repo.states)
 	}
 }

@@ -273,6 +273,7 @@ const channelTypeOptions: SelectOption[] = [
 const eventTypeOptions: SelectOption[] = [
   { value: 'balance_low', label: '余额不足' },
   { value: 'balance_recovered', label: '余额恢复' },
+  { value: 'balance_depletion_expected', label: '余额预计耗尽' },
   { value: 'cost_overrun', label: '成本超额' },
   { value: 'cost_recovered', label: '成本恢复' },
   { value: 'account_cost_overrun', label: '账号成本超额' },
@@ -727,7 +728,7 @@ function asPositiveNumber(value: string | number | boolean | null): number | und
 }
 
 function asEventType(value: string | number | boolean | null): SupplierNotificationEventType | undefined {
-  return value === 'balance_low' || value === 'balance_recovered' || value === 'cost_overrun' || value === 'cost_recovered' || value === 'account_cost_overrun' || value === 'account_cost_recovered' || value === 'group_changed' || value === 'group_account_abnormal' || value === 'model_degradation_alert' ? value : undefined
+  return value === 'balance_low' || value === 'balance_recovered' || value === 'balance_depletion_expected' || value === 'cost_overrun' || value === 'cost_recovered' || value === 'account_cost_overrun' || value === 'account_cost_recovered' || value === 'group_changed' || value === 'group_account_abnormal' || value === 'model_degradation_alert' ? value : undefined
 }
 
 function asDeliveryStatus(value: string | number | boolean | null): SupplierNotificationDeliveryStatus | undefined {
@@ -782,6 +783,7 @@ function channelTypeLabel(channelType: string): string {
 
 function eventTypeLabel(eventType: string): string {
   if (eventType === 'balance_recovered') return '余额恢复'
+  if (eventType === 'balance_depletion_expected') return '余额预计耗尽'
   if (eventType === 'cost_overrun') return '成本超额'
   if (eventType === 'cost_recovered') return '成本恢复'
   if (eventType === 'account_cost_overrun') return '账号成本超额'

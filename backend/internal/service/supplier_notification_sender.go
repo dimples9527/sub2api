@@ -320,6 +320,8 @@ func supplierNotificationEventTypeText(eventType string) string {
 	switch eventType {
 	case SupplierBalanceAlertEventRecovered:
 		return "余额恢复"
+	case SupplierBalanceAlertEventDepletionExpected:
+		return "余额预计耗尽"
 	case SupplierCostAlertEventOverrun:
 		return "成本超额"
 	case SupplierCostAlertEventRecovered:
@@ -356,6 +358,21 @@ func supplierNotificationMessage(payload SupplierNotificationEventPayload) strin
 		"供应商: " + payload.ProviderName,
 	}
 	switch payload.EventType {
+	case SupplierBalanceAlertEventDepletionExpected:
+		lines = append(lines, "当前余额: "+payload.Balance.String())
+		if payload.BurnRatePerHour != nil {
+			lines = append(lines, "消耗速率: "+payload.BurnRatePerHour.String()+" /小时")
+		}
+		if payload.WindowSeconds != nil && *payload.WindowSeconds > 0 {
+			lines = append(lines, fmt.Sprintf("观测窗口: %d 分钟", *payload.WindowSeconds/60))
+		}
+		etaText := "未知"
+		if payload.DepletionETAMinutes != nil {
+			etaText = payload.DepletionETAMinutes.String() + " 分钟"
+		}
+		lines = append(lines,
+			"预计耗尽: "+etaText,
+			"告警阈值: "+payload.Threshold.String()+" 分钟内")
 	case SupplierCostAlertEventOverrun, SupplierCostAlertEventRecovered,
 		SupplierAccountCostAlertEventOverrun, SupplierAccountCostAlertEventRecovered:
 		// 账号级事件必须点名账号：只说「某供应商成本超额」，运维还得自己进页面翻。

@@ -37,14 +37,16 @@ func TestNotificationEventTypeConstraintsStayInSync(t *testing.T) {
 	}
 
 	expected := map[string]struct{}{
-		"balance_low":            {},
-		"balance_recovered":      {},
-		"cost_overrun":           {},
-		"cost_recovered":         {},
-		"account_cost_overrun":   {},
-		"account_cost_recovered": {},
-		"group_changed":          {},
-		"group_account_abnormal": {},
+		"balance_low":                {},
+		"balance_recovered":          {},
+		"balance_depletion_expected": {},
+		"cost_overrun":               {},
+		"cost_recovered":             {},
+		"account_cost_overrun":       {},
+		"account_cost_recovered":     {},
+		"group_changed":              {},
+		"group_account_abnormal":     {},
+		"model_degradation_alert":    {},
 	}
 
 	for _, constraint := range []string{

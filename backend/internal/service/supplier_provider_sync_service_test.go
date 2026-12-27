@@ -832,6 +832,30 @@ func TestSupplierProviderSyncServiceTestsEndpointWithoutPersisting(t *testing.T)
 	require.Zero(t, dataRepo.balanceCalls)
 }
 
+type supplierBalanceAlertTriggerStub struct {
+	providerIDs []int64
+}
+
+func (s *supplierBalanceAlertTriggerStub) RunForProvider(_ context.Context, providerID int64) (SupplierBalanceAlertScanProviderResult, error) {
+	s.providerIDs = append(s.providerIDs, providerID)
+	return SupplierBalanceAlertScanProviderResult{ProviderID: providerID}, nil
+}
+
+func TestSupplierProviderSyncServiceTriggersBalanceAlertAfterBalanceWrite(t *testing.T) {
+	providerRepo := &supplierProviderRepoStub{items: []*SupplierProvider{{ID: 42, ProviderType: "sub2api", Enabled: true, PasswordEncrypted: "secret"}}}
+	dataRepo := &supplierProviderDataRepoStub{}
+	remote := &supplierRemoteClientStub{}
+	trigger := &supplierBalanceAlertTriggerStub{}
+	svc := NewSupplierProviderSyncService(providerRepo, dataRepo, remote, supplierEncryptorStub{}, &supplierSyncLockStub{acquired: true})
+	svc.SetBalanceAlertTrigger(trigger)
+
+	_, err := svc.syncStage(context.Background(), providerRepo.items[0], "secret", SupplierSyncScopeBalance, SupplierSyncTriggerManual, false)
+
+	require.NoError(t, err)
+	require.Equal(t, 1, dataRepo.balanceCalls)
+	require.Equal(t, []int64{42}, trigger.providerIDs)
+}
+
 func TestSupplierProviderEndpointAuthFailureIgnoresProbeBlockedForbidden(t *testing.T) {
 	result := SupplierProviderEndpointTestResult{
 		HTTPStatus:      http.StatusForbidden,
