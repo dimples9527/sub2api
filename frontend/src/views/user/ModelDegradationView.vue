@@ -770,7 +770,7 @@
                         type="button"
                         :title="t(run.deleted_at ? 'modelDegradation.history.restoreRun' : 'modelDegradation.history.deleteRun')"
                         :aria-label="t(run.deleted_at ? 'modelDegradation.history.restoreRun' : 'modelDegradation.history.deleteRun')"
-                        @click.stop="toggleRunDeleted(run)"
+                        @click.stop="requestToggleRunDeleted(run)"
                       >
                         <Icon :name="run.deleted_at ? 'refresh' : 'trash'" size="sm" />
                       </button>
@@ -857,7 +857,7 @@
                   type="button"
                   :title="t(detailRun.deleted_at ? 'modelDegradation.history.restoreRun' : 'modelDegradation.history.deleteRun')"
                   :aria-label="t(detailRun.deleted_at ? 'modelDegradation.history.restoreRun' : 'modelDegradation.history.deleteRun')"
-                  @click="toggleRunDeleted(detailRun)"
+                  @click="requestToggleRunDeleted(detailRun)"
                 >
                   <Icon :name="detailRun.deleted_at ? 'refresh' : 'trash'" size="sm" />
                 </button>
@@ -965,6 +965,15 @@
           </article>
         </div>
       </BaseDialog>
+
+      <ConfirmDialog
+        :show="!!pendingDeleteRun"
+        :title="t('modelDegradation.history.deleteRun')"
+        :message="t('modelDegradation.history.deleteRunConfirm')"
+        danger
+        @confirm="confirmPendingDeleteRun"
+        @cancel="pendingDeleteRun = null"
+      />
     </div>
   </AppLayout>
 </template>
@@ -974,6 +983,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Input from '@/components/common/Input.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
@@ -1672,11 +1682,25 @@ const loadHiddenHistoryConfig = async () => {
 }
 
 // 管理员按条软删除 / 恢复检测结果：删除后普通用户的历史列表与详情都查不到，
-// 管理员仍可查看并恢复。操作完刷新历史，并同步当前打开的详情与结果卡。
+// 管理员仍可查看并恢复。删除前用项目统一的 ConfirmDialog 二次确认，恢复直接执行。
+const pendingDeleteRun = ref<ModelDegradationRun | null>(null)
+const requestToggleRunDeleted = (run: ModelDegradationRun) => {
+  if (!authStore.isAdmin) return
+  if (!run.deleted_at) {
+    pendingDeleteRun.value = run
+    return
+  }
+  void toggleRunDeleted(run)
+}
+const confirmPendingDeleteRun = () => {
+  const run = pendingDeleteRun.value
+  pendingDeleteRun.value = null
+  if (run) void toggleRunDeleted(run)
+}
+
 const toggleRunDeleted = async (run: ModelDegradationRun) => {
   if (!authStore.isAdmin) return
   const isDeleted = !!run.deleted_at
-  if (!isDeleted && !window.confirm(t('modelDegradation.history.deleteRunConfirm'))) return
   try {
     if (isDeleted) {
       await adminAPI.modelDegradation.restoreModelDegradationRun(run.id)
