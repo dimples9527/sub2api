@@ -131,20 +131,23 @@
         default-sort-order="asc"
       >
         <template #cell-provider_name="{ row }">
-          <div
-            class="sp-entity sp-provider-name"
-            :class="providerNameTypeClass(row.provider_type)"
-            :style="providerNameTypeStyle(row.provider_type)"
-          >{{ row.provider_name }}</div>
-          <div class="sp-sub">{{ row.provider_code }} · {{ row.provider_type }}</div>
+          <div :class="disabledCellClass(row)">
+            <div
+              class="sp-entity sp-provider-name"
+              :class="providerNameTypeClass(row.provider_type)"
+              :style="providerNameTypeStyle(row.provider_type)"
+            >{{ row.provider_name }}</div>
+            <div class="sp-sub">{{ row.provider_code }} · {{ row.provider_type }}</div>
+          </div>
         </template>
         <template #cell-last_balance="{ row }">
-          <span :class="balanceTone(row)">{{ formatBalance(row.last_balance) }}</span>
+          <span :class="[balanceTone(row), disabledCellClass(row)]">{{ formatBalance(row.last_balance) }}</span>
         </template>
         <template #cell-threshold="{ row }">
           <div
             v-if="editingProviderId === row.provider_id"
             class="sp-inline sp-balance-alert-threshold-editor"
+            :class="disabledCellClass(row)"
             @click.stop
           >
             <Input
@@ -178,7 +181,7 @@
             v-else
             type="button"
             class="sp-balance-alert-threshold-trigger"
-            :class="thresholdTone(row)"
+            :class="[thresholdTone(row), disabledCellClass(row)]"
             :title="`点击修改 ${row.provider_name} 的预警阈值`"
             :aria-label="`点击修改 ${row.provider_name} 的预警阈值`"
             @click="startInlineThreshold(row)"
@@ -187,7 +190,7 @@
           </button>
         </template>
         <template #cell-enabled="{ row }">
-          <div class="sp-inline">
+          <div class="sp-inline" :class="disabledCellClass(row)">
             <Toggle
               :model-value="row.enabled"
               :aria-label="`${row.provider_name}余额预警${row.enabled ? '已启用' : '已停用'}`"
@@ -198,20 +201,24 @@
           </div>
         </template>
         <template #cell-cooldown_seconds="{ row }">
-          {{ formatCooldown(row.cooldown_seconds) }}
+          <span :class="disabledCellClass(row)">{{ formatCooldown(row.cooldown_seconds) }}</span>
         </template>
         <template #cell-depletion_minutes="{ row }">
-          <span v-if="row.depletion_enabled">{{ formatDepletionConfig(row) }}</span>
-          <span v-else-if="row.depletion_enabled_override === false" class="sp-sub">强制停用</span>
-          <span v-else-if="!globalForm.enabled" class="sp-sub">总开关关闭</span>
-          <span v-else class="sp-sub">未启用</span>
+          <div :class="disabledCellClass(row)">
+            <span v-if="row.depletion_enabled">{{ formatDepletionConfig(row) }}</span>
+            <span v-else-if="row.depletion_enabled_override === false" class="sp-sub">强制停用</span>
+            <span v-else-if="!globalForm.enabled" class="sp-sub">总开关关闭</span>
+            <span v-else class="sp-sub">未启用</span>
+          </div>
         </template>
         <template #cell-last_scan_status="{ row }">
-          <span class="sp-status" :class="scanStatusTone(row.last_scan_status)">{{ scanStatusLabel(row.last_scan_status) }}</span>
-          <div v-if="row.last_scan_error" class="sp-sub sp-balance-alert-error-text">{{ row.last_scan_error }}</div>
+          <div :class="disabledCellClass(row)">
+            <span class="sp-status" :class="scanStatusTone(row.last_scan_status)">{{ scanStatusLabel(row.last_scan_status) }}</span>
+            <div v-if="row.last_scan_error" class="sp-sub sp-balance-alert-error-text">{{ row.last_scan_error }}</div>
+          </div>
         </template>
         <template #cell-actions="{ row }">
-          <button class="sp-button small ghost" type="button" @click="openConfigDialog(row)">编辑配置</button>
+          <button class="sp-button small ghost" :class="disabledCellClass(row)" type="button" @click="openConfigDialog(row)">编辑配置</button>
         </template>
         <template #empty>
           <div class="sp-panel-body sp-empty-state">
@@ -515,19 +522,24 @@ const depletionModeOptions: SelectOption[] = [
   { value: 'disabled', label: '强制停用' },
 ]
 
-type ConfigStatFilter = 'all' | 'enabled' | 'low' | 'error'
+type ConfigStatFilter = 'all' | 'enabled' | 'low' | 'error' | 'disabled'
 const configFilter = ref<ConfigStatFilter>('all')
 
 const enabledConfigCount = computed(() => configs.value.filter((item) => item.enabled).length)
 const activeLowCount = computed(() => configs.value.filter((item) => isActiveLowConfig(item)).length)
 const scanFailureCount = computed(() => configs.value.filter((item) => item.last_scan_status === 'error').length)
+const disabledProviderCount = computed(() => configs.value.filter((item) => !item.provider_enabled).length)
 
 const configStatTags = computed(() => [
   { key: 'all' as const, label: '供应商数', count: configs.value.length, tone: 'info', hint: '已纳入余额扫描范围，点击查看全部' },
   { key: 'enabled' as const, label: '已启用预警', count: enabledConfigCount.value, tone: 'good', hint: '只看已启用预警的供应商' },
   { key: 'low' as const, label: '活动低余额', count: activeLowCount.value, tone: 'warn', hint: '只看当前余额低于阈值的供应商' },
   { key: 'error' as const, label: '最近扫描失败', count: scanFailureCount.value, tone: 'bad', hint: '只看最近一次扫描失败的供应商' },
+  { key: 'disabled' as const, label: '已停用供应商', count: disabledProviderCount.value, tone: '', hint: '只看供应商本身已停用的记录' },
 ])
+
+const disabledCellClass = (config: SupplierBalanceAlertConfig) =>
+  config.provider_enabled ? '' : 'sp-balance-alert-disabled-cell'
 
 const filteredConfigs = computed(() => {
   switch (configFilter.value) {
@@ -537,6 +549,8 @@ const filteredConfigs = computed(() => {
       return configs.value.filter((item) => isActiveLowConfig(item))
     case 'error':
       return configs.value.filter((item) => item.last_scan_status === 'error')
+    case 'disabled':
+      return configs.value.filter((item) => !item.provider_enabled)
     default:
       return configs.value
   }
@@ -869,9 +883,20 @@ function scanSummary(result: SupplierBalanceAlertScanResult): string {
 }
 
 function formatDepletionConfig(config: SupplierBalanceAlertConfig): string {
-  const prefix = config.depletion_enabled_override === true ? '强制启用' : '跟随全局'
-  const params = `≤ ${config.depletion_minutes || 60} 分钟（窗口 ${Math.round((config.depletion_window_seconds || 1800) / 60)} 分钟）`
-  return `${prefix} · ${params}`
+  const global = globalForm.value
+  const minutes = config.depletion_minutes || global.depletion_minutes || 60
+  const windowMinutes = Math.round((config.depletion_window_seconds || global.window_seconds || 1800) / 60)
+  const hasParamOverride =
+    config.depletion_window_seconds_override != null ||
+    config.depletion_minutes_override != null ||
+    (config.depletion_min_drop_override != null && config.depletion_min_drop_override !== '')
+  const prefix =
+    config.depletion_enabled_override === true
+      ? '强制启用'
+      : hasParamOverride
+        ? '参数覆盖'
+        : '跟随全局'
+  return `${prefix} · ≤ ${minutes} 分钟（窗口 ${windowMinutes} 分钟 · 最小下降 ${formatBalance(config.depletion_min_drop)}）`
 }
 
 function depletionDetail(event: SupplierBalanceAlertEvent): string {
@@ -1018,6 +1043,19 @@ onMounted(() => {
   border-color: currentColor;
   box-shadow: inset 0 0 0 1px currentColor;
   font-weight: 600;
+}
+.sp-balance-alert-disabled-cell {
+  filter: grayscale(1);
+  opacity: 0.62;
+}
+.sp-balance-alert-disabled-cell,
+.sp-balance-alert-disabled-cell :deep(*) {
+  color: var(--sp-muted) !important;
+}
+.sp-balance-alert-disabled-cell :deep(.sp-status),
+.sp-balance-alert-disabled-cell :deep(.sp-balance-alert-threshold-trigger) {
+  border-color: var(--sp-line);
+  background: transparent;
 }
 .sp-balance-alert-panel { margin-bottom: 1rem; }
 .sp-balance-alert-collapse-trigger {

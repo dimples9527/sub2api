@@ -113,8 +113,19 @@ describe('SupplierBalanceAlertView', () => {
     expect(source).toContain("key: 'enabled' as const, label: '已启用预警'")
     expect(source).toContain("key: 'low' as const, label: '活动低余额'")
     expect(source).toContain("key: 'error' as const, label: '最近扫描失败'")
+    expect(source).toContain("key: 'disabled' as const, label: '已停用供应商'")
+    expect(source).toContain('disabledProviderCount')
+    expect(source).toContain("case 'disabled':")
     expect(source).toContain(':data="filteredConfigs"')
     expect(source).toContain("configFilter.value = configFilter.value === key && key !== 'all' ? 'all' : key")
+  })
+
+  it('grays out all cells of disabled providers', () => {
+    expect(source).toContain('const disabledCellClass = (config: SupplierBalanceAlertConfig) =>')
+    expect(source).toContain("config.provider_enabled ? '' : 'sp-balance-alert-disabled-cell'")
+    expect(source).toContain('.sp-balance-alert-disabled-cell {')
+    expect(source).toContain('filter: grayscale(1);')
+    expect(source.match(/disabledCellClass\(row\)/g)?.length).toBeGreaterThanOrEqual(8)
   })
 
   it('enables header sorting on comparable configuration columns', () => {
@@ -141,5 +152,14 @@ describe('SupplierBalanceAlertView', () => {
     expect(source).toContain("appStore.showError('余额阈值必须是大于或等于 0 的数字')")
     expect(source).toContain('appStore.showError(extractApiErrorMessage(err, \'保存余额预警阈值失败\'))')
     expect(source).not.toContain('data-test="balance-alert-toast"')
+  })
+
+  it('shows effective depletion params and distinguishes overrides from global inheritance', () => {
+    expect(source).toContain('const minutes = config.depletion_minutes || global.depletion_minutes || 60')
+    expect(source).toContain('config.depletion_window_seconds || global.window_seconds || 1800')
+    expect(source).toContain('const hasParamOverride =')
+    expect(source).toContain("? '参数覆盖'")
+    expect(source).toContain(": '跟随全局'")
+    expect(source).toContain('最小下降 ${formatBalance(config.depletion_min_drop)}')
   })
 })
