@@ -4,10 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
 )
+
+// 本地分组监控「最新一刻」只认账号健康守护快照，且只接受这个新鲜度窗口内的记录。
+// 与 supplier_group_health_timeline_repo.go 的回看窗口保持一致（守护按账号间隔分批轮询，
+// 低频账号可能几十分钟才测一次）；超过窗口时回退到全组聚合，不用陈旧的红灯长期压住页面。
+const supplierGroupMonitorSnapshotFreshness = 60 * time.Minute
 
 // 分组监控快照的采集 SQL：每个分组只取「当前开启调度的账号」最近一条采样。
 // 只认 schedulable 是为了让「最新一刻」反映的是真正在接客的那条账号；
@@ -174,9 +180,12 @@ func listLatestGroupMonitorSnapshots(ctx context.Context, db *sql.DB, groupIDs [
 	if len(groupIDs) == 0 {
 		return nil, nil
 	}
-	// 只认「快照那条账号现在仍然开启调度」的快照：账号被守护或择优调度关掉之后，
-	// 它最后一条采样就成了历史，再拿它当最新一刻会让页面停在旧绿灯上。
-	// 这时该分组查不到快照，读侧回退到全组聚合，由聚合把红/黄如实显示出来。
+	// 只认「账号健康守护」来源的快照：健康守护才是本地账号能否接客的实测结论，
+	// 供应商监控采样（supplier_monitor）是上游监控项的探测结果，与 llm_monitor_local.go
+	// 中「本地分组监控只认账号健康守护」的口径一致；混读会让高频的上游采样失败
+	// 覆盖掉刚刚 healthy 的守护结论，把分组最新一刻误压成红色。
+	// 另外只取「快照那条账号现在仍然开启调度」且落在新鲜度窗口内的快照：
+	// 账号被关掉调度或快照过期后，读侧回退到全组聚合，由聚合如实显示红/黄。
 	// 过滤在 DISTINCT ON 之前生效，所以被关掉的是最新一条时，会退回到更早但仍然有效的那条。
 	rows, err := db.QueryContext(ctx, `
 SELECT DISTINCT ON (snapshot.group_id)
@@ -189,7 +198,12 @@ JOIN accounts local_account
  AND local_account.status = $2
  AND COALESCE(local_account.schedulable, FALSE) = TRUE
 WHERE snapshot.group_id = ANY($1)
-ORDER BY snapshot.group_id, snapshot.checked_at DESC, snapshot.id DESC`, pq.Array(groupIDs), service.StatusActive)
+  AND snapshot.source = $3
+  AND snapshot.checked_at >= $4
+ORDER BY snapshot.group_id, snapshot.checked_at DESC, snapshot.id DESC`,
+		pq.Array(groupIDs), service.StatusActive,
+		service.SupplierGroupMonitorSnapshotSourceHealthGuard,
+		time.Now().UTC().Add(-supplierGroupMonitorSnapshotFreshness))
 	if err != nil {
 		return nil, fmt.Errorf("读取分组监控快照失败: %w", err)
 	}

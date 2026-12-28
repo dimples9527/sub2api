@@ -174,3 +174,51 @@ func TestBuildLocalLLMMonitorPayloadCurrentStatusUsesSchedulingAccountMoment(t *
 	require.Len(t, timeline, 1)
 	require.Equal(t, 100.0, timeline[0].(map[string]any)["availability"])
 }
+
+func TestBuildLocalLLMMonitorPayloadPrefersHealthGuardOverUpstream(t *testing.T) {
+	now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
+	healthGroupID := int64(11)
+	upstreamOnlyGroupID := int64(12)
+	upstreamGroups := []map[string]any{{
+		"provider": "Upstream VIP",
+		"layers": []any{map[string]any{
+			"timeline": []any{map[string]any{
+				"availability": 100.0, "latency": 100.0, "timestamp": now.Unix(),
+			}},
+		}},
+	}}
+
+	payload := buildLocalLLMMonitorPayload(
+		[]service.Group{
+			{ID: healthGroupID, Name: "守护组", Status: "active"},
+			{ID: upstreamOnlyGroupID, Name: "Upstream VIP", Status: "active"},
+		},
+		[]service.SupplierProviderGroup{{
+			LocalGroupID:        &healthGroupID,
+			Name:                "供应商映射",
+			UpstreamKey:         "vip",
+			MatchedUpstreamName: "Upstream VIP",
+		}},
+		[]service.SupplierProviderGroupHealthTrend{{
+			GroupID: healthGroupID,
+			Trend: []service.SupplierProviderGroupHealthTrendPoint{
+				{Time: now.Add(-time.Minute), Availability: 80, Latency: 180, TestedAccountCount: 1, Tone: "yellow"},
+			},
+		}},
+		upstreamGroups,
+	)
+
+	require.Len(t, payload, 2)
+	byProvider := make(map[string]map[string]any, len(payload))
+	for _, item := range payload {
+		byProvider[item["provider"].(string)] = item
+	}
+	// 有账号健康守护时，即便上游可用率更高也不得覆盖守护结论。
+	healthLayer := byProvider["守护组"]["layers"].([]any)[0].(map[string]any)
+	require.Equal(t, 80.0, healthLayer["timeline"].([]any)[0].(map[string]any)["availability"])
+	require.Equal(t, 2, healthLayer["current_status"].(map[string]any)["status"])
+	// 仅在没有守护数据时才回退上游趋势。
+	upstreamLayer := byProvider["Upstream VIP"]["layers"].([]any)[0].(map[string]any)
+	require.Equal(t, 100.0, upstreamLayer["timeline"].([]any)[0].(map[string]any)["availability"])
+	require.Equal(t, 1, upstreamLayer["current_status"].(map[string]any)["status"])
+}

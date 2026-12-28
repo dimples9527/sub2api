@@ -254,9 +254,14 @@ func buildLocalLLMMonitorPayload(
 	payload := make([]map[string]any, 0, len(groups))
 	for _, group := range groups {
 		upstreamParsed, upstreamOK := findLocalLLMMonitorUpstreamTrend(group, mappingsByLocalGroup[group.ID], upstreamByKey)
-		upstream := upstreamParsed.Trend
 		health, healthOK := healthByLocalGroup[group.ID]
-		selected, selectedOK := service.SelectLocalModelMonitorTrend(localModelMonitorTrendPointer(upstream, upstreamOK), localModelMonitorTrendPointer(health, healthOK))
+		// 本地分组监控只认账号健康守护：upstream 仅用于兜底无守护数据的分组与补充元数据，
+		// 不参与状态择优，避免上游 2s 超时回退的历史快照把「最新一刻」压红。
+		var upstreamForSelection *service.LocalModelMonitorTrend
+		if !healthOK {
+			upstreamForSelection = localModelMonitorTrendPointer(upstreamParsed.Trend, upstreamOK)
+		}
+		selected, selectedOK := service.SelectLocalModelMonitorTrend(upstreamForSelection, localModelMonitorTrendPointer(health, healthOK))
 
 		item := map[string]any{
 			"provider": group.Name,
@@ -268,9 +273,8 @@ func buildLocalLLMMonitorPayload(
 			continue
 		}
 
-		selectedFromHealth := healthOK && (!upstreamOK || localModelMonitorTrendAverageOrZero(&health) >= localModelMonitorTrendAverageOrZero(&upstream))
 		metadata := localLLMMonitorParsedTrend{}
-		if !selectedFromHealth && upstreamOK {
+		if !healthOK && upstreamOK {
 			metadata = upstreamParsed
 		}
 		item["service"] = firstNonEmptyLocalLLMMonitorValue(metadata.Service, "CC")
@@ -672,12 +676,4 @@ func firstNonEmptyLocalLLMMonitorValue(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func localModelMonitorTrendAverageOrZero(trend *service.LocalModelMonitorTrend) float64 {
-	if trend == nil {
-		return 0
-	}
-	average, _ := trend.AverageAvailability()
-	return average
 }

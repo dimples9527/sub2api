@@ -76,11 +76,12 @@ func TestListLatestGroupMonitorSnapshotsPicksNewestPerGroup(t *testing.T) {
 	defer closeDB()
 	older := time.Date(2026, 9, 21, 11, 0, 0, 0, time.UTC)
 	newer := time.Date(2026, 9, 21, 12, 0, 0, 0, time.UTC)
-	// 读侧必须带 schedulable 过滤：账号被关掉调度之后，它的最后一条采样不能再当「最新一刻」。
-	mock.ExpectQuery(`(?s)SELECT DISTINCT ON \(snapshot\.group_id\).*FROM supplier_group_monitor_snapshots.*COALESCE\(local_account\.schedulable, FALSE\) = TRUE.*ORDER BY snapshot\.group_id, snapshot\.checked_at DESC, snapshot\.id DESC`).
-		WithArgs("{5,6}", service.StatusActive).
+	// 读侧必须带 schedulable、来源、新鲜度三道过滤：
+	// 关掉调度的账号、供应商监控采样和过期快照都不能当「最新一刻」。
+	mock.ExpectQuery(`(?s)SELECT DISTINCT ON \(snapshot\.group_id\).*FROM supplier_group_monitor_snapshots.*COALESCE\(local_account\.schedulable, FALSE\) = TRUE.*AND snapshot\.source = \$3.*AND snapshot\.checked_at >= \$4.*ORDER BY snapshot\.group_id, snapshot\.checked_at DESC, snapshot\.id DESC`).
+		WithArgs("{5,6}", service.StatusActive, service.SupplierGroupMonitorSnapshotSourceHealthGuard, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"group_id", "local_account_id", "source", "status", "latency_ms", "availability", "checked_at"}).
-			AddRow(int64(5), int64(55), service.SupplierGroupMonitorSnapshotSourceMonitor, "healthy", int64(120), 100.0, older).
+			AddRow(int64(5), int64(55), service.SupplierGroupMonitorSnapshotSourceHealthGuard, "healthy", int64(120), 100.0, older).
 			AddRow(int64(6), int64(66), service.SupplierGroupMonitorSnapshotSourceHealthGuard, "failed", int64(0), 0.0, newer))
 
 	got, err := listLatestGroupMonitorSnapshots(context.Background(), db, []int64{5, 6})

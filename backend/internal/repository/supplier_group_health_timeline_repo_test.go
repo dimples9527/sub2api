@@ -137,9 +137,9 @@ func TestSupplierProviderDataRepositoryListLocalGroupHealthTrendsUsesFrozenTimel
 		WillReturnRows(sqlmock.NewRows([]string{"group_id", "bucket_index", "total", "available", "avg_latency"}).
 			AddRow(int64(101), 17, 3, 3, 1200.0))
 
-	// 最新一刻仍由分组监控快照提供：调度账号刚失败时，不必等下一个 5 分钟格封口。
-	mock.ExpectQuery(`(?s)SELECT DISTINCT ON \(snapshot\.group_id\).*FROM supplier_group_monitor_snapshots.*`).
-		WithArgs("{101}", service.StatusActive).
+	// 最新一刻仍由分组健康守护快照提供：调度账号刚失败时，不必等下一个 5 分钟格封口。
+	mock.ExpectQuery(`(?s)SELECT DISTINCT ON \(snapshot\.group_id\).*FROM supplier_group_monitor_snapshots.*AND snapshot\.source = \$3.*AND snapshot\.checked_at >= \$4.*`).
+		WithArgs("{101}", service.StatusActive, service.SupplierGroupMonitorSnapshotSourceHealthGuard, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"group_id", "local_account_id", "source", "status", "latency_ms", "availability", "checked_at"}).
 			AddRow(int64(101), int64(98), service.SupplierGroupMonitorSnapshotSourceHealthGuard,
 				service.SupplierAccountHealthGuardStatusFailed, int64(240), 0.0, now.Add(-30*time.Second)))
