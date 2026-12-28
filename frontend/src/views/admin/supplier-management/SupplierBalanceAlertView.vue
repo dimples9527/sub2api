@@ -23,36 +23,29 @@
     </header>
 
     <div v-if="error" class="sp-alert sp-error-line" data-test="balance-alert-error">{{ error }}</div>
-    <section class="sp-metric-grid sp-balance-alert-metrics" aria-label="余额预警概览">
-      <article class="sp-metric-card sp-blue">
-        <div class="sp-metric-label">供应商数</div>
-        <div class="sp-metric-value">{{ configs.length }}</div>
-        <div class="sp-metric-foot">已纳入余额扫描范围</div>
-      </article>
-      <article class="sp-metric-card sp-green">
-        <div class="sp-metric-label">已启用预警</div>
-        <div class="sp-metric-value">{{ enabledConfigCount }}</div>
-        <div class="sp-metric-foot">阈值为 0 且未开启耗尽预警时不会触发</div>
-      </article>
-      <article class="sp-metric-card sp-amber">
-        <div class="sp-metric-label">活动低余额</div>
-        <div class="sp-metric-value">{{ activeLowCount }}</div>
-        <div class="sp-metric-foot">根据最近一次余额结果估算</div>
-      </article>
-      <article class="sp-metric-card sp-red">
-        <div class="sp-metric-label">最近扫描失败</div>
-        <div class="sp-metric-value">{{ scanFailureCount }}</div>
-        <div class="sp-metric-foot">单个供应商失败不会阻断其它扫描</div>
-      </article>
-    </section>
 
     <section class="sp-panel sp-balance-alert-panel" data-test="depletion-global-section">
       <header class="sp-panel-head">
         <div class="sp-panel-title">
           <span class="sp-section-index">00</span>
           <div>
-            <h2>预计耗尽预警总开关</h2>
-            <span>开启后按供应商余额下降速率提前预警；单个供应商可在下方配置中覆盖开关与参数</span>
+            <h2>
+              <button
+                type="button"
+                class="sp-link-button sp-balance-alert-collapse-trigger"
+                data-test="depletion-global-toggle"
+                :aria-expanded="globalExpanded"
+                aria-controls="depletion-global-body"
+                @click="globalExpanded = !globalExpanded"
+              >
+                <Icon :name="globalExpanded ? 'chevronDown' : 'chevronRight'" size="sm" />
+                预计耗尽预警总开关
+              </button>
+            </h2>
+            <span v-if="globalExpanded">开启后按供应商余额下降速率提前预警；单个供应商可在下方配置中覆盖开关与参数</span>
+            <span v-else class="sp-balance-alert-global-summary">
+              窗口 {{ Math.round(globalForm.window_seconds / 60) }} 分钟 · 预计耗尽 {{ globalForm.depletion_minutes }} 分钟 · 最小下降 {{ globalForm.min_drop }}
+            </span>
           </div>
         </div>
         <label class="sp-switch-field">
@@ -63,7 +56,7 @@
           </span>
         </label>
       </header>
-      <div v-if="globalForm.enabled" class="sp-panel-body sp-form">
+      <div v-if="globalExpanded && globalForm.enabled" id="depletion-global-body" class="sp-panel-body sp-form sp-balance-alert-global-form">
         <div class="sp-form-grid">
           <Input
             v-model="globalForm.window_minutes"
@@ -72,7 +65,7 @@
             max="1440"
             step="1"
             label="默认速率观测窗口（分钟）"
-            hint="取窗口内最早的有效余额快照计算消耗速率，默认 30 分钟。"
+            hint="取窗口内最早的有效余额快照作基线，与当前余额之差按实际耗时折算消耗速率；默认 30 分钟。"
           />
           <Input
             v-model="globalForm.depletion_minutes"
@@ -81,7 +74,7 @@
             max="10080"
             step="1"
             label="默认预计耗尽阈值（分钟）"
-            hint="按当前速率预计在此时长内耗尽时触发预警，默认 60 分钟。"
+            hint="按该速率推算余额将在此时长内耗尽时才触发预警，默认 60 分钟；还需同时满足下方最小下降金额。"
           />
           <Input
             v-model="globalForm.min_drop"
@@ -89,18 +82,20 @@
             min="0"
             step="0.01"
             label="默认窗口最小下降金额"
-            hint="窗口内余额下降不足该金额时不触发，默认 1。"
+            hint="仅作波动过滤：窗口内余额下降不足该金额直接跳过；达到后仍须满足「预计耗尽阈值」才会预警，默认 1。"
           />
         </div>
-        <div class="sp-form-note">总开关关闭时所有供应商均不触发；开启后未单独覆盖的供应商自动使用以上默认参数。切换开关或修改参数后请点击「保存全局默认」生效。</div>
-        <button class="sp-button primary" type="button" :disabled="savingGlobal" @click="saveGlobalSettings">
-          {{ savingGlobal ? '保存中…' : '保存全局默认' }}
-        </button>
+        <div class="sp-form-note">需同时满足「下降 ≥ 最小下降金额」且「预计耗尽 ≤ 预计耗尽阈值」；总开关关闭时全部不触发，未覆盖的供应商继承以上默认值。修改后请点击「保存全局默认」。</div>
+        <div class="sp-balance-alert-global-actions">
+          <button class="sp-button primary" type="button" :disabled="savingGlobal" @click="saveGlobalSettings">
+            {{ savingGlobal ? '保存中…' : '保存全局默认' }}
+          </button>
+        </div>
       </div>
     </section>
 
     <section class="sp-panel sp-balance-alert-panel" data-test="balance-config-section">
-      <header class="sp-panel-head">
+      <header class="sp-panel-head sp-balance-alert-config-head">
         <div class="sp-panel-title">
           <span class="sp-section-index">01</span>
           <div>
@@ -108,15 +103,32 @@
             <span>余额严格小于阈值时产生低余额事件；余额同步后自动触发一次检查</span>
           </div>
         </div>
-        <span class="sp-status info">{{ configs.length }} 个供应商</span>
+        <div class="sp-balance-alert-stat-tags" role="group" aria-label="按供应商状态筛选">
+          <button
+            v-for="tag in configStatTags"
+            :key="tag.key"
+            type="button"
+            class="sp-tag sp-balance-alert-stat-tag"
+            :class="[tag.tone, { active: configFilter === tag.key }]"
+            :aria-pressed="configFilter === tag.key"
+            :data-test="`config-stat-${tag.key}`"
+            :title="tag.hint"
+            @click="setConfigFilter(tag.key)"
+          >
+            {{ tag.label }} <strong>{{ tag.count }}</strong>
+          </button>
+        </div>
+        <span class="sp-status info">{{ filteredConfigs.length }} / {{ configs.length }} 个供应商</span>
       </header>
 
       <DataTable
         :columns="configColumns"
-        :data="configs"
+        :data="filteredConfigs"
         :loading="loading"
         row-key="provider_id"
         :virtualize-threshold="1000"
+        default-sort-key="enabled"
+        default-sort-order="asc"
       >
         <template #cell-provider_name="{ row }">
           <div
@@ -130,7 +142,49 @@
           <span :class="balanceTone(row)">{{ formatBalance(row.last_balance) }}</span>
         </template>
         <template #cell-threshold="{ row }">
-          <span :class="thresholdTone(row)">{{ formatBalance(row.threshold) }}</span>
+          <div
+            v-if="editingProviderId === row.provider_id"
+            class="sp-inline sp-balance-alert-threshold-editor"
+            @click.stop
+          >
+            <Input
+              ref="inlineThresholdInput"
+              v-model="editingThreshold"
+              type="number"
+              min="0"
+              step="0.01"
+              :aria-label="`${row.provider_name}预警阈值`"
+              class="sp-balance-alert-threshold-input"
+              @enter="saveInlineThreshold(row)"
+            />
+            <button
+              class="sp-button small primary"
+              type="button"
+              :disabled="savingProviderId !== null"
+              @click="saveInlineThreshold(row)"
+            >
+              {{ savingProviderId === row.provider_id ? '保存中…' : '保存' }}
+            </button>
+            <button
+              class="sp-button small ghost"
+              type="button"
+              :disabled="savingProviderId !== null"
+              @click="cancelInlineThreshold"
+            >
+              取消
+            </button>
+          </div>
+          <button
+            v-else
+            type="button"
+            class="sp-balance-alert-threshold-trigger"
+            :class="thresholdTone(row)"
+            :title="`点击修改 ${row.provider_name} 的预警阈值`"
+            :aria-label="`点击修改 ${row.provider_name} 的预警阈值`"
+            @click="startInlineThreshold(row)"
+          >
+            {{ formatBalance(row.threshold) }}
+          </button>
         </template>
         <template #cell-enabled="{ row }">
           <div class="sp-inline">
@@ -160,7 +214,11 @@
           <button class="sp-button small ghost" type="button" @click="openConfigDialog(row)">编辑配置</button>
         </template>
         <template #empty>
-          <div class="sp-panel-body sp-empty-state">暂无已配置供应商，请先在供应商管理中创建供应商。</div>
+          <div class="sp-panel-body sp-empty-state">
+            {{ configFilter === 'all'
+              ? '暂无已配置供应商，请先在供应商管理中创建供应商。'
+              : '当前筛选下暂无供应商，点击上方「供应商数」标签可查看全部。' }}
+          </div>
         </template>
       </DataTable>
     </section>
@@ -328,7 +386,7 @@
             min="0"
             step="0.01"
             label="窗口最小下降金额覆盖"
-            hint="留空表示继承全局默认；填写后仅对该供应商生效。"
+            hint="仅作波动过滤：窗口内下降不足该金额直接跳过，达到后仍需满足预计耗尽阈值；留空表示继承全局默认。"
           />
         </template>
         <div class="sp-form-note">余额同步成功后会立即触发该供应商检查；定时扫描每 15 分钟执行一次。</div>
@@ -344,7 +402,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
 import { SupplierModuleLayout } from '@/components/admin/supplier-management'
 import { supplierProviderTabs } from '@/components/admin/supplier-management/supplierSectionTabs'
@@ -381,6 +439,7 @@ const globalForm = ref({
   window_minutes: '30',
 })
 const savingGlobal = ref(false)
+const globalExpanded = ref(false)
 const configs = ref<SupplierBalanceAlertConfig[]>([])
 const events = ref<SupplierBalanceAlertEvent[]>([])
 const loading = ref(false)
@@ -390,6 +449,9 @@ const error = ref('')
 const lastLoadedAt = ref('')
 const scanResult = ref<SupplierBalanceAlertScanResult | null>(null)
 const savingProviderId = ref<number | null>(null)
+const editingProviderId = ref<number | null>(null)
+const editingThreshold = ref('')
+const inlineThresholdInput = ref<{ focus: () => void } | null>(null)
 const eventPage = ref(1)
 const eventPageSize = ref(10)
 const eventTotal = ref(0)
@@ -416,13 +478,13 @@ const configForm = ref<{
 } | null>(null)
 
 const configColumns: Column[] = [
-  { key: 'provider_name', label: '供应商' },
-  { key: 'last_balance', label: '当前余额' },
-  { key: 'threshold', label: '预警阈值' },
-  { key: 'enabled', label: '预警开关' },
-  { key: 'cooldown_seconds', label: '冷却时间' },
+  { key: 'provider_name', label: '供应商', sortable: true },
+  { key: 'last_balance', label: '当前余额', sortable: true },
+  { key: 'threshold', label: '预警阈值', sortable: true },
+  { key: 'enabled', label: '预警开关', sortable: true },
+  { key: 'cooldown_seconds', label: '冷却时间', sortable: true },
   { key: 'depletion_minutes', label: '预计耗尽预警' },
-  { key: 'last_scan_status', label: '最近扫描' },
+  { key: 'last_scan_status', label: '最近扫描', sortable: true },
   { key: 'actions', label: '操作' },
 ]
 
@@ -453,9 +515,37 @@ const depletionModeOptions: SelectOption[] = [
   { value: 'disabled', label: '强制停用' },
 ]
 
+type ConfigStatFilter = 'all' | 'enabled' | 'low' | 'error'
+const configFilter = ref<ConfigStatFilter>('all')
+
 const enabledConfigCount = computed(() => configs.value.filter((item) => item.enabled).length)
 const activeLowCount = computed(() => configs.value.filter((item) => isActiveLowConfig(item)).length)
 const scanFailureCount = computed(() => configs.value.filter((item) => item.last_scan_status === 'error').length)
+
+const configStatTags = computed(() => [
+  { key: 'all' as const, label: '供应商数', count: configs.value.length, tone: 'info', hint: '已纳入余额扫描范围，点击查看全部' },
+  { key: 'enabled' as const, label: '已启用预警', count: enabledConfigCount.value, tone: 'good', hint: '只看已启用预警的供应商' },
+  { key: 'low' as const, label: '活动低余额', count: activeLowCount.value, tone: 'warn', hint: '只看当前余额低于阈值的供应商' },
+  { key: 'error' as const, label: '最近扫描失败', count: scanFailureCount.value, tone: 'bad', hint: '只看最近一次扫描失败的供应商' },
+])
+
+const filteredConfigs = computed(() => {
+  switch (configFilter.value) {
+    case 'enabled':
+      return configs.value.filter((item) => item.enabled)
+    case 'low':
+      return configs.value.filter((item) => isActiveLowConfig(item))
+    case 'error':
+      return configs.value.filter((item) => item.last_scan_status === 'error')
+    default:
+      return configs.value
+  }
+})
+
+function setConfigFilter(key: ConfigStatFilter): void {
+  cancelInlineThreshold()
+  configFilter.value = configFilter.value === key && key !== 'all' ? 'all' : key
+}
 
 async function loadAll(): Promise<boolean> {
   loading.value = true
@@ -720,6 +810,48 @@ async function toggleConfig(config: SupplierBalanceAlertConfig, enabled: boolean
   }
 }
 
+function startInlineThreshold(config: SupplierBalanceAlertConfig): void {
+  if (savingProviderId.value !== null) return
+  editingProviderId.value = config.provider_id
+  editingThreshold.value = config.threshold || '0'
+}
+
+function cancelInlineThreshold(): void {
+  if (savingProviderId.value !== null) return
+  editingProviderId.value = null
+  editingThreshold.value = ''
+}
+
+async function saveInlineThreshold(config: SupplierBalanceAlertConfig): Promise<void> {
+  if (savingProviderId.value !== null || editingProviderId.value !== config.provider_id) return
+  const threshold = editingThreshold.value.trim()
+  if (!threshold || !Number.isFinite(Number(threshold)) || Number(threshold) < 0) {
+    appStore.showError('余额阈值必须是大于或等于 0 的数字')
+    return
+  }
+  savingProviderId.value = config.provider_id
+  try {
+    const saved = await updateSupplierBalanceAlertConfig(config.provider_id, {
+      enabled: config.enabled,
+      threshold,
+      cooldown_seconds: config.cooldown_seconds,
+      depletion_enabled_override: config.depletion_enabled_override ?? null,
+      depletion_window_seconds_override: config.depletion_window_seconds_override ?? null,
+      depletion_minutes_override: config.depletion_minutes_override ?? null,
+      depletion_min_drop_override: config.depletion_min_drop_override ?? null,
+    })
+    const index = configs.value.findIndex((item) => item.provider_id === config.provider_id)
+    if (index >= 0) configs.value[index] = saved
+    editingProviderId.value = null
+    editingThreshold.value = ''
+    appStore.showSuccess(`${config.provider_name}预警阈值已保存`)
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, '保存余额预警阈值失败'))
+  } finally {
+    savingProviderId.value = null
+  }
+}
+
 function resetEventFilters(): void {
   eventTypeFilter.value = null
   eventStatusFilter.value = null
@@ -849,49 +981,68 @@ watch([eventTypeFilter, eventStatusFilter], () => {
   void loadEvents()
 })
 
+watch(editingProviderId, async (providerId) => {
+  if (providerId === null) return
+  await nextTick()
+  inlineThresholdInput.value?.focus()
+})
+
 onMounted(() => {
   void loadAll()
 })
 </script>
 
 <style scoped>
-.sp-balance-alert-metrics { grid-template-columns: repeat(4, minmax(145px, 1fr)); }
-.sp-balance-alert-metrics .sp-metric-card {
-  --sp-metric-accent: var(--sp-blue);
-  cursor: default;
-  border-color: color-mix(in srgb, var(--sp-metric-accent) 24%, var(--sp-line));
-  background:
-    linear-gradient(150deg, color-mix(in srgb, var(--sp-metric-accent) 7%, transparent), transparent 56%),
-    var(--sp-panel);
+.sp-balance-alert-config-head { flex-wrap: wrap; }
+.sp-balance-alert-stat-tags {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
 }
-.sp-balance-alert-metrics .sp-metric-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(90deg, var(--sp-metric-accent), color-mix(in srgb, var(--sp-metric-accent) 30%, transparent));
+.sp-balance-alert-stat-tag {
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.sp-balance-alert-metrics .sp-metric-card.sp-green { --sp-metric-accent: var(--sp-green); }
-.sp-balance-alert-metrics .sp-metric-card.sp-amber { --sp-metric-accent: var(--sp-amber); }
-.sp-balance-alert-metrics .sp-metric-card.sp-red { --sp-metric-accent: var(--sp-red); }
-.sp-balance-alert-metrics .sp-metric-card:hover,
-.sp-balance-alert-metrics .sp-metric-card.selected {
-  border-color: color-mix(in srgb, var(--sp-metric-accent) 55%, var(--sp-line));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--sp-metric-accent) 22%, transparent),
-    0 10px 24px color-mix(in srgb, var(--sp-metric-accent) 8%, transparent);
+.sp-balance-alert-stat-tag:hover {
+  border-color: currentColor;
 }
-.sp-balance-alert-metrics .sp-metric-value {
-  margin-top: 0.625rem;
+.sp-balance-alert-stat-tag strong {
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
 }
-.sp-balance-alert-metrics .sp-metric-foot {
-  margin-top: 0.75rem;
-  padding-top: 0.625rem;
-  border-top: 1px solid color-mix(in srgb, var(--sp-metric-accent) 14%, var(--sp-soft));
+.sp-balance-alert-stat-tag.active {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+  font-weight: 600;
 }
 .sp-balance-alert-panel { margin-bottom: 1rem; }
+.sp-balance-alert-collapse-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: inherit;
+  font: inherit;
+}
+.sp-balance-alert-collapse-trigger:hover { color: var(--sp-cyan); text-decoration: none; }
+.sp-balance-alert-global-summary { font-variant-numeric: tabular-nums; }
+.sp-balance-alert-global-form {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  align-content: start;
+}
+.sp-balance-alert-global-form .sp-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+.sp-balance-alert-global-actions { display: flex; justify-content: flex-end; }
+@media (max-width: 900px) {
+  .sp-balance-alert-global-form .sp-form-grid { grid-template-columns: 1fr; }
+}
 .sp-balance-alert-loaded { margin: 0; padding: 0.45rem 0.65rem; border-left: 0; background: var(--sp-panel-2); }
 .sp-balance-alert-filter-head { align-items: flex-start; }
 .sp-balance-alert-filters { justify-content: flex-end; }
@@ -901,6 +1052,27 @@ onMounted(() => {
 .sp-balance-alert-normal { color: var(--sp-text); font-variant-numeric: tabular-nums; }
 .sp-balance-alert-recovered { color: var(--sp-green); font-weight: 600; font-variant-numeric: tabular-nums; }
 .sp-balance-alert-muted { color: var(--sp-muted); font-variant-numeric: tabular-nums; }
+.sp-balance-alert-threshold-trigger {
+  padding: 0.2rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.sp-balance-alert-threshold-trigger:hover {
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.sp-balance-alert-threshold-editor { flex-wrap: nowrap; gap: 0.375rem; }
+.sp-balance-alert-threshold-input { width: 7rem; }
+.sp-balance-alert-threshold-input :deep(.input) {
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+  font-size: 0.8125rem;
+}
 .sp-balance-alert-panel .sp-num { font-variant-numeric: tabular-nums; }
 .sp-empty-state { color: var(--sp-muted); text-align: center; }
 .sp-pagination-row { display: flex; justify-content: flex-end; padding: 0.75rem 1rem 1rem; }
@@ -991,16 +1163,11 @@ onMounted(() => {
 }
 
 @media (max-width: 760px) {
-  .sp-balance-alert-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sp-balance-alert-config-head { align-items: flex-start; }
+  .sp-balance-alert-stat-tags { flex: 1 1 100%; justify-content: flex-start; }
   .sp-balance-alert-filter-head { align-items: stretch; }
   .sp-balance-alert-filters { justify-content: stretch; }
   .sp-balance-alert-filter-control { min-width: 0; flex: 1 1 8rem; }
   .sp-balance-alert-config-summary { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 480px) {
-  .sp-balance-alert-metrics { grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-  .sp-balance-alert-metrics .sp-metric-card { min-height: 92px; padding: 0.75rem; }
-  .sp-balance-alert-metrics .sp-metric-value { font-size: 1.5rem; }
 }
 </style>
