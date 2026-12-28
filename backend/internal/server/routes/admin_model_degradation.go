@@ -18,6 +18,13 @@ func registerModelDegradationAdminRoutes(admin *gin.RouterGroup, h *handler.Hand
 		visibility.PUT("/hosts", h.ModelDegradation.AdminSetHistoryHostVisibility)
 	}
 
+	// 单条检测结果的软删除 / 恢复：管理员可见全量并标注已删除，普通用户查询不到。
+	runs := admin.Group("/model-degradation/runs")
+	{
+		runs.DELETE("/:id", h.ModelDegradation.AdminDeleteRun)
+		runs.POST("/:id/restore", h.ModelDegradation.AdminRestoreRun)
+	}
+
 	presets := admin.Group("/model-degradation/task-presets")
 	{
 		presets.GET("", h.ModelDegradation.AdminListTaskPresets)

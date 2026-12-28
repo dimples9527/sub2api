@@ -150,6 +150,8 @@ type modelDegradationRunResponse struct {
 	RoundID *int64 `json:"round_id,omitempty"`
 	// FailureCategory 结构化失败分类；成功为空。
 	FailureCategory string `json:"failure_category,omitempty"`
+	// DeletedAt 管理员软删除时间；仅非空时下发，普通用户不会收到已删除的记录。
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
 // Start 发起一次降智检测。
@@ -259,6 +261,12 @@ func (h *ModelDegradationHandler) Get(c *gin.Context) {
 		return
 	}
 	if run == nil {
+		response.NotFound(c, "检测记录不存在")
+		return
+	}
+	// 管理员按条软删除的结果对普通用户完全不可见，连直接猜记录 ID 也读不到；
+	// 管理员自己仍可打开查看并恢复。
+	if run.DeletedAt != nil && !modelDegradationViewerIsAdmin(c) {
 		response.NotFound(c, "检测记录不存在")
 		return
 	}
@@ -474,6 +482,49 @@ func (h *ModelDegradationHandler) AdminSetHistoryHostVisibility(c *gin.Context) 
 	response.Success(c, gin.H{"hidden": *req.Hidden})
 }
 
+// AdminDeleteRun 管理员按条软删除一次检测结果，使其不再对普通用户可见。
+// DELETE /api/v1/admin/model-degradation/runs/:id
+func (h *ModelDegradationHandler) AdminDeleteRun(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "请先登录")
+		return
+	}
+	runID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || runID <= 0 {
+		response.BadRequest(c, "检测记录 ID 无效")
+		return
+	}
+	if err := h.auditService.DeleteRun(c.Request.Context(), runID, subject.UserID); err != nil {
+		if errors.Is(err, service.ErrModelDegradationRunNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, "删除检测结果失败")
+		return
+	}
+	response.Success(c, gin.H{"deleted": true, "id": runID})
+}
+
+// AdminRestoreRun 管理员恢复一次被软删除的检测结果。
+// POST /api/v1/admin/model-degradation/runs/:id/restore
+func (h *ModelDegradationHandler) AdminRestoreRun(c *gin.Context) {
+	runID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || runID <= 0 {
+		response.BadRequest(c, "检测记录 ID 无效")
+		return
+	}
+	if err := h.auditService.RestoreRun(c.Request.Context(), runID); err != nil {
+		if errors.Is(err, service.ErrModelDegradationRunNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, "恢复检测结果失败")
+		return
+	}
+	response.Success(c, gin.H{"restored": true, "id": runID})
+}
+
 // maskBaseURL 只保留 scheme + host，路径与查询串一律抹掉。
 //
 // 共享历史会把上游地址暴露给所有人，而 base_url 是用户自己填的，
@@ -552,6 +603,7 @@ func modelDegradationRunToResponse(run *service.ModelDegradationRun, viewerID in
 		ReviewedAt:           run.ReviewedAt,
 		RoundID:              run.RoundID,
 		FailureCategory:      run.FailureCategory,
+		DeletedAt:            run.DeletedAt,
 	}
 	if resp.TriggerSource == "" {
 		resp.TriggerSource = service.ModelDegradationTriggerManual

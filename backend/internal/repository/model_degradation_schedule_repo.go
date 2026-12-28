@@ -14,7 +14,7 @@ import (
 
 // modelDegradationScheduleColumns 定时配置表的固定列序，Scan 按此顺序读取。
 const modelDegradationScheduleColumns = `id, group_id, group_name, enabled, cron_expr, model_ids,
-       protocol, reasoning_effort, render_timeout_seconds, max_output_tokens, scene,
+       protocol, reasoning_effort, render_timeout_seconds, max_output_tokens, task_type, task_key, scene,
        last_status, last_message, last_run_at, next_run_at, created_by, created_at, updated_at`
 
 // scanModelDegradationSchedule 扫描一行定时配置；model_ids JSONB 解析失败直接报错。
@@ -35,6 +35,8 @@ func scanModelDegradationSchedule(scanner interface {
 		&schedule.ReasoningEffort,
 		&schedule.RenderTimeoutSeconds,
 		&schedule.MaxOutputTokens,
+		&schedule.TaskType,
+		&schedule.TaskKey,
 		&schedule.Scene,
 		&schedule.LastStatus,
 		&schedule.LastMessage,
@@ -135,9 +137,9 @@ func (r *modelDegradationRepository) CreateModelDegradationSchedule(ctx context.
 	err = r.db.QueryRowContext(ctx, `
 INSERT INTO model_audit_schedules
     (group_id, group_name, enabled, cron_expr, model_ids, protocol, reasoning_effort,
-     render_timeout_seconds, max_output_tokens, scene, last_status, last_message,
-     last_run_at, next_run_at, created_by)
-VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+     render_timeout_seconds, max_output_tokens, task_type, task_key, scene,
+     last_status, last_message, last_run_at, next_run_at, created_by)
+VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 RETURNING id, created_at, updated_at`,
 		schedule.GroupID,
 		schedule.GroupName,
@@ -148,6 +150,8 @@ RETURNING id, created_at, updated_at`,
 		schedule.ReasoningEffort,
 		schedule.RenderTimeoutSeconds,
 		schedule.MaxOutputTokens,
+		schedule.TaskType,
+		schedule.TaskKey,
 		schedule.Scene,
 		schedule.LastStatus,
 		schedule.LastMessage,
@@ -184,8 +188,10 @@ SET group_name = $2,
     reasoning_effort = $7,
     render_timeout_seconds = $8,
     max_output_tokens = $9,
-    scene = $10,
-    next_run_at = $11,
+    task_type = $10,
+    task_key = $11,
+    scene = $12,
+    next_run_at = $13,
     updated_at = NOW()
 WHERE id = $1`,
 		schedule.ID,
@@ -197,6 +203,8 @@ WHERE id = $1`,
 		schedule.ReasoningEffort,
 		schedule.RenderTimeoutSeconds,
 		schedule.MaxOutputTokens,
+		schedule.TaskType,
+		schedule.TaskKey,
 		schedule.Scene,
 		schedule.NextRunAt,
 	)
@@ -537,8 +545,9 @@ GROUP BY review_status`, service.ModelDegradationTriggerScheduled)
 }
 
 // ReviewScheduledModelDegradationRun 审核单条定时结果。
-// 仅定时轮次且 review_status = pending 的记录可流转；通过还要求检测成功产出作品
-// （status = completed 且 render_verdict 不是空/unknown），未产出、失败、中止、运行中的记录只允许驳回。
+// 仅定时轮次且 review_status = pending 的记录可流转；通过还要求检测成功产出结果
+// （status = completed 且至少有一道明细 verdict 不是空/unknown，覆盖生成题与逻辑题），
+// 未产出、失败、中止、运行中的记录只允许驳回。
 func (r *modelDegradationRepository) ReviewScheduledModelDegradationRun(ctx context.Context, runID int64, reviewStatus string, reviewerID int64, note string) (bool, error) {
 	if r == nil || r.db == nil {
 		return false, fmt.Errorf("model audit repository database is not initialized")
@@ -552,7 +561,10 @@ SET review_status = $2,
 WHERE id = $1
   AND trigger_source = $5
   AND review_status = $6
-  AND ($2 <> $7 OR (status = $8 AND render_verdict <> '' AND render_verdict <> 'unknown'))`,
+  AND ($2 <> $7 OR (status = $8 AND EXISTS (
+      SELECT 1 FROM model_audit_items i
+      WHERE i.run_id = model_audit_runs.id AND i.verdict <> '' AND i.verdict <> 'unknown'
+  )))`,
 		runID,
 		reviewStatus,
 		reviewerID,
@@ -827,8 +839,20 @@ func (r *modelDegradationRepository) recomputeModelDegradationRound(ctx context.
 	_, err := r.db.ExecContext(ctx, `
 WITH agg AS (
     SELECT COUNT(*) FILTER (WHERE status = $2) AS running_models,
-           COUNT(*) FILTER (WHERE status = $3 AND render_verdict <> '' AND render_verdict <> 'unknown') AS success_models,
-           COUNT(*) FILTER (WHERE status IN ($4, $5) OR (status = $3 AND (render_verdict = '' OR render_verdict = 'unknown'))) AS failed_models
+           COUNT(*) FILTER (
+               WHERE status = $3 AND EXISTS (
+                   SELECT 1 FROM model_audit_items i
+                   WHERE i.run_id = model_audit_runs.id AND i.verdict <> '' AND i.verdict <> 'unknown'
+               )
+           ) AS success_models,
+           COUNT(*) FILTER (
+               WHERE status IN ($4, $5) OR (
+                   status = $3 AND NOT EXISTS (
+                       SELECT 1 FROM model_audit_items i
+                       WHERE i.run_id = model_audit_runs.id AND i.verdict <> '' AND i.verdict <> 'unknown'
+                   )
+               )
+           ) AS failed_models
     FROM model_audit_runs
     WHERE round_id = $1 AND trigger_source = $6
 )
@@ -880,8 +904,20 @@ func (r *modelDegradationRepository) recomputeRunningModelDegradationRounds(ctx 
 WITH agg AS (
     SELECT round_id,
            COUNT(*) FILTER (WHERE status = $1) AS running_models,
-           COUNT(*) FILTER (WHERE status = $2 AND render_verdict <> '' AND render_verdict <> 'unknown') AS success_models,
-           COUNT(*) FILTER (WHERE status IN ($3, $4) OR (status = $2 AND (render_verdict = '' OR render_verdict = 'unknown'))) AS failed_models
+           COUNT(*) FILTER (
+               WHERE status = $2 AND EXISTS (
+                   SELECT 1 FROM model_audit_items i
+                   WHERE i.run_id = model_audit_runs.id AND i.verdict <> '' AND i.verdict <> 'unknown'
+               )
+           ) AS success_models,
+           COUNT(*) FILTER (
+               WHERE status IN ($3, $4) OR (
+                   status = $2 AND NOT EXISTS (
+                       SELECT 1 FROM model_audit_items i
+                       WHERE i.run_id = model_audit_runs.id AND i.verdict <> '' AND i.verdict <> 'unknown'
+                   )
+               )
+           ) AS failed_models
     FROM model_audit_runs
     WHERE round_id IS NOT NULL AND trigger_source = $5
     GROUP BY round_id

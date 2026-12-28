@@ -1,9 +1,9 @@
 /**
  * 降智检测（模型审计）管理端接口。
  *
- * 只处理「检测历史可见性」这类只给管理端使用的配置：
- * 管理端可以隐藏指定平台分组 / 第三方上游主机，普通用户读取检测历史时
- * 不再看到对应记录；管理员账号不受该配置影响，仍能看到全量数据。
+ * 处理「检测历史可见性」这类只给管理端使用的能力：
+ * 管理端可以按分组 / 第三方上游主机隐藏，或按条软删除单次检测结果，
+ * 普通用户读取检测历史时不再看到对应记录；管理员账号仍能看到全量并恢复。
  */
 
 import { apiClient } from '../client'
@@ -121,6 +121,9 @@ export interface ModelDegradationSchedule {
   reasoning_effort: ModelDegradationReasoningEffort
   render_timeout_seconds: number
   max_output_tokens: number
+  /** 所选题库题目；均为空时沿用题库首道生成题。 */
+  task_type: string
+  task_key: string
   scene: string
   last_status: string
   last_message: string
@@ -153,6 +156,8 @@ export interface ModelDegradationSchedulePayload {
   reasoning_effort?: ModelDegradationReasoningEffort
   render_timeout_seconds?: number
   max_output_tokens?: number
+  task_type?: string
+  task_key?: string
   scene?: string
 }
 
@@ -364,10 +369,22 @@ export async function deleteModelDegradationTaskPreset(id: number): Promise<void
   await apiClient.delete(`/admin/model-degradation/task-presets/${id}`)
 }
 
+/** 管理员按条软删除一次检测结果；仅对普通用户隐藏，管理员仍可见并可恢复。 */
+export async function deleteModelDegradationRun(runId: number): Promise<void> {
+  await apiClient.delete(`/admin/model-degradation/runs/${runId}`)
+}
+
+/** 管理员恢复一次被软删除的检测结果。 */
+export async function restoreModelDegradationRun(runId: number): Promise<void> {
+  await apiClient.post(`/admin/model-degradation/runs/${runId}/restore`)
+}
+
 export const modelDegradationAPI = {
   getModelDegradationHistoryVisibility,
   setModelDegradationHistoryGroupHidden,
   setModelDegradationHistoryHostHidden,
+  deleteModelDegradationRun,
+  restoreModelDegradationRun,
   listModelDegradationTaskPresets,
   createModelDegradationTaskPreset,
   updateModelDegradationTaskPreset,

@@ -137,6 +137,8 @@ export interface ModelDegradationRun {
   round_id?: number
   /** 结构化失败分类（config_key / config_gateway / auth / timeout 等）；成功为空。 */
   failure_category?: string
+  /** 管理员软删除时间；非空表示普通用户看不到这条结果，仅管理员可见并可恢复。 */
+  deleted_at?: string | null
 }
 
 export interface StartModelDegradationPayload {

@@ -23,12 +23,13 @@ func TestGetRunJoinsGroupRateMultiplier(t *testing.T) {
 		"logic_passed", "logic_total", "render_verdict", "error_message",
 		"duration_ms", "created_at", "completed_at", "group_id", "group_name",
 		"trigger_source", "schedule_id", "review_status", "review_note", "reviewed_by",
-		"reviewed_at", "round_id", "failure_category", "owner_email", "group_rate_multiplier", "group_platform",
+		"reviewed_at", "round_id", "failure_category", "deleted_at", "deleted_by",
+		"owner_email", "group_rate_multiplier", "group_platform",
 	}).AddRow(
 		int64(1), int64(2), "https://api.example.com/v1", "gpt-5", "chat_completions", "",
 		15, 4096, "completed", "normal", 3, 3, "generated", "",
 		1000, createdAt, nil, int64(180), "GPT 月卡",
-		"manual", nil, "approved", "", nil, nil, nil, "", "u***@e***", 0.35, "openai",
+		"manual", nil, "approved", "", nil, nil, nil, "", nil, nil, "u***@e***", 0.35, "openai",
 	)
 
 	mock.ExpectQuery(`(?s)LEFT JOIN groups g ON g\.id = r\.group_id\s+WHERE r\.id = \$1`).
@@ -46,5 +47,44 @@ func TestGetRunJoinsGroupRateMultiplier(t *testing.T) {
 	require.Equal(t, 0.35, run.GroupRateMultiplier)
 	require.Equal(t, "openai", run.GroupPlatform)
 	require.Equal(t, "GPT 月卡", run.GroupName)
+	require.Nil(t, run.DeletedAt)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSoftDeleteRunAndRestoreRun(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	mock.ExpectExec(`(?s)UPDATE model_audit_runs\s+SET deleted_at = NOW\(\), deleted_by = \$2\s+WHERE id = \$1 AND deleted_at IS NULL`).
+		WithArgs(int64(42), int64(7)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`(?s)UPDATE model_audit_runs\s+SET deleted_at = NULL, deleted_by = NULL\s+WHERE id = \$1 AND deleted_at IS NOT NULL`).
+		WithArgs(int64(42)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	repo := &modelDegradationRepository{db: db}
+	deleted, err := repo.SoftDeleteRun(context.Background(), 42, 7)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	restored, err := repo.RestoreRun(context.Background(), 42)
+	require.NoError(t, err)
+	require.True(t, restored)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestListRunsUserViewExcludesSoftDeleted(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	mock.ExpectQuery(`(?s)WITH ranked AS .*r\.deleted_at IS NULL.*`).
+		WithArgs(20, int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	repo := &modelDegradationRepository{db: db}
+	runs, err := repo.ListRuns(context.Background(), 0, false, 7)
+	require.NoError(t, err)
+	require.Empty(t, runs)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

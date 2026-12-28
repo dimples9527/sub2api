@@ -20,6 +20,7 @@ import (
 const modelAuditHistoryHostOfR = `lower(split_part(split_part(split_part(r.base_url, '://', 2), '/', 1), ':', 1))`
 
 // modelAuditHistoryVisibilityFilter 只保留「对普通用户可见」的记录：
+//   - 管理员按条软删除的结果（deleted_at 非空）→ 不下发；
 //   - 分组桶：命中的分组在隐藏清单里 → 不下发；
 //   - 主机桶：只有没命中分组的记录才按主机归桶（group_id IS NULL），
 //     所以主机隐藏只作用于这类记录 —— 命中分组的记录仍归在它的分组下，
@@ -28,6 +29,7 @@ const modelAuditHistoryHostOfR = `lower(split_part(split_part(split_part(r.base_
 //     这类记录本就是用户自己填别人的地址测出来的，共享给别人没有意义，也不该被别人看到。
 const modelAuditHistoryVisibilityFilter = `
 WHERE r.review_status = 'approved'
+AND r.deleted_at IS NULL
 AND NOT EXISTS (
     SELECT 1 FROM model_audit_history_hidden_groups hg
     WHERE hg.group_id = r.group_id
@@ -151,7 +153,7 @@ func (r *modelDegradationRepository) ListHistoryHostStats(ctx context.Context, l
 	rows, err := r.db.QueryContext(ctx, `
 SELECT `+modelAuditHistoryHostOfR+` AS host, COUNT(*) AS run_count
 FROM model_audit_runs r
-WHERE r.review_status = 'approved' AND r.group_id IS NULL AND r.base_url <> ''
+WHERE r.review_status = 'approved' AND r.deleted_at IS NULL AND r.group_id IS NULL AND r.base_url <> ''
 GROUP BY 1
 HAVING `+modelAuditHistoryHostOfR+` <> ''
 ORDER BY run_count DESC, host ASC
@@ -193,7 +195,7 @@ SELECT r.group_id,
        COALESCE(MAX(g.rate_multiplier), 0) AS rate_multiplier
 FROM model_audit_runs r
 LEFT JOIN groups g ON g.id = r.group_id
-WHERE r.review_status = 'approved' AND r.group_id IS NOT NULL AND r.group_name <> ''
+WHERE r.review_status = 'approved' AND r.deleted_at IS NULL AND r.group_id IS NOT NULL AND r.group_name <> ''
 GROUP BY r.group_id, r.group_name
 ORDER BY r.group_id ASC, MIN(r.created_at) ASC`)
 	if err != nil {

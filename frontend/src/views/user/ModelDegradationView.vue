@@ -658,7 +658,14 @@
                 class="ma-tile"
                 :data-run-id="run.id"
               >
-                <p class="ma-card-time">{{ timelineDateTimeLabel(run.created_at) }}</p>
+                <p class="ma-card-time">
+                  {{ timelineDateTimeLabel(run.created_at) }}
+                  <span
+                    v-if="run.deleted_at"
+                    class="ma-group-hidden ma-deleted-pill"
+                    :title="t('modelDegradation.history.deletedHint')"
+                  >{{ t('modelDegradation.history.deletedBadge') }}</span>
+                </p>
                 <div
                   class="ma-card"
                   role="button"
@@ -758,6 +765,15 @@
                       >
                         <Icon name="document" size="sm" />
                       </button>
+                      <button
+                        v-if="authStore.isAdmin"
+                        type="button"
+                        :title="t(run.deleted_at ? 'modelDegradation.history.restoreRun' : 'modelDegradation.history.deleteRun')"
+                        :aria-label="t(run.deleted_at ? 'modelDegradation.history.restoreRun' : 'modelDegradation.history.deleteRun')"
+                        @click.stop="toggleRunDeleted(run)"
+                      >
+                        <Icon :name="run.deleted_at ? 'refresh' : 'trash'" size="sm" />
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -780,6 +796,11 @@
               <div class="ma-detail-id">
                 <span class="ma-detail-name">{{ detailRun.model_id }}</span>
                 <span class="ma-detail-time">{{ formatDateTime(detailRun.created_at) }}</span>
+                <span
+                  v-if="detailRun.deleted_at"
+                  class="ma-group-hidden ma-deleted-pill"
+                  :title="t('modelDegradation.history.deletedHint')"
+                >{{ t('modelDegradation.history.deletedBadge') }}</span>
                 <span class="ma-detail-owner">
                   {{ ownerLabel(detailRun) }}
                   <span v-if="detailRun.is_owner" class="ma-owner-tag">{{
@@ -830,6 +851,15 @@
                   @click="downloadArtwork(detailRun)"
                 >
                   <Icon name="document" size="sm" />
+                </button>
+                <button
+                  v-if="authStore.isAdmin"
+                  type="button"
+                  :title="t(detailRun.deleted_at ? 'modelDegradation.history.restoreRun' : 'modelDegradation.history.deleteRun')"
+                  :aria-label="t(detailRun.deleted_at ? 'modelDegradation.history.restoreRun' : 'modelDegradation.history.deleteRun')"
+                  @click="toggleRunDeleted(detailRun)"
+                >
+                  <Icon :name="detailRun.deleted_at ? 'refresh' : 'trash'" size="sm" />
                 </button>
               </div>
             </header>
@@ -1638,6 +1668,33 @@ const loadHiddenHistoryConfig = async () => {
     hiddenHistoryHosts.value = new Set((config.hidden_hosts ?? []).map(normalizedHostOf))
   } catch (error) {
     console.error('Failed to load model audit visibility config:', error)
+  }
+}
+
+// 管理员按条软删除 / 恢复检测结果：删除后普通用户的历史列表与详情都查不到，
+// 管理员仍可查看并恢复。操作完刷新历史，并同步当前打开的详情与结果卡。
+const toggleRunDeleted = async (run: ModelDegradationRun) => {
+  if (!authStore.isAdmin) return
+  const isDeleted = !!run.deleted_at
+  if (!isDeleted && !window.confirm(t('modelDegradation.history.deleteRunConfirm'))) return
+  try {
+    if (isDeleted) {
+      await adminAPI.modelDegradation.restoreModelDegradationRun(run.id)
+      appStore.showSuccess(t('modelDegradation.history.restoreRunSuccess'))
+    } else {
+      await adminAPI.modelDegradation.deleteModelDegradationRun(run.id)
+      appStore.showSuccess(t('modelDegradation.history.deleteRunSuccess'))
+    }
+    await loadHistory()
+    const deletedAt = isDeleted ? null : new Date().toISOString()
+    if (detailRun.value?.id === run.id) {
+      detailRun.value = { ...detailRun.value, deleted_at: deletedAt }
+    }
+    if (currentRun.value?.id === run.id) {
+      currentRun.value = { ...currentRun.value, deleted_at: deletedAt }
+    }
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('modelDegradation.history.deleteRunFailed')))
   }
 }
 
@@ -4882,6 +4939,12 @@ onUnmounted(() => {
   background: #e4bc50;
   color: #241a02;
   box-shadow: 0 0 0 1px rgba(228, 188, 80, 0.25), 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* 单条结果被管理员软删除后的胶囊，复用 .ma-group-hidden 的配色，只补间距。 */
+.ma-deleted-pill {
+  margin-left: 6px;
+  vertical-align: middle;
 }
 
 /* 隐藏分节的标题直接划掉并降成灰色：与胶囊配合，但不会盖住记录本身。 */

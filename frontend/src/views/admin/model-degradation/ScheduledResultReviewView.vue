@@ -633,9 +633,12 @@ const detailRunData = computed<ModelDegradationRun | null>(() => {
   return detailCache.value[detailTarget.value.id] ?? detailTarget.value
 })
 
-// 只有成功产出作品的完成轮次可通过审核；执行超时/上游失败会落成 completed + render_verdict unknown，不可通过。
+// 只有成功产出结果的完成轮次可通过审核；执行超时/上游失败会落成 completed + unknown，不可通过。
+// 生成题看 render_verdict，逻辑题看 logic_total 与整体 verdict。
 const isApprovable = (run: ModelDegradationRun) =>
-  run.status === 'completed' && run.render_verdict !== 'unknown' && run.render_verdict !== ''
+  run.status === 'completed' &&
+  ((run.render_verdict !== 'unknown' && run.render_verdict !== '') ||
+    (run.logic_total > 0 && run.verdict !== 'unknown'))
 
 const isSelectable = (run: ModelDegradationRun) => run.review_status === 'pending' && isApprovable(run)
 
@@ -650,12 +653,13 @@ const failureReasonOf = (run: ModelDegradationRun) => {
   if (run.error_message) return run.error_message
   const detail = detailCache.value[run.id]
   if (!detail) return ''
-  const renderItem = (detail.items ?? []).find((item) => item.task_type === 'render')
-  if (!renderItem) return ''
-  if (renderItem.verdict === 'unknown' || run.render_verdict === 'unknown') {
+  const items = detail.items ?? []
+  const renderItem = items.find((item) => item.task_type === 'render')
+  if (renderItem && (renderItem.verdict === 'unknown' || run.render_verdict === 'unknown')) {
     return renderItem.detail || ''
   }
-  return ''
+  const logicItem = items.find((item) => item.task_type === 'logic' && item.verdict === 'unknown')
+  return logicItem?.detail || ''
 }
 
 // 作品已生成但缺少校验码等软警告：来自生成题明细 detail（不阻断通过，只提示审核人核对）。
@@ -758,6 +762,11 @@ const runStatusLabel = (run: ModelDegradationRun) => {
   if (run.status === 'completed') {
     if (run.render_verdict === 'degraded') return '降智'
     if (run.render_verdict === 'unknown') return '未产出'
+    if (!run.render_verdict && run.logic_total > 0) {
+      if (run.verdict === 'degraded') return '降智'
+      if (run.verdict === 'unknown') return '未产出'
+      return '已通过'
+    }
     return '已生成'
   }
   return run.status || '—'

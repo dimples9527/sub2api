@@ -357,7 +357,7 @@ func (s *ModelDegradationService) Start(ctx context.Context, userID int64, input
 // 与手动 Start 的差异：
 //   - BaseURL 来自系统设置里的平台网关地址，允许私网/本机与 http（服务端可信配置）；
 //   - API Key 由调度器按同名密钥规则解析后传入，仍不落库；
-//   - 题目固定为预制生成题 pelican-bicycle（可按配置带场景）；
+//   - 题目由定时配置从默认题库指定（可按配置带场景）；
 //   - 结果先写 review_status=pending，审核通过后才进入现有历史墙；
 //   - 不受「同一用户只能有一轮手动检测」限制，由调度器按 schedule_id 控制轮次互斥。
 func (s *ModelDegradationService) StartScheduled(ctx context.Context, in ModelDegradationScheduledInput) (*ModelDegradationRun, error) {
@@ -464,7 +464,7 @@ func validateModelDegradationScheduledBaseURL(rawBaseURL string) (string, error)
 }
 
 // validateModelDegradationScheduledInput 校验并归一化定时检测入参，
-// 题目取题库里排序最靠前的预制生成题（题面模板与场景池同样来自题库配置）。
+// 题目按配置从题库解析；未指定时兼容旧行为，取排序最靠前的预制生成题。
 func (s *ModelDegradationService) validateModelDegradationScheduledInput(ctx context.Context, in ModelDegradationScheduledInput) (ModelDegradationInput, error) {
 	modelID := strings.TrimSpace(in.ModelID)
 	if modelID == "" {
@@ -499,20 +499,24 @@ func (s *ModelDegradationService) validateModelDegradationScheduledInput(ctx con
 	if err != nil {
 		return ModelDegradationInput{}, err
 	}
-	preset, ok := firstModelDegradationTaskPreset(presets, ModelDegradationTaskRender)
-	if !ok {
-		return ModelDegradationInput{}, fmt.Errorf("题库里没有可用的生成题")
+	taskType := strings.TrimSpace(in.TaskType)
+	taskKey := strings.TrimSpace(in.TaskKey)
+	if taskType == "" && taskKey == "" {
+		preset, ok := firstModelDegradationTaskPreset(presets, ModelDegradationTaskRender)
+		if !ok {
+			return ModelDegradationInput{}, fmt.Errorf("题库里没有可用的生成题")
+		}
+		taskType, taskKey = preset.TaskType, preset.Key
 	}
-	scene, err := normalizeModelDegradationRenderSceneForPool(preset.Scenes, in.Scene)
+	question, err := resolveModelDegradationQuestionWithPresets(presets, ModelDegradationQuestion{
+		TaskType: taskType,
+		Key:      taskKey,
+		Scene:    in.Scene,
+	})
 	if err != nil {
 		return ModelDegradationInput{}, err
 	}
-	questions := []ModelDegradationQuestion{{
-		TaskType: ModelDegradationTaskRender,
-		Key:      preset.Key,
-		Prompt:   buildModelDegradationRenderPromptForTemplate(preset.Prompt, scene),
-		Scene:    scene,
-	}}
+	questions := []ModelDegradationQuestion{question}
 	return ModelDegradationInput{
 		BaseURL:              baseURL,
 		APIKey:               apiKey,
@@ -563,6 +567,38 @@ func (s *ModelDegradationService) List(ctx context.Context, limit int, includeHi
 		limit = modelDegradationMaxListLimit
 	}
 	return s.repo.ListRuns(ctx, limit, includeHidden, viewerUserID)
+}
+
+// DeleteRun 管理员软删除单条检测结果：只从普通用户的历史列表与详情中隐藏，
+// 管理员仍可见并标注「已删除」，误删后可以恢复。
+// 幂等处理为「不存在或已删除即返回 ErrModelDegradationRunNotFound」，不覆盖首次删除时间。
+func (s *ModelDegradationService) DeleteRun(ctx context.Context, runID, actorUserID int64) error {
+	if runID <= 0 {
+		return ErrModelDegradationRunNotFound
+	}
+	ok, err := s.repo.SoftDeleteRun(ctx, runID, actorUserID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrModelDegradationRunNotFound
+	}
+	return nil
+}
+
+// RestoreRun 管理员撤销单条检测结果的软删除，使其重新对普通用户可见。
+func (s *ModelDegradationService) RestoreRun(ctx context.Context, runID int64) error {
+	if runID <= 0 {
+		return ErrModelDegradationRunNotFound
+	}
+	ok, err := s.repo.RestoreRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrModelDegradationRunNotFound
+	}
+	return nil
 }
 
 // HistoryVisibility 读取管理端「检测历史可见性」配置：

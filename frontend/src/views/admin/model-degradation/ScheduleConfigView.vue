@@ -89,6 +89,10 @@
               <dt>协议 / 思考等级</dt>
               <dd>{{ protocolLabel(schedule.protocol) }} · {{ effortLabel(schedule.reasoning_effort) }}</dd>
             </div>
+            <div>
+              <dt>测试题目</dt>
+              <dd>{{ taskTitleOf(schedule.task_type, schedule.task_key) }}</dd>
+            </div>
           </dl>
 
           <div v-if="schedule.latest_round" class="md-round-summary">
@@ -251,6 +255,19 @@
             </div>
           </div>
 
+          <div class="md-form-field">
+            <label class="md-form-label">测试题目 <span class="md-required">*</span></label>
+            <Select
+              v-model="form.taskSelection"
+              :options="taskOptions"
+              :searchable="true"
+              :clearable="false"
+              placeholder="从默认题库选择题目"
+              aria-label="测试题目"
+              @change="handleTaskSelectionChange"
+            />
+          </div>
+
           <details class="md-advanced">
             <summary>高级选项（协议、思考等级、超时与输出上限）</summary>
             <div class="md-form-row">
@@ -286,7 +303,7 @@
                 <Input v-model="form.maxOutputTokens" type="number" placeholder="留空按协议自动取档" aria-label="输出上限 tokens" />
               </div>
             </div>
-            <div class="md-form-field">
+            <div v-if="selectedRenderPreset" class="md-form-field">
               <label class="md-form-label">生成题场景</label>
               <Select
                 v-model="form.scene"
@@ -338,7 +355,7 @@ import type {
   ModelDegradationProtocol,
   ModelDegradationReasoningEffort,
 } from '@/api/modelDegradation'
-import { listModelDegradationTasks } from '@/api/modelDegradation'
+import { listModelDegradationTasks, type ModelDegradationTaskBank, type ModelDegradationTaskOption, type ModelDegradationTaskType } from '@/api/modelDegradation'
 import { platformDisplayName } from '@/constants/platformCatalog'
 import type { SelectOption } from '@/components/common/Select.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -355,7 +372,7 @@ const router = useRouter()
 const loading = ref(false)
 const schedules = ref<ModelDegradationSchedule[]>([])
 const groups = ref<ModelDegradationScheduleGroup[]>([])
-const scenes = ref<string[]>([])
+const taskBank = ref<ModelDegradationTaskBank>({ logic: [], render: [] })
 
 const dialogOpen = ref(false)
 const editingId = ref<number | null>(null)
@@ -381,6 +398,7 @@ interface ScheduleFormState {
   reasoningEffort: ModelDegradationReasoningEffort
   renderTimeoutMinutes: string
   maxOutputTokens: string
+  taskSelection: string
   scene: string
 }
 
@@ -395,6 +413,7 @@ const defaultForm = (): ScheduleFormState => ({
   reasoningEffort: 'medium',
   renderTimeoutMinutes: '15',
   maxOutputTokens: '',
+  taskSelection: '',
   scene: '',
 })
 
@@ -421,10 +440,70 @@ const effortOptions: SelectOption[] = [
   { value: 'max', label: 'max' },
 ]
 
+const taskOptionValue = (taskType: ModelDegradationTaskType, key: string) => `${taskType}:${key}`
+
+const parseTaskSelection = (value: string): { taskType: ModelDegradationTaskType; taskKey: string } | null => {
+  const sep = value.indexOf(':')
+  if (sep <= 0) return null
+  const taskType = value.slice(0, sep)
+  const taskKey = value.slice(sep + 1)
+  if ((taskType !== 'logic' && taskType !== 'render') || !taskKey) return null
+  return { taskType, taskKey }
+}
+
+const allTaskPresets = computed<ModelDegradationTaskOption[]>(() => [
+  ...taskBank.value.logic,
+  ...taskBank.value.render,
+])
+
+const taskOptions = computed<SelectOption[]>(() =>
+  allTaskPresets.value.map((preset) => ({
+    value: taskOptionValue(preset.task_type, preset.key),
+    label: `${preset.task_type === 'logic' ? '逻辑题' : '生成题'} · ${preset.title}`,
+  })),
+)
+
+// 默认与旧行为一致：取题库里排序最靠前的生成题。
+const defaultTaskSelection = () => {
+  const firstRender = taskBank.value.render[0]
+  return firstRender ? taskOptionValue(firstRender.task_type, firstRender.key) : ''
+}
+
+const selectedTaskPreset = computed<ModelDegradationTaskOption | null>(() => {
+  const parsed = parseTaskSelection(form.taskSelection)
+  if (!parsed) return null
+  return allTaskPresets.value.find(
+    (preset) => preset.task_type === parsed.taskType && preset.key === parsed.taskKey,
+  ) ?? null
+})
+
+const selectedRenderPreset = computed(() =>
+  selectedTaskPreset.value?.task_type === 'render' ? selectedTaskPreset.value : null,
+)
+
 const sceneOptions = computed<SelectOption[]>(() => [
   { value: '', label: '不限定场景（默认）' },
-  ...scenes.value.map((scene) => ({ value: scene, label: scene })),
+  ...(selectedRenderPreset.value?.scenes ?? []).map((scene) => ({ value: scene, label: scene })),
 ])
+
+const taskTitleOf = (taskType: string, taskKey: string) => {
+  if (!taskType && !taskKey) return '默认生成题（题库首道）'
+  const preset = allTaskPresets.value.find(
+    (item) => item.task_type === taskType && item.key === taskKey,
+  )
+  return preset
+    ? `${preset.task_type === 'logic' ? '逻辑题' : '生成题'} · ${preset.title}`
+    : `${taskType} · ${taskKey}`
+}
+
+const handleTaskSelectionChange = () => {
+  if (!selectedRenderPreset.value) {
+    form.scene = ''
+    return
+  }
+  const allowed = selectedRenderPreset.value.scenes ?? []
+  if (form.scene && !allowed.includes(form.scene)) form.scene = ''
+}
 
 const groupPlatformOptions = computed<SelectOption[]>(() => {
   const platforms = new Set<string>()
@@ -612,10 +691,12 @@ const loadModelCandidates = async (groupId: number | null) => {
   }
 }
 
-const loadScenes = async () => {
+const loadTasks = async () => {
   try {
-    const bank = await listModelDegradationTasks()
-    scenes.value = bank.render?.[0]?.scenes ?? []
+    taskBank.value = await listModelDegradationTasks()
+    if (dialogOpen.value && editingId.value === null && !form.taskSelection) {
+      form.taskSelection = defaultTaskSelection()
+    }
   } catch (error) {
     console.error('Failed to load degradation task options:', error)
   }
@@ -641,7 +722,7 @@ const resetForm = (next: ScheduleFormState) => {
 
 const openCreateDialog = async () => {
   editingId.value = null
-  resetForm(defaultForm())
+  resetForm({ ...defaultForm(), taskSelection: defaultTaskSelection() })
   dialogOpen.value = true
   await reloadAll()
 }
@@ -658,6 +739,9 @@ const openEditDialog = async (schedule: ModelDegradationSchedule) => {
     reasoningEffort: schedule.reasoning_effort || '',
     renderTimeoutMinutes: String(Math.max(1, Math.round((schedule.render_timeout_seconds || 900) / 60))),
     maxOutputTokens: schedule.max_output_tokens > 0 ? String(schedule.max_output_tokens) : '',
+    taskSelection: schedule.task_type && schedule.task_key
+      ? taskOptionValue(schedule.task_type as ModelDegradationTaskType, schedule.task_key)
+      : defaultTaskSelection(),
     scene: schedule.scene || '',
   })
   dialogOpen.value = true
@@ -745,6 +829,11 @@ const buildPayload = (): ModelDegradationSchedulePayload | null => {
     appStore.showError('请至少选择一个测试模型')
     return null
   }
+  const selectedTask = parseTaskSelection(form.taskSelection)
+  if (!selectedTask) {
+    appStore.showError('请选择题库题目')
+    return null
+  }
   const timeoutMinutes = Number(form.renderTimeoutMinutes)
   if (!Number.isInteger(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > 60) {
     appStore.showError('生成题超时需在 1~60 分钟之间')
@@ -767,7 +856,9 @@ const buildPayload = (): ModelDegradationSchedulePayload | null => {
     reasoning_effort: form.reasoningEffort || '',
     render_timeout_seconds: timeoutMinutes * 60,
     max_output_tokens: maxOutputTokens,
-    scene: form.scene || '',
+    task_type: selectedTask.taskType,
+    task_key: selectedTask.taskKey,
+    scene: selectedRenderPreset.value ? form.scene || '' : '',
   }
 }
 
@@ -805,6 +896,8 @@ const toggleEnabled = async (schedule: ModelDegradationSchedule, enabled: boolea
       reasoning_effort: schedule.reasoning_effort || '',
       render_timeout_seconds: schedule.render_timeout_seconds,
       max_output_tokens: schedule.max_output_tokens,
+      task_type: schedule.task_type || '',
+      task_key: schedule.task_key || '',
       scene: schedule.scene || '',
     })
     appStore.showSuccess(enabled ? '已启用定时配置' : '已停用定时配置')
@@ -819,7 +912,7 @@ const runNow = async (schedule: ModelDegradationSchedule) => {
   runningId.value = schedule.id
   try {
     await adminAPI.modelDegradation.runModelDegradationScheduleNow(schedule.id)
-    appStore.showSuccess(`已触发「${schedule.group_name}」本轮鹈鹕测试，结果请到定时测试结果页查看`)
+    appStore.showSuccess(`已触发「${schedule.group_name}」本轮定时测试，结果请到定时测试结果页查看`)
     await reloadAll()
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, '立即执行失败'))
@@ -842,7 +935,7 @@ const confirmDelete = async () => {
 }
 
 onMounted(async () => {
-  await Promise.all([reloadAll(), loadScenes()])
+  await Promise.all([reloadAll(), loadTasks()])
 })
 </script>
 

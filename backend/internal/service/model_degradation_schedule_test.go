@@ -864,3 +864,124 @@ func TestModelDegradationScheduleUpdatePreservesCreatorKeyOwner(t *testing.T) {
 	})
 	require.True(t, errors.Is(err, ErrModelDegradationScheduleNotFound))
 }
+
+func TestModelDegradationScheduleTaskSelectionValidatesAgainstPresets(t *testing.T) {
+	repo := newScheduleRepoStub()
+	repo.groups[7] = &ModelDegradationScheduleGroup{GroupID: 7, GroupName: "主力组", Status: "active"}
+	repo.keys[scheduleKeyLookupKey(1, 7, "主力组")] = &ModelDegradationScheduleKey{ID: 1, Key: "sk-owner"}
+	svc := NewModelDegradationScheduleService(repo, NewModelDegradationService(repo), &keyServiceStub{}, &scheduleSettingRepoStub{}, nil)
+	base := func() ModelDegradationScheduleInput {
+		return ModelDegradationScheduleInput{
+			GroupID: 7, Enabled: true, CronExpr: "0 7 * * *",
+			ModelIDs: []string{"m1"}, Protocol: "responses",
+		}
+	}
+
+	// 选中逻辑题：场景自动清空，逻辑题期望答案来自题库。
+	logicInput := base()
+	logicInput.TaskType = ModelDegradationTaskLogic
+	logicInput.TaskKey = "candy-shape-flavor"
+	logicInput.Scene = "海边木栈道"
+	created, err := svc.CreateSchedule(context.Background(), 1, logicInput)
+	require.NoError(t, err)
+	require.Equal(t, ModelDegradationTaskLogic, created.TaskType)
+	require.Equal(t, "candy-shape-flavor", created.TaskKey)
+	require.Empty(t, created.Scene)
+
+	// 改为生成题并带合法场景。
+	renderInput := base()
+	renderInput.TaskType = ModelDegradationTaskRender
+	renderInput.TaskKey = modelDegradationRenderKey
+	renderInput.Scene = "秋日林道"
+	updated, err := svc.UpdateSchedule(context.Background(), created.ID, renderInput)
+	require.NoError(t, err)
+	require.Equal(t, ModelDegradationTaskRender, updated.TaskType)
+	require.Equal(t, modelDegradationRenderKey, updated.TaskKey)
+	require.Equal(t, "秋日林道", updated.Scene)
+
+	invalid := []struct {
+		name     string
+		taskType string
+		taskKey  string
+		scene    string
+	}{
+		{"仅填题型", ModelDegradationTaskRender, "", ""},
+		{"仅填题目", "", modelDegradationRenderKey, ""},
+		{"非法题型", "custom", "anything", ""},
+		{"不存在的生成题", ModelDegradationTaskRender, "missing", ""},
+		{"不存在的逻辑题", ModelDegradationTaskLogic, "missing", ""},
+		{"场景不在所选生成题场景池", ModelDegradationTaskRender, modelDegradationRenderKey, "不存在的场景"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			input := base()
+			input.TaskType = tc.taskType
+			input.TaskKey = tc.taskKey
+			input.Scene = tc.scene
+			_, err := svc.UpdateSchedule(context.Background(), created.ID, input)
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestModelDegradationScheduleRunDueUsesSelectedPreset(t *testing.T) {
+	cases := []struct {
+		name        string
+		taskType    string
+		taskKey     string
+		scene       string
+		wantType    string
+		wantKey     string
+		wantPrompt  string
+		wantExpect  string
+	}{
+		{
+			name: "逻辑题", taskType: ModelDegradationTaskLogic, taskKey: "candy-shape-flavor",
+			wantType: ModelDegradationTaskLogic, wantKey: "candy-shape-flavor",
+			wantPrompt: "黑色的袋子", wantExpect: "21",
+		},
+		{
+			name: "生成题带场景", taskType: ModelDegradationTaskRender, taskKey: modelDegradationRenderKey, scene: "秋日林道",
+			wantType: ModelDegradationTaskRender, wantKey: modelDegradationRenderKey,
+			wantPrompt: "本次场景：秋日林道",
+		},
+		{
+			name: "存量空题目兼容", scene: "海边木栈道",
+			wantType: ModelDegradationTaskRender, wantKey: modelDegradationRenderKey,
+			wantPrompt: "本次场景：海边木栈道",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newScheduleRepoStub()
+			now := time.Date(2026, 12, 15, 7, 0, 0, 0, modelDegradationScheduleLocation)
+			repo.due = []ModelDegradationSchedule{{
+				ID: 11, GroupID: 7, GroupName: "主力组", Enabled: true, CronExpr: "0 7 * * *",
+				ModelIDs: []string{"m1"}, Protocol: "responses", ReasoningEffort: "medium",
+				RenderTimeoutSeconds: 900, TaskType: tc.taskType, TaskKey: tc.taskKey,
+				Scene: tc.scene, CreatedBy: 5, NextRunAt: &now,
+			}}
+			repo.keys[scheduleKeyLookupKey(5, 7, "主力组")] = &ModelDegradationScheduleKey{
+				ID: 1, Name: "主力组", GroupID: 7, Key: "sk-live",
+			}
+			repo.claimResult = true
+			settings := &scheduleSettingRepoStub{values: map[string]string{SettingKeyAPIBaseURL: "http://127.0.0.1:8080/v1"}}
+			audit := NewModelDegradationService(repo)
+			var launches []ModelDegradationInput
+			audit.startAsync = func(_ *ModelDegradationRun, input ModelDegradationInput) {
+				launches = append(launches, input)
+			}
+			svc := NewModelDegradationScheduleService(repo, audit, &keyServiceStub{}, settings, nil)
+			svc.now = func() time.Time { return now }
+
+			require.NoError(t, svc.RunDue(context.Background(), now))
+			require.Len(t, launches, 1)
+			require.Len(t, launches[0].Questions, 1)
+			q := launches[0].Questions[0]
+			require.Equal(t, tc.wantType, q.TaskType)
+			require.Equal(t, tc.wantKey, q.Key)
+			require.Contains(t, q.Prompt, tc.wantPrompt)
+			require.Equal(t, tc.wantExpect, q.Expected)
+		})
+	}
+}

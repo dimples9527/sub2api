@@ -110,3 +110,41 @@ func TestHistoryVisibilityReturnsEmptySlices(t *testing.T) {
 	require.Equal(t, []ModelDegradationHistoryHostStat{}, config.Hosts)
 	require.Equal(t, []ModelDegradationHistoryGroupStat{}, config.Groups)
 }
+
+type runSoftDeleteRepoStub struct {
+	ModelDegradationRepository
+	deleteOK  bool
+	restoreOK bool
+	lastRunID int64
+	lastActor int64
+}
+
+func (s *runSoftDeleteRepoStub) SoftDeleteRun(_ context.Context, runID, deletedBy int64) (bool, error) {
+	s.lastRunID = runID
+	s.lastActor = deletedBy
+	return s.deleteOK, nil
+}
+
+func (s *runSoftDeleteRepoStub) RestoreRun(_ context.Context, runID int64) (bool, error) {
+	s.lastRunID = runID
+	return s.restoreOK, nil
+}
+
+func TestDeleteAndRestoreRun(t *testing.T) {
+	stub := &runSoftDeleteRepoStub{deleteOK: true, restoreOK: true}
+	svc := NewModelDegradationService(stub)
+
+	require.ErrorIs(t, svc.DeleteRun(context.Background(), 0, 7), ErrModelDegradationRunNotFound)
+	require.NoError(t, svc.DeleteRun(context.Background(), 42, 7))
+	require.Equal(t, int64(42), stub.lastRunID)
+	require.Equal(t, int64(7), stub.lastActor)
+
+	require.ErrorIs(t, svc.RestoreRun(context.Background(), -1), ErrModelDegradationRunNotFound)
+	require.NoError(t, svc.RestoreRun(context.Background(), 42))
+	require.Equal(t, int64(42), stub.lastRunID)
+
+	stub.deleteOK = false
+	stub.restoreOK = false
+	require.ErrorIs(t, svc.DeleteRun(context.Background(), 42, 7), ErrModelDegradationRunNotFound)
+	require.ErrorIs(t, svc.RestoreRun(context.Background(), 42), ErrModelDegradationRunNotFound)
+}

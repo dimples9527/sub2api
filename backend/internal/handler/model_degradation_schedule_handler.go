@@ -26,6 +26,8 @@ type modelDegradationScheduleResponse struct {
 	ReasoningEffort      string     `json:"reasoning_effort"`
 	RenderTimeoutSeconds int        `json:"render_timeout_seconds"`
 	MaxOutputTokens      int        `json:"max_output_tokens"`
+	TaskType             string     `json:"task_type"`
+	TaskKey              string     `json:"task_key"`
 	Scene                string     `json:"scene"`
 	LastStatus           string     `json:"last_status"`
 	LastMessage          string     `json:"last_message"`
@@ -102,6 +104,8 @@ func modelDegradationScheduleToResponse(schedule *service.ModelDegradationSchedu
 		ReasoningEffort:      schedule.ReasoningEffort,
 		RenderTimeoutSeconds: schedule.RenderTimeoutSeconds,
 		MaxOutputTokens:      schedule.MaxOutputTokens,
+		TaskType:             schedule.TaskType,
+		TaskKey:              schedule.TaskKey,
 		Scene:                schedule.Scene,
 		LastStatus:           schedule.LastStatus,
 		LastMessage:          schedule.LastMessage,

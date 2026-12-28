@@ -263,17 +263,45 @@ func (s *ModelDegradationScheduleService) applyScheduleInput(ctx context.Context
 	if err != nil {
 		return err
 	}
+	taskType := strings.TrimSpace(input.TaskType)
+	taskKey := strings.TrimSpace(input.TaskKey)
+	if (taskType == "") != (taskKey == "") {
+		return fmt.Errorf("题目类型与题目标识需同时填写")
+	}
+	if taskType != "" && taskType != ModelDegradationTaskLogic && taskType != ModelDegradationTaskRender {
+		return fmt.Errorf("题目类型无效：%s", taskType)
+	}
+
 	presets, err := s.audit.loadTaskPresets(ctx)
 	if err != nil {
 		return err
 	}
-	renderPreset, ok := firstModelDegradationTaskPreset(presets, ModelDegradationTaskRender)
-	if !ok {
-		return fmt.Errorf("题库里没有可用的生成题")
-	}
-	scene, err := normalizeModelDegradationRenderSceneForPool(renderPreset.Scenes, input.Scene)
-	if err != nil {
-		return err
+	scene := ""
+	switch taskType {
+	case ModelDegradationTaskLogic:
+		if _, ok := findModelDegradationTaskPreset(presets, taskType, taskKey); !ok {
+			return fmt.Errorf("题库里找不到所选逻辑题：%s", taskKey)
+		}
+		// 逻辑题没有场景占位符，清空场景避免切换题型后残留。
+	case ModelDegradationTaskRender:
+		renderPreset, ok := findModelDegradationTaskPreset(presets, taskType, taskKey)
+		if !ok {
+			return fmt.Errorf("题库里找不到所选生成题：%s", taskKey)
+		}
+		scene, err = normalizeModelDegradationRenderSceneForPool(renderPreset.Scenes, input.Scene)
+		if err != nil {
+			return err
+		}
+	default:
+		// 空值兼容存量配置：沿用题库里排序最靠前的预制生成题。
+		renderPreset, ok := firstModelDegradationTaskPreset(presets, ModelDegradationTaskRender)
+		if !ok {
+			return fmt.Errorf("题库里没有可用的生成题")
+		}
+		scene, err = normalizeModelDegradationRenderSceneForPool(renderPreset.Scenes, input.Scene)
+		if err != nil {
+			return err
+		}
 	}
 
 	schedule.Enabled = input.Enabled
@@ -283,6 +311,8 @@ func (s *ModelDegradationScheduleService) applyScheduleInput(ctx context.Context
 	schedule.ReasoningEffort = effort
 	schedule.RenderTimeoutSeconds = timeout
 	schedule.MaxOutputTokens = maxTokens
+	schedule.TaskType = taskType
+	schedule.TaskKey = taskKey
 	schedule.Scene = scene
 	now := s.now()
 	if input.Enabled {
@@ -560,6 +590,8 @@ func (s *ModelDegradationScheduleService) triggerScheduleRound(
 			ReasoningEffort:      schedule.ReasoningEffort,
 			RenderTimeoutSeconds: schedule.RenderTimeoutSeconds,
 			MaxOutputTokens:      schedule.MaxOutputTokens,
+			TaskType:             schedule.TaskType,
+			TaskKey:              schedule.TaskKey,
 			Scene:                schedule.Scene,
 		}
 		if _, startErr := s.audit.StartScheduled(ctx, input); startErr != nil {

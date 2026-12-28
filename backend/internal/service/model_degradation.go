@@ -89,6 +89,9 @@ var ErrModelDegradationHistoryHostInvalid = errors.New("上游主机名格式无
 // ErrModelDegradationHistoryGroupInvalid 要隐藏 / 恢复的分组 ID 不合法。
 var ErrModelDegradationHistoryGroupInvalid = errors.New("分组 ID 无效")
 
+// ErrModelDegradationRunNotFound 要删除 / 恢复的检测结果不存在，或已处于目标状态。
+var ErrModelDegradationRunNotFound = errors.New("检测记录不存在")
+
 // ErrModelDegradationTaskPresetNotFound 要编辑 / 删除的预制题不存在。
 var ErrModelDegradationTaskPresetNotFound = errors.New("预制题不存在")
 
@@ -227,6 +230,10 @@ type ModelDegradationRun struct {
 	RoundID *int64
 	// FailureCategory 结构化失败分类；成功为空。取值见 ModelDegradationFailure*。
 	FailureCategory string
+	// DeletedAt / DeletedBy 管理员对单条检测结果的软删除标记：
+	// 非空表示这条结果已从普通用户的历史列表与详情中隐藏，管理员仍可见并可恢复。
+	DeletedAt *time.Time
+	DeletedBy *int64
 }
 
 // ModelDegradationSchedule 一条「分组定时鹈鹕测试」配置。
@@ -244,6 +251,9 @@ type ModelDegradationSchedule struct {
 	ReasoningEffort      string
 	RenderTimeoutSeconds int
 	MaxOutputTokens      int
+	// TaskType / TaskKey 对应默认题库中的一道预制题；均为空时沿用题库首道生成题。
+	TaskType             string
+	TaskKey              string
 	Scene                string
 	LastStatus           string
 	LastMessage          string
@@ -320,6 +330,8 @@ type ModelDegradationScheduleInput struct {
 	ReasoningEffort      string   `json:"reasoning_effort"`
 	RenderTimeoutSeconds int      `json:"render_timeout_seconds"`
 	MaxOutputTokens      int      `json:"max_output_tokens"`
+	TaskType             string   `json:"task_type"`
+	TaskKey              string   `json:"task_key"`
 	Scene                string   `json:"scene"`
 }
 
@@ -472,6 +484,8 @@ type ModelDegradationScheduledInput struct {
 	ReasoningEffort      string
 	RenderTimeoutSeconds int
 	MaxOutputTokens      int
+	TaskType             string
+	TaskKey              string
 	Scene                string
 }
 
@@ -493,6 +507,12 @@ type ModelDegradationRepository interface {
 	// true 表示管理端视图，返回全量数据。
 	GetRun(ctx context.Context, runID int64) (*ModelDegradationRun, error)
 	ListRuns(ctx context.Context, limit int, includeHidden bool, viewerUserID int64) ([]ModelDegradationRun, error)
+	// SoftDeleteRun / RestoreRun 管理员对单条检测结果做软删除与恢复。
+	// 返回值表示目标行是否存在且状态发生了对应变化：
+	//   - SoftDeleteRun 为 false：记录不存在或已被删除；
+	//   - RestoreRun 为 false：记录不存在或未被删除。
+	SoftDeleteRun(ctx context.Context, runID, deletedBy int64) (bool, error)
+	RestoreRun(ctx context.Context, runID int64) (bool, error)
 	// CountSourceHash 统计该源码指纹在历史记录中已出现的次数，用于识别
 	// 「多次检测返回同一份源码」。返回 0 表示这是首次出现。
 	CountSourceHash(ctx context.Context, hash string) (int, error)

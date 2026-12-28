@@ -27,7 +27,7 @@ const modelDegradationRunColumns = `r.id, r.user_id, r.base_url, r.model_id, r.p
        r.status, r.verdict, r.logic_passed, r.logic_total, r.render_verdict, r.error_message,
        r.duration_ms, r.created_at, r.completed_at, r.group_id, r.group_name,
        r.trigger_source, r.schedule_id, r.review_status, r.review_note, r.reviewed_by, r.reviewed_at,
-       r.round_id, r.failure_category`
+       r.round_id, r.failure_category, r.deleted_at, r.deleted_by`
 
 // 共享历史：不按 user_id 过滤，谁都能读到全部记录（敏感字段由 handler 脱敏后再出网）。
 // LEFT JOIN 而不是 INNER JOIN —— 用户被软删后历史记录仍在，
@@ -282,6 +282,7 @@ func scanModelDegradationRun(scanner interface {
 	run := &service.ModelDegradationRun{}
 	var completedAt sql.NullTime
 	var reviewedAt sql.NullTime
+	var deletedAt sql.NullTime
 	if err := scanner.Scan(
 		&run.ID,
 		&run.UserID,
@@ -310,6 +311,8 @@ func scanModelDegradationRun(scanner interface {
 		&reviewedAt,
 		&run.RoundID,
 		&run.FailureCategory,
+		&deletedAt,
+		&run.DeletedBy,
 		&run.OwnerEmail,
 		&run.GroupRateMultiplier,
 		&run.GroupPlatform,
@@ -321,6 +324,9 @@ func scanModelDegradationRun(scanner interface {
 	}
 	if reviewedAt.Valid {
 		run.ReviewedAt = &reviewedAt.Time
+	}
+	if deletedAt.Valid {
+		run.DeletedAt = &deletedAt.Time
 	}
 	return run, nil
 }
@@ -547,7 +553,7 @@ SET status = $1,
     verdict = $2,
     error_message = $3,
     completed_at = NOW()
-WHERE id = $4 AND user_id = $5 AND status = $6`,
+WHERE id = $4 AND user_id = $5 AND status = $6 AND deleted_at IS NULL`,
 		service.ModelDegradationStatusCancelled,
 		service.ModelDegradationVerdictUnknown,
 		service.ModelDegradationCancelledMessage,
@@ -562,6 +568,50 @@ WHERE id = $4 AND user_id = $5 AND status = $6`,
 	affected, err := res.RowsAffected()
 	if err != nil {
 		return false, fmt.Errorf("cancel model audit run %d: %w", runID, err)
+	}
+	return affected > 0, nil
+}
+
+// SoftDeleteRun 管理员软删除单条检测结果：标 deleted_at 之后，
+// 普通用户的历史列表与详情都查不到这条记录，管理员仍可见并可恢复。
+// 重复删除返回 false，不做二次覆盖（保留首次删除时间与操作者）。
+func (r *modelDegradationRepository) SoftDeleteRun(ctx context.Context, runID, deletedBy int64) (bool, error) {
+	if r == nil || r.db == nil {
+		return false, fmt.Errorf("model audit repository database is not initialized")
+	}
+
+	res, err := r.db.ExecContext(ctx, `
+UPDATE model_audit_runs
+SET deleted_at = NOW(), deleted_by = $2
+WHERE id = $1 AND deleted_at IS NULL`,
+		runID, deletedBy,
+	)
+	if err != nil {
+		return false, fmt.Errorf("soft delete model audit run %d: %w", runID, err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("read soft deleted model audit run count: %w", err)
+	}
+	return affected > 0, nil
+}
+
+// RestoreRun 撤销单条检测结果的软删除，恢复普通用户可见。
+func (r *modelDegradationRepository) RestoreRun(ctx context.Context, runID int64) (bool, error) {
+	if r == nil || r.db == nil {
+		return false, fmt.Errorf("model audit repository database is not initialized")
+	}
+
+	res, err := r.db.ExecContext(ctx, `
+UPDATE model_audit_runs
+SET deleted_at = NULL, deleted_by = NULL
+WHERE id = $1 AND deleted_at IS NOT NULL`, runID)
+	if err != nil {
+		return false, fmt.Errorf("restore model audit run %d: %w", runID, err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("read restored model audit run count: %w", err)
 	}
 	return affected > 0, nil
 }

@@ -954,6 +954,17 @@ export default {
       // Admin-only: the tag is struck through when regular users cannot see this bucket.
       tagHiddenHint:
         'Regular users cannot see this item: the group / upstream is hidden in the visibility settings, or it is a third-party upstream record visible only to its initiator.',
+      // Admin-only single-run soft delete: hidden from regular users, restorable by admins.
+      deletedBadge: 'Deleted',
+      deletedHint:
+        'An admin deleted this result: regular users can no longer see it in history or details, while admins can still view and restore it.',
+      deleteRun: 'Delete result (hide from regular users)',
+      restoreRun: 'Restore result (show to regular users)',
+      deleteRunConfirm:
+        'Delete this result? Regular users will no longer see it in history or details; admins can still view and restore it.',
+      deleteRunSuccess: 'Result deleted and hidden from regular users',
+      restoreRunSuccess: 'Result restored and visible to regular users again',
+      deleteRunFailed: 'Failed to delete result',
       // Horizontal timeline: each node is one run from the filtered set and opens
       // its detail on click; Today / Yesterday read naturally, older days show a date.
       timeline: {
