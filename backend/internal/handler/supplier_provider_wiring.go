@@ -15,6 +15,7 @@ func ProvideSupplierProviderSyncHandler(
 	monitorGroupPlatformOverrideService service.MonitorGroupPlatformOverrideService,
 	sessionLimitCache service.SessionLimitCache,
 	accountRepo service.AccountRepository,
+	accountMaintenance *service.SupplierAccountMaintenanceService,
 ) *admin.SupplierProviderSyncHandler {
 	h := admin.NewSupplierProviderSyncHandler(syncService, dataRepo)
 	h.SetGroupMatcher(groupMatcher)
@@ -22,6 +23,7 @@ func ProvideSupplierProviderSyncHandler(
 	h.SetCustomPlatformResolver(customPlatformService)
 	h.SetGroupPlatformOverrideService(monitorGroupPlatformOverrideService)
 	h.SetSessionEnrichment(sessionLimitCache, accountRepo)
+	h.SetAccountMaintenance(accountMaintenance)
 	return h
 }
 

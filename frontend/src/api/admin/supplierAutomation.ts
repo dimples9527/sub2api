@@ -33,6 +33,11 @@ export interface SupplierAutomationConfig {
    * 上面账号级映射里存在的键覆盖它：true/false 都是显式覆盖，键不存在则跟随本开关。
    */
   account_health_guard_scheduling_change_enabled: boolean
+  /**
+   * 异常状态自动恢复开关，默认 true：对 status=error 的检查账号也做连接测试，
+   * 测试成功才清除 error / 限流 / 临时不可调度等可恢复状态；disabled 等状态不碰。
+   */
+  account_health_guard_auto_recover_error: boolean
   /** 未开调度账号按平台倍率区间取检查间隔：总开关。 */
   account_health_guard_platform_multiplier_intervals_enabled: boolean
   /** 平台 → 「倍率区间 → 间隔秒」规则；仅在总开关开启时对未开调度账号生效，覆盖账号级间隔。 */
@@ -410,6 +415,8 @@ export interface SupplierAccountHealthGuardResult {
   pending_count: number
   disabled_count: number
   recovered_count: number
+  /** 其中因连接测试成功而自动恢复异常状态的账号数。 */
+  recovered_error_count?: number
   unchanged_count: number
   cursor_account_id: number
   skip_reasons?: SupplierAccountHealthGuardSkipReason[]

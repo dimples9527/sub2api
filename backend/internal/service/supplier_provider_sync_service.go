@@ -112,6 +112,7 @@ type SupplierProviderGroup struct {
 	Name                            string     `json:"name"`
 	RateMultiplier                  float64    `json:"rate_multiplier"`
 	RawStatus                       string     `json:"raw_status"`
+	UpstreamPlatform                string     `json:"upstream_platform,omitempty"`
 	Active                          bool       `json:"active"`
 	LocalGroupID                    *int64     `json:"local_group_id,omitempty"`
 	LocalGroupName                  string     `json:"local_group_name,omitempty"`
@@ -150,20 +151,21 @@ type SupplierProviderGroup struct {
 // 键精确匹配，或以 `*` 结尾时按前缀匹配。
 // ⚠️ 未复刻两处平台特例：OpenAI OAuth / DeepSeek 在空映射下仍有各自的内置模型白名单。
 type SupplierProviderDataListParams struct {
-	ProviderID  int64
-	GroupID     int64
-	Active      *bool
-	Status      string
-	KeyStatus   string
-	Search      string
-	Platform    string
-	Models      []string
-	MatchStatus string
-	RateStatus  string
-	SortBy      string
-	SortOrder   string
-	Page        int
-	PageSize    int
+	ProviderID      int64
+	GroupID         int64
+	Active          *bool
+	ProviderEnabled *bool
+	Status          string
+	KeyStatus       string
+	Search          string
+	Platform        string
+	Models          []string
+	MatchStatus     string
+	RateStatus      string
+	SortBy          string
+	SortOrder       string
+	Page            int
+	PageSize        int
 }
 
 type SupplierProviderAccountListResult struct {
@@ -240,6 +242,14 @@ type SupplierCleanupCounts struct {
 
 type SupplierProviderDataRepository interface {
 	ListAccounts(ctx context.Context, params SupplierProviderDataListParams) (SupplierProviderAccountListResult, error)
+	// GetSupplierProviderAccount 按上游账号行 ID 读取单条记录（含本地映射与推导平台）。
+	GetSupplierProviderAccount(ctx context.Context, accountID int64) (SupplierProviderAccount, error)
+	// GetGroupMappingByUpstreamKey 读取指定供应商某个上游分组对应的本地分组映射。
+	GetGroupMappingByUpstreamKey(ctx context.Context, providerID int64, upstreamGroupKey string) (*SupplierProviderGroup, error)
+	// SetUpstreamGroupPlatform 记录上游分组的业务平台（渠道反推或人工确认），供一键创建复用。
+	SetUpstreamGroupPlatform(ctx context.Context, providerID int64, upstreamGroupKey, platform string) error
+	// GetProviderCommonEffectivePlatform 返回该供应商已匹配本地账号最常用的有效业务平台。
+	GetProviderCommonEffectivePlatform(ctx context.Context, providerID int64) (string, error)
 	IsUniqueMatchedLocalAccount(ctx context.Context, localAccountID int64) (bool, error)
 	GetLocalAccountEffectivePlatform(ctx context.Context, localAccountID int64) (string, error)
 	GetLocalAccountPlatformOverride(ctx context.Context, localAccountID int64) (string, error)

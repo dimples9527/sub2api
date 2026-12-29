@@ -1,0 +1,98 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const viewPath = resolve(process.cwd(), 'src/views/admin/supplier-management/SupplierMissingKeyGroupsView.vue')
+const source = readFileSync(viewPath, 'utf8')
+const tabsSource = readFileSync(
+  resolve(process.cwd(), 'src/components/admin/supplier-management/supplierSectionTabs.ts'),
+  'utf8',
+)
+const routerSource = readFileSync(resolve(process.cwd(), 'src/router/index.ts'), 'utf8')
+
+describe('供应商账号管理 · 未创建密钥分组页签', () => {
+  it('在账号视图页签与路由中注册入口', () => {
+    expect(tabsSource).toContain("{ label: '未创建密钥分组', to: '/admin/supplier-management/missing-key-groups' }")
+    expect(routerSource).toContain("path: '/admin/supplier-management/missing-key-groups'")
+    expect(routerSource).toContain("component: () => import('@/views/admin/supplier-management/SupplierMissingKeyGroupsView.vue')")
+    expect(source).toContain('active="/admin/supplier-management/missing-key-groups"')
+    expect(source).toContain(':tabs="supplierAccountTabs"')
+  })
+
+  it('顶部两组筛选标签默认选中已启用供应商与未创建密钥上游分组，并传递服务端筛选参数', () => {
+    expect(source).toContain("const providerScope = ref<ProviderScope>('enabled')")
+    expect(source).toContain("const viewMode = ref<ViewMode>('missing')")
+    expect(source).toContain("{ value: 'enabled', label: '已启用供应商' }")
+    expect(source).toContain("{ value: 'all', label: '全部供应商' }")
+    expect(source).toContain("{ value: 'missing', label: '未创建密钥上游分组' }")
+    expect(source).toContain("{ value: 'all_groups', label: '供应商所有分组' }")
+    expect(source).toContain("provider_enabled: providerScope.value === 'enabled' ? true : undefined")
+    expect(source).toContain("key_status: keyStatusFilter.value || undefined")
+    expect(source).toContain("const keyStatusFilter = ref<KeyStatusFilter>('not_created')")
+    expect(source).toContain("const groupScope = ref<GroupScope>('active')")
+  })
+
+  it('切换查看模式联动密钥状态筛选，重置恢复默认', () => {
+    const setViewMode = source.match(/function setViewMode\(mode: ViewMode\) \{[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(setViewMode).toContain("keyStatusFilter.value = mode === 'missing' ? 'not_created' : ''")
+    expect(source).toContain("viewMode.value = value === 'not_created' ? 'missing' : 'all_groups'")
+    const resetFilters = source.match(/function resetFilters\(\) \{[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(resetFilters).toContain("setProviderScope('enabled')")
+    expect(resetFilters).toContain("setViewMode('missing')")
+    expect(resetFilters).toContain("groupScope.value = 'active'")
+  })
+
+  it('列表按供应商分节展示，区块可折叠并给出小计和启用状态', () => {
+    expect(source).toContain('providerSections')
+    expect(source).toContain('visibleSections')
+    expect(source).toContain('missingKeyCount')
+    expect(source).toContain('groupCount')
+    expect(source).toContain('toggleSection(section.providerId)')
+    expect(source).toContain("section.enabled ? '已启用' : '已停用'")
+    expect(source).toContain('mk-section-head')
+    expect(source).toContain('mk-row mk-row-head')
+  })
+
+  it('聚焦上游分组与同名密钥，不展示本地分组映射', () => {
+    for (const column of [
+      '上游分组',
+      '对应上游密钥 / 本地账号',
+      '上游状态 / 倍率',
+      '上游密钥状态',
+      '同步信息',
+      '操作',
+    ]) {
+      expect(source).toContain(column)
+    }
+    expect(source).not.toContain('local_group_name')
+    expect(source).not.toContain('GroupBadge')
+    expect(source).toContain('expectedKeyName(group)')
+    expect(source).toContain('expectedLocalAccountName(group)')
+    expect(source).toContain('account_name_prefix')
+    expect(source).toContain('platformBadgeClass(effectivePlatform(group))')
+    expect(source).toContain('formatRate(group.rate_multiplier)')
+    expect(source).toContain('groupSyncLabel(group.group_sync_status)')
+    expect(source).toContain('accountSyncLabel(group.key_sync_status)')
+  })
+
+  it('行内「上游账号」改为弹窗，支持同步密钥与统一 Toast 反馈', () => {
+    expect(source).toContain('SupplierProviderAccountsDialog')
+    expect(source).toContain('openAccountsDialog(group.provider_id)')
+    expect(source).not.toContain("router.push('/admin/supplier-management/accounts')")
+    expect(source).toContain("syncProvider(providerId, 'accounts')")
+    expect(source).toContain('appStore.showSuccess(')
+    expect(source).toContain("appStore.showError(extractApiErrorMessage(err, '加载上游分组失败'))")
+    expect(source).toContain("appStore.showError(extractApiErrorMessage(err, '同步上游密钥失败'))")
+  })
+
+  it('仅使用现有组件，筛选控件以 sr-only 提供无障碍名称且不叠加 sp-search 边框', () => {
+    expect(source).toContain("import Input from '@/components/common/Input.vue'")
+    expect(source).toContain("import Select, { type SelectOption } from '@/components/common/Select.vue'")
+    expect(source).toContain("import SupplierProviderAccountsDialog from '@/components/admin/supplier-management/SupplierProviderAccountsDialog.vue'")
+    expect(source).toContain('class="sr-only"')
+    expect(source).toContain('role="group"')
+    expect(source).not.toContain('sp-search')
+    expect(source).not.toContain('sp-alert')
+    expect(source).not.toContain('sp-toast')
+  })
+})

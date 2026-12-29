@@ -29,9 +29,11 @@ func ProvideSupplierAccountHealthGuardService(
 	accountStore supplierAccountHealthGuardAccountStore,
 	tester supplierAccountHealthGuardTester,
 	recorder SupplierAccountHealthHistoryRecorder,
+	rateLimitSvc *RateLimitService,
 ) *SupplierAccountHealthGuardService {
 	svc := NewSupplierAccountHealthGuardService(repository, accountStore, tester)
 	svc.SetHistoryRecorder(recorder)
+	svc.SetErrorRecoverer(rateLimitSvc)
 	return svc
 }
 

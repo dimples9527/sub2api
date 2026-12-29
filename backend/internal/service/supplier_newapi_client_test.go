@@ -728,6 +728,8 @@ func TestSupplierNewAPIClientRefreshesGroupsAfterAuthFailureBeforeLogin(t *testi
 			}
 			require.Equal(t, "Bearer recovered-access-token", r.Header.Get("Authorization"))
 			_, _ = w.Write([]byte(`{"success":true,"data":{"default":{"id":1,"ratio":1,"status":1}}}`))
+		case "/api/channel/":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"items":[],"total":0}}`))
 		default:
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
@@ -1217,6 +1219,8 @@ func TestSupplierNewAPIClientFetchesAndParsesProviderData(t *testing.T) {
 				"Trial":{"id":8,"ratio":0.75},
 				"Archive":{"id":9,"ratio":1.0,"status":"disabled"}
 			}}`))
+		case "/api/channel/":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"items":[],"total":0}}`))
 		case "/api/user/self":
 			balanceCalls++
 			require.Equal(t, "42", r.Header.Get("New-Api-User"))

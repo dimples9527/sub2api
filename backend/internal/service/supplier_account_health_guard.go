@@ -23,6 +23,7 @@ const (
 	DefaultSupplierAccountHealthGuardRecoveryThreshold        = 2
 	DefaultSupplierAccountHealthGuardHealthyLatencyMs         = 15000
 	MinSupplierAccountHealthGuardAccountIntervalSeconds       = 60
+	DefaultSupplierAccountHealthGuardAutoRecoverError         = true
 
 	SupplierAccountHealthGuardStatusHealthy     = "healthy"
 	SupplierAccountHealthGuardStatusSlow        = "slow"
@@ -33,6 +34,8 @@ const (
 	SupplierAccountHealthGuardActionNone      = "none"
 	SupplierAccountHealthGuardActionDisabled  = "disabled"
 	SupplierAccountHealthGuardActionRecovered = "recovered"
+
+	supplierAccountHealthGuardRecoveredErrorReason = "连接测试成功，已自动恢复异常状态"
 
 	SupplierAccountHealthGuardMatchMatched   = "matched"
 	SupplierAccountHealthGuardMatchConflict  = "conflict"
@@ -81,6 +84,10 @@ type SupplierAccountHealthGuardConfig struct {
 	// 而升级前的行为恰恰是「默认允许修改调度」，nil 必须能表达「未配置」。
 	// 账号级 AccountSchedulingChange 里存在的键覆盖它，不存在的账号跟随它。
 	SchedulingChangeEnabled *bool `json:"account_health_guard_scheduling_change_enabled"`
+	// 异常状态自动恢复开关（缺省 true）：把 status=error 的检查账号也纳入探测，
+	// 连接测试成功后清除 error / 限流 / 临时不可调度等可恢复运行时状态；
+	// disabled 等需人工介入的状态始终不碰。用指针以区分「未配置」与显式关闭。
+	AutoRecoverError *bool `json:"account_health_guard_auto_recover_error"`
 	// 账号级阈值覆盖：键为本地账号 ID，未出现的账号回落到上面的全局阈值。
 	// 存独立映射而不是「账号 → 整组阈值」，是为了让同一账号只覆盖部分阈值时不会隐式冻结另外两项。
 	AccountFailureThresholds  map[int64]int `json:"account_health_guard_account_failure_thresholds"`
@@ -174,21 +181,23 @@ type SupplierAccountHealthGuardRunItem struct {
 }
 
 type SupplierAccountHealthGuardResult struct {
-	TotalAccounts    int                                    `json:"total_accounts"`
-	SelectedCount    int                                    `json:"selected_count"`
-	CheckedCount     int                                    `json:"checked_count"`
-	HealthyCount     int                                    `json:"healthy_count"`
-	SlowCount        int                                    `json:"slow_count"`
-	FailedCount      int                                    `json:"failed_count"`
-	SkippedCount     int                                    `json:"skipped_count"`
-	UnavailableCount int                                    `json:"unavailable_count"`
-	PendingCount     int                                    `json:"pending_count"`
-	DisabledCount    int                                    `json:"disabled_count"`
-	RecoveredCount   int                                    `json:"recovered_count"`
-	UnchangedCount   int                                    `json:"unchanged_count"`
-	CursorAccountID  int64                                  `json:"cursor_account_id"`
-	SkipReasons      []SupplierAccountHealthGuardSkipReason `json:"skip_reasons,omitempty"`
-	Items            []SupplierAccountHealthGuardRunItem    `json:"items"`
+	TotalAccounts    int `json:"total_accounts"`
+	SelectedCount    int `json:"selected_count"`
+	CheckedCount     int `json:"checked_count"`
+	HealthyCount     int `json:"healthy_count"`
+	SlowCount        int `json:"slow_count"`
+	FailedCount      int `json:"failed_count"`
+	SkippedCount     int `json:"skipped_count"`
+	UnavailableCount int `json:"unavailable_count"`
+	PendingCount     int `json:"pending_count"`
+	DisabledCount    int `json:"disabled_count"`
+	RecoveredCount   int `json:"recovered_count"`
+	// RecoveredErrorCount 记录本轮因连接测试成功而自动恢复异常状态的账号数（RecoveredCount 的子集）。
+	RecoveredErrorCount int                                    `json:"recovered_error_count"`
+	UnchangedCount      int                                    `json:"unchanged_count"`
+	CursorAccountID     int64                                  `json:"cursor_account_id"`
+	SkipReasons         []SupplierAccountHealthGuardSkipReason `json:"skip_reasons,omitempty"`
+	Items               []SupplierAccountHealthGuardRunItem    `json:"items"`
 	// SnapshotErrorMessage 记录分组监控快照写库失败的痕迹：快照只影响模型监控的「最新一刻」，
 	// 写失败不该让整轮守护被判失败，但也不能无声吞掉。
 	SnapshotErrorMessage string `json:"snapshot_error_message,omitempty"`
@@ -245,6 +254,11 @@ type supplierAccountHealthGuardAccountStore interface {
 	SetSchedulable(ctx context.Context, id int64, schedulable bool) error
 }
 
+// supplierAccountHealthGuardErrorRecoverer 用可选接口注入，避免改动既有 accountStore 契约与测试替身。
+type supplierAccountHealthGuardErrorRecoverer interface {
+	RecoverAccountState(ctx context.Context, accountID int64, options AccountRecoveryOptions) (*SuccessfulTestRecoveryResult, error)
+}
+
 type supplierAccountHealthGuardTester interface {
 	runTestBackground(ctx context.Context, accountID int64, modelID string) (*ScheduledTestResult, error)
 }
@@ -258,13 +272,15 @@ type SupplierAccountHealthGuardService struct {
 	accountStore    supplierAccountHealthGuardAccountStore
 	tester          supplierAccountHealthGuardTester
 	historyRecorder SupplierAccountHealthHistoryRecorder
+	errorRecoverer  supplierAccountHealthGuardErrorRecoverer
 }
 
 type supplierAccountHealthGuardTarget struct {
-	account  Account
-	sources  []SupplierAccountHealthGuardSource
-	platform string
-	modelID  string
+	account      Account
+	sources      []SupplierAccountHealthGuardSource
+	platform     string
+	modelID      string
+	recoverError bool
 }
 
 type supplierAccountHealthGuardSkipCollector struct {
@@ -279,6 +295,12 @@ func NewSupplierAccountHealthGuardService(repository SupplierAccountHealthGuardR
 func (s *SupplierAccountHealthGuardService) SetHistoryRecorder(recorder SupplierAccountHealthHistoryRecorder) {
 	if s != nil {
 		s.historyRecorder = recorder
+	}
+}
+
+func (s *SupplierAccountHealthGuardService) SetErrorRecoverer(recoverer supplierAccountHealthGuardErrorRecoverer) {
+	if s != nil {
+		s.errorRecoverer = recoverer
 	}
 }
 
@@ -395,6 +417,9 @@ func (s *SupplierAccountHealthGuardService) Run(ctx context.Context, config Supp
 			result.DisabledCount++
 		case SupplierAccountHealthGuardActionRecovered:
 			result.RecoveredCount++
+			if item.Reason == supplierAccountHealthGuardRecoveredErrorReason {
+				result.RecoveredErrorCount++
+			}
 		case SupplierAccountHealthGuardActionNone:
 			if item.Status == SupplierAccountHealthGuardStatusHealthy || item.Status == SupplierAccountHealthGuardStatusSlow || item.Status == SupplierAccountHealthGuardStatusFailed {
 				result.UnchangedCount++
@@ -430,13 +455,24 @@ func supplierAccountHealthGuardBuildTarget(accountID int64, candidates []Supplie
 		if candidate.MatchStatus != SupplierAccountHealthGuardMatchMatched || candidate.LocalAccountID != accountID || candidate.LocalAccount == nil || candidate.LocalAccount.ID != accountID {
 			continue
 		}
-		if strings.TrimSpace(candidate.LocalAccount.Status) != StatusActive {
+		status := strings.TrimSpace(candidate.LocalAccount.Status)
+		recoverError := false
+		switch status {
+		case StatusActive:
+		case StatusError:
+			if config.AutoRecoverError != nil && !*config.AutoRecoverError {
+				continue
+			}
+			recoverError = true
+		default:
+			// disabled 等需人工介入的状态始终跳过，不自动恢复。
 			continue
 		}
 		if target.account.ID == 0 {
 			target.account = *candidate.LocalAccount
 			target.platform = supplierAccountHealthGuardPlatformForCandidate(candidate)
 			target.modelID = supplierAccountHealthGuardModelForAccount(config, accountID, target.platform)
+			target.recoverError = recoverError
 		}
 		target.sources = append(target.sources, candidate.Source)
 	}
@@ -642,6 +678,33 @@ func (s *SupplierAccountHealthGuardService) runTarget(ctx context.Context, confi
 		item.SchedulableAfter = item.SchedulableBefore
 		item.Action = SupplierAccountHealthGuardActionNone
 		item.Reason = "已关闭修改调度"
+	}
+	// status=error 的账号只做异常状态恢复，不参与「修改调度」裁决：
+	// 连接测试确实成功才清除可恢复状态；失败时保持原样，不把异常掩盖成正常。
+	if target.recoverError {
+		item.SchedulableAfter = item.SchedulableBefore
+		item.Action = SupplierAccountHealthGuardActionNone
+		item.Reason = "异常状态未恢复：" + item.Reason
+		testSucceeded := contextErr == nil && runErr == nil && result != nil && result.Status == "success"
+		if testSucceeded {
+			if s.errorRecoverer == nil {
+				item.Reason = "连接测试成功，但自动恢复能力不可用"
+			} else {
+				recovery, recoverErr := s.errorRecoverer.RecoverAccountState(ctx, item.LocalAccountID, AccountRecoveryOptions{InvalidateToken: true})
+				if recoverErr != nil {
+					item.ErrorMessage = supplierAccountHealthGuardAppendMessage(item.ErrorMessage, fmt.Sprintf("自动恢复异常状态失败: %v", recoverErr))
+				} else if recovery != nil && (recovery.ClearedError || recovery.ClearedRateLimit) {
+					item.Action = SupplierAccountHealthGuardActionRecovered
+					item.Reason = supplierAccountHealthGuardRecoveredErrorReason
+					// 刚从 error 恢复，健康计数从 1 重新起算，避免沿用异常前的旧计数立刻触发调度变化。
+					item.ConsecutiveHealthy = 1
+					item.ConsecutiveFailed = 0
+					item.ConsecutiveSlow = 0
+				} else {
+					item.Reason = "连接测试成功，账号无待恢复状态"
+				}
+			}
+		}
 	}
 	if item.SchedulableAfter != item.SchedulableBefore {
 		if err := s.accountStore.SetSchedulable(ctx, item.LocalAccountID, item.SchedulableAfter); err != nil {
@@ -941,6 +1004,10 @@ func normalizeSupplierAccountHealthGuardConfig(config SupplierAccountHealthGuard
 	}
 	if config.HealthyLatencyMs <= 0 {
 		config.HealthyLatencyMs = DefaultSupplierAccountHealthGuardHealthyLatencyMs
+	}
+	if config.AutoRecoverError == nil {
+		enabled := DefaultSupplierAccountHealthGuardAutoRecoverError
+		config.AutoRecoverError = &enabled
 	}
 	config.AccountIDs = normalizeSupplierAccountHealthGuardAccountIDs(config.AccountIDs)
 	config.AccountModels = normalizeSupplierAccountHealthGuardAccountModels(config.AccountModels)

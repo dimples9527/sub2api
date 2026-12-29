@@ -351,6 +351,19 @@ func (r *SupplierProviderRemoteRegistry) RevokeOtherUpstreamSessions(ctx context
 	return manager.RevokeOtherUpstreamSessions(ctx, provider)
 }
 
+// FetchAccountSecrets 按需从上游读取账号密钥明文，仅 sub2api 类上游支持。
+func (r *SupplierProviderRemoteRegistry) FetchAccountSecrets(ctx context.Context, provider *SupplierProvider, password string) (map[string]string, error) {
+	client, err := r.client(provider)
+	if err != nil {
+		return nil, err
+	}
+	secretClient, ok := client.(SupplierProviderRemoteAccountSecretClient)
+	if !ok {
+		return nil, ErrSupplierProviderAccountSecretsUnsupported
+	}
+	return secretClient.FetchAccountSecrets(ctx, provider, password)
+}
+
 func (r *SupplierProviderRemoteRegistry) LastEndpointResult(providerID int64, scope string) *SupplierProviderEndpointResult {
 	if r == nil {
 		return nil

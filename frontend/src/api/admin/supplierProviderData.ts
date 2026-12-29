@@ -158,6 +158,7 @@ export interface SupplierProviderGroup {
   name: string
   rate_multiplier: number
   raw_status: string
+  upstream_platform?: string
   active: boolean
   local_group_id?: number
   local_group_name?: string
@@ -202,6 +203,8 @@ export interface SupplierProviderDataListParams {
   provider_id?: number
   group_id?: number
   active?: boolean
+  /** 仅按供应商启用状态过滤（supplier_providers.enabled） */
+  provider_enabled?: boolean
   /** 上游密钥业务状态：active/disabled/expired/quota_exhausted/unknown */
   status?: string
   /** 分组密钥状态：created/not_created/unknown */
@@ -542,6 +545,70 @@ export async function updateSupplierAccountRemark(
     `/admin/supplier-management/account-remarks/${accountID}`,
     { remark }
   )
+  return data
+}
+
+// 行级「同步备注」：仅把上游 group_description 同步到已匹配本地账号的 notes。
+export async function syncSupplierAccountRemark(
+  accountID: number
+): Promise<{ account_id: number; local_account_id?: number; remark?: string; status: string; message: string }> {
+  const { data } = await apiClient.post<{
+    account_id: number
+    local_account_id?: number
+    remark?: string
+    status: string
+    message: string
+  }>(`/admin/supplier-management/account-remark-sync/${accountID}`)
+  return data
+}
+
+export interface SupplierAccountRemarkBatchSyncItem {
+  account_id: number
+  local_account_id?: number
+  remark?: string
+  status: string
+  message: string
+}
+
+export interface SupplierAccountRemarkBatchSyncResult {
+  total: number
+  synced: number
+  skipped: number
+  failed: number
+  items: SupplierAccountRemarkBatchSyncItem[]
+}
+
+// 批量同步备注：逐条复用行级同步，单条失败不中断整批。
+export async function syncSupplierAccountRemarkBatch(
+  accountIDs: number[]
+): Promise<SupplierAccountRemarkBatchSyncResult> {
+  const { data } = await apiClient.post<SupplierAccountRemarkBatchSyncResult>(
+    '/admin/supplier-management/account-remark-sync-batch',
+    { account_ids: accountIDs }
+  )
+  return data
+}
+
+// 行级「一键创建本地账号」：实时按上游账号取密钥创建本地 API Key 账号并回写绑定。
+export async function createSupplierAccountLocalAccount(
+  accountID: number,
+  platform?: string
+): Promise<{
+  account_id: number
+  local_account_id: number
+  local_account_name: string
+  platform: string
+  group_bound: boolean
+  message: string
+}> {
+  const { data } = await apiClient.post<{
+    account_id: number
+    local_account_id: number
+    local_account_name: string
+    platform: string
+    group_bound: boolean
+    message: string
+  }>(`/admin/supplier-management/account-local-create/${accountID}`, platform ? { platform } : {})
   return data
 }
 
@@ -910,6 +977,9 @@ export const supplierProviderDataAPI = {
   autoMatchSupplierMonitorTargets,
   deleteSupplierAccount,
   updateSupplierAccountRemark,
+  syncSupplierAccountRemark,
+  syncSupplierAccountRemarkBatch,
+  createSupplierAccountLocalAccount,
   setSupplierLocalAccountPlatformOverride,
   clearSupplierLocalAccountPlatformOverride,
   startSupplierAccountBatchTest,

@@ -1712,7 +1712,7 @@ describe('supplier local data views component usage', () => {
     expect(accountsSource).toContain('添加账号')
   })
 
-  it('shows the four account actions plus the two task-config entries in the desktop toolbar menu and dismisses it', async () => {
+  it('shows the account actions plus the two task-config entries in the desktop toolbar menu and dismisses it', async () => {
     const wrapper = await mountSupplierAccounts()
     const trigger = wrapper.find('[data-test="supplier-account-toolbar-more"]')
     const menu = wrapper.find('#supplier-account-toolbar-more-menu')
@@ -1727,6 +1727,7 @@ describe('supplier local data views component usage', () => {
     expect(menu.findAll('button').map(button => button.attributes('data-test'))).toEqual([
       'supplier-account-create',
       'supplier-account-sync-upstream-models',
+      'supplier-account-batch-sync-remarks',
       'supplier-account-batch-bind-groups',
       'supplier-account-bind-by-group',
       'supplier-account-config-health-guard',

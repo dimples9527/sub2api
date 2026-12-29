@@ -63,6 +63,17 @@ func ProvideSupplierProviderCostReviewService(repo SupplierProviderCostReviewRep
 	return NewSupplierProviderCostReviewService(repo)
 }
 
+func ProvideSupplierAccountMaintenanceService(
+	providerRepo SupplierProviderRepository,
+	dataRepo SupplierProviderDataRepository,
+	remote SupplierProviderRemoteClient,
+	encryptor SecretEncryptor,
+	adminService AdminService,
+	upstreamBillingProbe *UpstreamBillingProbeService,
+) *SupplierAccountMaintenanceService {
+	return NewSupplierAccountMaintenanceService(providerRepo, dataRepo, remote, encryptor, adminService, upstreamBillingProbe)
+}
+
 // ProvideSupplierProviderRemoteClient 构造供应商远程客户端，并注入上游 Turnstile 打码求解器。
 func ProvideSupplierProviderRemoteClient(tokenCache SupplierProviderTokenCache, settingService *SettingService, authAudit *SupplierProviderAuthAuditService) *SupplierProviderRemoteRegistry {
 	solver := NewSettingBackedSupplierTurnstileSolver(settingService, nil)
@@ -77,6 +88,7 @@ var SupplierProviderWiringSet = wire.NewSet(
 	ProvideSupplierProviderGroupMatcher,
 	ProvideSupplierProviderSyncService,
 	ProvideSupplierProviderCostReviewService,
+	ProvideSupplierAccountMaintenanceService,
 	ProvideSupplierProviderRechargeRemoteClient,
 	ProvideSupplierProviderRechargeService,
 	NewSupplierProviderAuthAuditService,

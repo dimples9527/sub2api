@@ -271,6 +271,14 @@
                 同步上游模型
                 <span v-if="syncModelsTargets.length > 0" class="sp-account-bind-count" data-test="supplier-account-sync-upstream-models-count">{{ syncModelsTargets.length }}</span>
               </button>
+              <button class="sp-button sp-account-toolbar-btn sp-account-toolbar-sync-remarks" type="button"
+                data-test="supplier-account-batch-sync-remarks"
+                :disabled="selectedAccounts.length === 0 || remarkBatchSubmitting"
+                :title="remarkBatchButtonHint"
+                @click="runToolbarMoreAction(runBatchSyncRemark)">
+                批量同步备注
+                <span v-if="selectedAccounts.length > 0" class="sp-account-bind-count" data-test="supplier-account-batch-sync-remarks-count">{{ selectedAccounts.length }}</span>
+              </button>
               <button class="sp-button sp-account-toolbar-btn sp-account-toolbar-bind-groups" type="button"
                 :class="{ 'has-selection': selectedBindableAccounts.length > 0 }"
                 data-test="supplier-account-batch-bind-groups"
@@ -439,49 +447,56 @@
           </template>
 
           <template #cell-local_account_name="{ row: account }">
-            <!-- 上游改了密钥名后本地旧名对不上，行会变成未匹配。后端能唯一确定「疑似就是它」时
-                 就把本地账号名显示出来，否则这一列只剩一个「未匹配」徽标，用户无从知道该改哪个账号。 -->
+            <!-- 整格 hover 浮出完整备注；不修改通用浮层组件，触发区与浮层都在页面层组合。 -->
             <div
-              v-if="account.local_account_match_status === 'unmatched' && suspectedLocalAccountName(account)"
-              class="sp-local-account-cell"
+              class="sp-local-account-hover-zone"
+              @mouseenter="openRemarkHover($event, account)"
+              @mouseleave="scheduleCloseRemarkHover"
             >
-              <span
-                class="sp-match-badge unmatched"
-                :title="SUSPECTED_LOCAL_ACCOUNT_HINT"
+              <!-- 上游改了密钥名后本地旧名对不上，行会变成未匹配。后端能唯一确定「疑似就是它」时
+                   就把本地账号名显示出来，否则这一列只剩一个「未匹配」徽标，用户无从知道该改哪个账号。 -->
+              <div
+                v-if="account.local_account_match_status === 'unmatched' && suspectedLocalAccountName(account)"
+                class="sp-local-account-cell"
               >
-                疑似未匹配
-              </span>
-              <strong :title="SUSPECTED_LOCAL_ACCOUNT_HINT">{{ suspectedLocalAccountName(account) }}</strong>
-            </div>
-            <span
-              v-else-if="account.local_account_match_status === 'unmatched'"
-              class="sp-match-badge unmatched"
-              :title="UNBINDABLE_ACCOUNT_HINT"
-            >
-              未匹配
-            </span>
-            <span
-              v-else-if="account.local_account_match_status === 'conflict'"
-              class="sp-match-badge conflict"
-              :title="UNBINDABLE_ACCOUNT_HINT"
-            >
-              匹配冲突（{{ account.local_account_match_count }}）
-            </span>
-            <div
-              v-else-if="account.local_account_match_status === 'matched'"
-              class="sp-local-account-cell"
-            >
-              <span class="sp-match-badge matched">已匹配</span>
-              <strong>{{ displayValue(account.local_account_name) }}</strong>
-              <!-- 绑定是持久化的，上游改名不会把这一行打散；这里只提示本地名还是旧的，
-                   点「快捷改名」对齐后标记自动消失。 -->
+                <span
+                  class="sp-match-badge unmatched"
+                  :title="SUSPECTED_LOCAL_ACCOUNT_HINT"
+                >
+                  疑似未匹配
+                </span>
+                <strong :title="SUSPECTED_LOCAL_ACCOUNT_HINT">{{ suspectedLocalAccountName(account) }}</strong>
+              </div>
               <span
-                v-if="account.name_change_pending"
-                class="sp-account-upstream-group-warn"
-                :title="UPSTREAM_NAME_CHANGED_HINT"
-              >上游已改名</span>
+                v-else-if="account.local_account_match_status === 'unmatched'"
+                class="sp-match-badge unmatched"
+                :title="UNBINDABLE_ACCOUNT_HINT"
+              >
+                未匹配
+              </span>
+              <span
+                v-else-if="account.local_account_match_status === 'conflict'"
+                class="sp-match-badge conflict"
+                :title="UNBINDABLE_ACCOUNT_HINT"
+              >
+                匹配冲突（{{ account.local_account_match_count }}）
+              </span>
+              <div
+                v-else-if="account.local_account_match_status === 'matched'"
+                class="sp-local-account-cell"
+              >
+                <span class="sp-match-badge matched">已匹配</span>
+                <strong>{{ displayValue(account.local_account_name) }}</strong>
+                <!-- 绑定是持久化的，上游改名不会把这一行打散；这里只提示本地名还是旧的，
+                     点「快捷改名」对齐后标记自动消失。 -->
+                <span
+                  v-if="account.name_change_pending"
+                  class="sp-account-upstream-group-warn"
+                  :title="UPSTREAM_NAME_CHANGED_HINT"
+                >上游已改名</span>
+              </div>
+              <span v-else class="sp-account-muted">—</span>
             </div>
-            <span v-else class="sp-account-muted">—</span>
           </template>
 
           <template #cell-upstream_cost="{ row: account }">
@@ -594,7 +609,11 @@
           </template>
 
           <template #cell-local_account_status="{ row: account }">
-            <div class="sp-local-status-cell">
+            <div
+              class="sp-local-status-cell"
+              @mouseenter="openRemarkHover($event, account)"
+              @mouseleave="scheduleCloseRemarkHover"
+            >
               <span
                 v-if="isMatchedLocalAccount(account)"
                 :class="['sp-local-status', localAccountStatusTone(account.local_account_status)]"
@@ -602,11 +621,11 @@
                 {{ localAccountStatusLabel(account.local_account_status) }}
               </span>
               <span v-else class="sp-account-muted">—</span>
-              <!-- 备注是行级信息，未匹配到本地账号的行同样会有，所以不跟着状态一起隐藏。 -->
+              <!-- 备注是行级信息，未匹配到本地账号的行同样会有，所以不跟着状态一起隐藏。
+                   两行截断，完整内容走整格 hover 浮层，不再叠加浏览器原生 title。 -->
               <span
                 v-if="account.remark"
                 class="sp-account-remark"
-                :title="account.remark"
               >{{ account.remark }}</span>
             </div>
           </template>
@@ -932,6 +951,42 @@
           :disabled="savingAccountRemark"
           @click="saveAccountRemark"
         >{{ savingAccountRemark ? '保存中' : '保存' }}</button>
+      </template>
+    </BaseDialog>
+
+    <!-- 平台推导不出来时选一次并记住到上游分组，下次同分组账号可直接创建。 -->
+    <BaseDialog
+      :show="Boolean(localCreatePlatformAccount)"
+      title="选择业务平台"
+      @close="closeLocalCreatePlatformDialog"
+    >
+      <div v-if="localCreatePlatformAccount" class="sp-account-remark-dialog">
+        <p class="sp-account-remark-target">
+          <span>{{ localCreatePlatformAccount.provider_name }}</span>
+          <strong>{{ localCreatePlatformAccount.name || localCreatePlatformAccount.upstream_account_key }}</strong>
+        </p>
+        <p class="sp-local-create-platform-hint">当前分组无法自动推导业务平台，选择后创建并记到该上游分组，下次同分组账号将自动复用。</p>
+        <Select
+          v-model="localCreatePlatformDraft"
+          class="w-full"
+          :options="platformOptions"
+          :searchable="true"
+          placeholder="请选择业务平台"
+        />
+      </div>
+      <template #footer>
+        <button
+          class="sp-button"
+          type="button"
+          :disabled="creatingLocalAccountID !== null"
+          @click="closeLocalCreatePlatformDialog"
+        >取消</button>
+        <button
+          class="sp-button primary"
+          type="button"
+          :disabled="creatingLocalAccountID !== null || !localCreatePlatformDraft"
+          @click="confirmLocalCreateWithPlatform"
+        >{{ creatingLocalAccountID !== null ? '创建中' : '创建本地账号' }}</button>
       </template>
     </BaseDialog>
 
@@ -1536,13 +1591,20 @@
 
         <div class="sp-account-sync-field">
           <span id="supplier-account-sync-mode-label" class="sp-account-sync-field-label">写入方式</span>
-          <Select
-            v-model="syncModelsMode"
-            class="w-full"
-            :options="upstreamSyncModeOptions"
-            :searchable="false"
-            aria-labelledby="supplier-account-sync-mode-label"
-          />
+          <div class="sp-account-sync-mode-tabs" role="tablist" aria-labelledby="supplier-account-sync-mode-label">
+            <button
+              v-for="option in upstreamSyncModeOptions"
+              :key="String(option.value)"
+              type="button"
+              role="tab"
+              :aria-selected="syncModelsMode === option.value"
+              :data-test="`supplier-account-sync-mode-${option.value}`"
+              :class="['sp-account-sync-mode-tab', { active: syncModelsMode === option.value }]"
+              @click="setSyncModelsMode(option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
         </div>
 
         <p class="sp-account-sync-note">
@@ -1639,6 +1701,51 @@
             ? '同步中…'
             : `${syncModelsMode === 'replace' ? '去除并增加' : '保留并增加'}到 ${syncModelsTargets.length} 个账号` }}
         </button>
+      </template>
+    </BaseDialog>
+
+    <BaseDialog
+      :show="showRemarkBatchResultDialog"
+      title="批量同步备注结果"
+      width="wide"
+      @close="showRemarkBatchResultDialog = false"
+    >
+      <div class="sp-account-remark-batch-dialog" data-test="supplier-account-batch-sync-remarks-result">
+        <div class="sp-account-sync-metrics">
+          <div class="sp-account-sync-metric">
+            <span>共处理</span>
+            <strong>{{ remarkBatchResult?.total ?? 0 }}</strong>
+          </div>
+          <div class="sp-account-sync-metric syncable">
+            <span>已同步</span>
+            <strong>{{ remarkBatchResult?.synced ?? 0 }}</strong>
+          </div>
+          <div class="sp-account-sync-metric skipped">
+            <span>已跳过</span>
+            <strong>{{ remarkBatchResult?.skipped ?? 0 }}</strong>
+          </div>
+          <div class="sp-account-sync-metric failed">
+            <span>失败</span>
+            <strong>{{ remarkBatchResult?.failed ?? 0 }}</strong>
+          </div>
+        </div>
+        <p class="sp-account-sync-note">
+          只同步上游分组描述到本地账号备注；未匹配本地账号或上游描述为空的行自动跳过，单条失败不影响其余账号。
+        </p>
+        <ul v-if="remarkBatchResult?.items.length" class="sp-account-remark-batch-list">
+          <li
+            v-for="item in remarkBatchResult.items"
+            :key="`remark-batch-${item.account_id}`"
+            :class="['sp-account-remark-batch-item', item.status]"
+            :data-test="`supplier-account-batch-sync-remarks-item-${item.account_id}`"
+          >
+            <strong>{{ batchRemarkAccountLabel(item) }}</strong>
+            <span>{{ item.message }}</span>
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <button class="sp-button primary" type="button" @click="showRemarkBatchResultDialog = false">完成</button>
       </template>
     </BaseDialog>
 
@@ -2013,6 +2120,19 @@
             <Icon name="document" size="sm" />
             <span>备注维护</span>
           </button>
+          <!-- 同步备注：仅把上游分组描述写入已匹配本地账号的 notes，不改名、不改分组。 -->
+          <button
+            v-if="account.local_account_match_status === 'matched' && account.local_account_id"
+            type="button"
+            class="sp-account-action-item sp-account-action-remark"
+            :disabled="syncingRemarkAccountID !== null"
+            :data-test="`supplier-account-remark-sync-${account.id}`"
+            title="只同步上游分组描述到本地账号备注，不覆盖名称、分组与倍率"
+            @click="runAccountActionMenuAction(syncAccountRemarkFromUpstream)"
+          >
+            <Icon name="refresh" size="sm" />
+            <span>{{ syncingRemarkAccountID === account.id ? '同步中' : '同步备注' }}</span>
+          </button>
           <button
             v-if="account.local_account_match_status === 'matched' && account.local_account_id"
             type="button"
@@ -2099,6 +2219,19 @@
               <span>{{ groupDefaultAccountMenuLabel(account) }}</span>
             </button>
           </template>
+          <!-- 一键创建本地账号：仅未匹配行出现，实时向上游取密钥并创建可用的本地 API Key 账号。 -->
+          <button
+            v-if="account.local_account_match_status === 'unmatched' && !account.local_account_id"
+            type="button"
+            class="sp-account-action-item sp-account-action-recover"
+            :disabled="creatingLocalAccountID !== null"
+            :data-test="`supplier-account-local-create-${account.id}`"
+            title="按上游账号实时取密钥创建对应的本地 API Key 账号并回写绑定"
+            @click="runAccountActionMenuAction(createLocalAccountForUpstream)"
+          >
+            <Icon name="plus" size="sm" />
+            <span>{{ creatingLocalAccountID === account.id ? '创建中' : '一键创建本地账号' }}</span>
+          </button>
           <!-- 删除类动作统一压在面板底部，避免误点。 -->
           <div class="sp-account-action-divider"></div>
           <button
@@ -2230,9 +2363,24 @@
       </div>
     </BaseDialog>
   </SupplierModuleLayout>
+  <!-- 备注悬浮卡挂载到 body，避开表格 overflow 裁切；整格 hover 时显示完整备注。 -->
+  <Teleport to="body">
+    <div
+      v-if="remarkHover.visible"
+      ref="remarkHoverPopover"
+      class="sp-remark-hover-popover"
+      role="tooltip"
+      :style="{ top: `${remarkHover.top}px`, left: `${remarkHover.left}px` }"
+      :data-test="`local-account-remark-hover-${remarkHover.accountId}`"
+      @mouseenter="clearRemarkHoverTimer"
+      @mouseleave="closeRemarkHoverImmediate"
+    >
+      {{ remarkHover.text }}
+    </div>
+  </Teleport>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
 import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
@@ -2254,6 +2402,7 @@ import {
   batchBindSupplierAccountGroups,
   cancelSupplierAccountBatchTestJob,
   cancelSyncUpstreamModelsBatchJob,
+  createSupplierAccountLocalAccount,
   clearSupplierLocalAccountPlatformOverride,
   deleteSupplierAccount,
   getSupplierAccountBatchTestJob,
@@ -2263,9 +2412,13 @@ import {
   setSupplierLocalAccountPlatformOverride,
   startSupplierAccountBatchTest,
   startSyncUpstreamModelsBatchJob,
+  syncSupplierAccountRemark,
+  syncSupplierAccountRemarkBatch,
   updateSupplierAccountRemark,
   type SupplierAccountGroupBindItemResult,
   type SupplierAccountGroupBindResult,
+  type SupplierAccountRemarkBatchSyncItem,
+  type SupplierAccountRemarkBatchSyncResult,
   type SupplierBindableLocalAccount,
   type SupplierProviderAccount,
   type UpstreamModelBatchSyncItem,
@@ -2320,7 +2473,8 @@ import {
   platformTextClass,
 } from '@/utils/platformColors'
 import { buildPlatformOptions } from '@/utils/platformOptions'
-import { extractApiErrorMessage } from '@/utils/apiError'
+import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
+import { getTooltipPosition } from '@/utils/floatingPanel'
 import {
   costAttributionReasonDetail,
   costAttributionReasonLabel,
@@ -2464,6 +2618,71 @@ const savingBusinessPlatform = ref(false)
 const remarkAccount = ref<SupplierProviderAccount | null>(null)
 const remarkDraft = ref('')
 const savingAccountRemark = ref(false)
+const syncingRemarkAccountID = ref<number | null>(null)
+const creatingLocalAccountID = ref<number | null>(null)
+const localCreatePlatformAccount = ref<SupplierProviderAccount | null>(null)
+const localCreatePlatformDraft = ref('')
+
+// 本地账号列 / 本地账号状态列整格 hover 时浮出完整备注（列内印章只显示两行）。
+const remarkHover = reactive({
+  visible: false,
+  accountId: 0,
+  text: '',
+  top: 0,
+  left: 0,
+})
+const remarkHoverPopover = useTemplateRef<HTMLElement>('remarkHoverPopover')
+let remarkHoverCloseTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearRemarkHoverTimer() {
+  if (remarkHoverCloseTimer !== null) {
+    clearTimeout(remarkHoverCloseTimer)
+    remarkHoverCloseTimer = null
+  }
+}
+
+function closeRemarkHoverImmediate() {
+  clearRemarkHoverTimer()
+  remarkHover.visible = false
+}
+
+function openRemarkHover(event: MouseEvent, account: SupplierProviderAccount) {
+  clearRemarkHoverTimer()
+  const text = (account.remark || '').trim()
+  if (!text) {
+    closeRemarkHoverImmediate()
+    return
+  }
+  const anchor = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
+  if (!anchor) return
+  remarkHover.accountId = account.id
+  remarkHover.text = text
+  remarkHover.visible = true
+  void nextTick(() => {
+    if (!remarkHover.visible) return
+    const el = remarkHoverPopover.value
+    const box = el
+      ? { width: el.offsetWidth, height: el.offsetHeight }
+      : { width: 320, height: 96 }
+    const { top, left } = getTooltipPosition(
+      anchor,
+      box,
+      document.documentElement.clientWidth || window.innerWidth,
+      window.innerHeight
+    )
+    remarkHover.top = top
+    remarkHover.left = left
+  })
+}
+
+function scheduleCloseRemarkHover() {
+  clearRemarkHoverTimer()
+  // 留出指针从单元格移到悬浮卡的空隙时间，避免中途闪断。
+  remarkHoverCloseTimer = setTimeout(() => {
+    remarkHoverCloseTimer = null
+    remarkHover.visible = false
+  }, 120)
+}
 const batchTestPreparing = ref(false)
 const batchTesting = ref(false)
 const batchTestCancelling = ref(false)
@@ -2635,7 +2854,14 @@ const upstreamSyncModeOptions: SelectOption[] = [
 ]
 
 const showSyncModelsDialog = ref(false)
-const syncModelsMode = ref<UpstreamModelBatchSyncMode>('merge')
+// 默认去除现有白名单并增加上游模型，避免下架模型长期残留在白名单中。
+const syncModelsMode = ref<UpstreamModelBatchSyncMode>('replace')
+
+function setSyncModelsMode(value: SelectOption['value']) {
+  if (value === 'merge' || value === 'replace') {
+    syncModelsMode.value = value
+  }
+}
 const syncModelsSubmitting = ref(false)
 const syncModelsCancelling = ref(false)
 // 批量同步的二次确认目标：null = 没有待确认的同步，true/false = 那次要不要真的落库。
@@ -2664,7 +2890,7 @@ const syncModelsButtonHint = computed(() => {
 
 function openSyncModelsDialog() {
   if (syncModelsTargets.value.length === 0 || syncModelsSubmitting.value) return
-  syncModelsMode.value = 'merge'
+  syncModelsMode.value = 'replace'
   syncModelsResult.value = null
   showSyncModelsDialog.value = true
 }
@@ -3558,6 +3784,7 @@ const scrollTopRingOffset = computed(
 )
 
 function handleWindowScroll() {
+  closeRemarkHoverImmediate()
   const scrolled = window.scrollY || document.documentElement.scrollTop || 0
   showScrollTop.value = scrolled > SCROLL_TOP_VISIBLE_OFFSET
   const scrollable = document.documentElement.scrollHeight - window.innerHeight
@@ -3573,6 +3800,8 @@ function scrollToTop() {
 onMounted(async () => {
   applyFilterControlLabels()
   window.addEventListener('scroll', handleWindowScroll, { passive: true })
+  window.addEventListener('scroll', closeRemarkHoverImmediate, true)
+  window.addEventListener('resize', closeRemarkHoverImmediate)
   document.addEventListener('pointerdown', handleToolbarMorePointerDown)
   window.addEventListener('keydown', handleToolbarMoreKeydown)
   handleWindowScroll()
@@ -3592,6 +3821,9 @@ onBeforeUnmount(() => {
   window.clearTimeout(bindByGroupSearchTimer)
   window.clearInterval(guardFreshnessTimer)
   window.removeEventListener('scroll', handleWindowScroll)
+  window.removeEventListener('scroll', closeRemarkHoverImmediate, true)
+  window.removeEventListener('resize', closeRemarkHoverImmediate)
+  closeRemarkHoverImmediate()
   document.removeEventListener('pointerdown', handleToolbarMorePointerDown)
   window.removeEventListener('keydown', handleToolbarMoreKeydown)
   batchTestPollToken += 1
@@ -4184,8 +4416,8 @@ const accountActionMenuTargets = computed(() =>
 function openAccountActionMenu(account: SupplierProviderAccount, event: MouseEvent) {
   const menuWidth = 200
   // 估算值只用于「贴边时上翻」，多一个菜单项就多一行高度，估小了会让底部被视口裁掉。
-  // 当前最多 12 个菜单项（含删除类动作），按每行约 35px 加内边距估算。
-  const menuHeight = 445
+  // 当前最多 14 个菜单项（含删除类动作），按每行约 35px 加内边距估算。
+  const menuHeight = 515
   const viewportPadding = 8
   accountActionMenu.open = true
   accountActionMenu.account = account
@@ -4506,6 +4738,109 @@ async function saveAccountRemark() {
   } finally {
     savingAccountRemark.value = false
   }
+}
+
+// 同步备注：参考本地账号编辑页的上游分组同步，但只写 notes，不碰名称、分组与倍率。
+async function syncAccountRemarkFromUpstream(account: SupplierProviderAccount) {
+  if (syncingRemarkAccountID.value !== null || creatingLocalAccountID.value !== null) return
+  syncingRemarkAccountID.value = account.id
+  try {
+    const result = await syncSupplierAccountRemark(account.id)
+    appStore.showSuccess(result.message || '备注已同步')
+    await loadAccounts()
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, '同步备注失败'))
+  } finally {
+    syncingRemarkAccountID.value = null
+  }
+}
+
+// 批量同步备注：按勾选行逐条同步，未匹配本地账号或上游描述为空的行由后端跳过。
+const remarkBatchSubmitting = ref(false)
+const showRemarkBatchResultDialog = ref(false)
+const remarkBatchResult = ref<SupplierAccountRemarkBatchSyncResult | null>(null)
+
+const remarkBatchButtonHint = computed(() => {
+  if (selectedAccounts.value.length === 0) return '先在上游账号表里勾选要同步备注的账号'
+  return `同步已勾选的 ${selectedAccounts.value.length} 个上游账号的备注（未匹配本地账号的会自动跳过）`
+})
+
+function batchRemarkAccountLabel(item: SupplierAccountRemarkBatchSyncItem): string {
+  const account = accountSourceItems.value.find(row => row.id === item.account_id)
+  return account ? batchBindSkipAccountLabel(account) : `上游账号 #${item.account_id}`
+}
+
+async function runBatchSyncRemark() {
+  if (remarkBatchSubmitting.value || selectedAccounts.value.length === 0) return
+  remarkBatchSubmitting.value = true
+  try {
+    const result = await syncSupplierAccountRemarkBatch(selectedAccounts.value.map(account => account.id))
+    remarkBatchResult.value = result
+    showRemarkBatchResultDialog.value = true
+    const summary = `批量同步备注完成：成功 ${result.synced} 个，跳过 ${result.skipped} 个，失败 ${result.failed} 个`
+    if (result.failed > 0) {
+      appStore.showError(summary)
+    } else {
+      appStore.showSuccess(summary)
+    }
+    await loadAccounts()
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, '批量同步备注失败'))
+  } finally {
+    remarkBatchSubmitting.value = false
+  }
+}
+
+// 分组名/备注关键词只用于平台选择弹窗的预填项，不自动决定账号平台。
+function suggestPlatformForAccount(account: SupplierProviderAccount): string {
+  const text = `${account.group_name || ''} ${account.group_key || ''} ${account.remark || ''}`.toLowerCase()
+  if (text.includes('claude')) return 'anthropic'
+  if (text.includes('gemini')) return 'gemini'
+  if (text.includes('grok')) return 'grok'
+  if (text.includes('codex') || text.includes('gpt') || text.includes('openai')) return 'openai'
+  if (text.includes('deepseek')) return 'deepseek'
+  if (text.includes('kimi')) return 'kimi'
+  if (text.includes('glm') || text.includes('智谱')) return 'zhipu'
+  if (text.includes('minimax')) return 'minimax'
+  return ''
+}
+
+// 一键创建本地账号：密钥由后端实时向上游读取，前端不接触也不展示密钥。
+async function runLocalAccountCreate(account: SupplierProviderAccount, platform?: string) {
+  creatingLocalAccountID.value = account.id
+  try {
+    const result = await createSupplierAccountLocalAccount(account.id, platform)
+    localCreatePlatformAccount.value = null
+    localCreatePlatformDraft.value = ''
+    appStore.showSuccess(result.message || '本地账号已创建')
+    await loadAccounts()
+  } catch (err) {
+    if (!platform && extractApiErrorCode(err) === 'SUPPLIER_ACCOUNT_PLATFORM_UNRESOLVED') {
+      localCreatePlatformAccount.value = account
+      localCreatePlatformDraft.value = suggestPlatformForAccount(account)
+      return
+    }
+    appStore.showError(extractApiErrorMessage(err, '一键创建本地账号失败'))
+  } finally {
+    creatingLocalAccountID.value = null
+  }
+}
+
+async function createLocalAccountForUpstream(account: SupplierProviderAccount) {
+  if (creatingLocalAccountID.value !== null || syncingRemarkAccountID.value !== null) return
+  await runLocalAccountCreate(account)
+}
+
+function closeLocalCreatePlatformDialog() {
+  localCreatePlatformAccount.value = null
+  localCreatePlatformDraft.value = ''
+}
+
+async function confirmLocalCreateWithPlatform() {
+  const account = localCreatePlatformAccount.value
+  const platform = localCreatePlatformDraft.value
+  if (!account || !platform || creatingLocalAccountID.value !== null) return
+  await runLocalAccountCreate(account, platform)
 }
 
 async function openLocalAccountTest(account: SupplierProviderAccount) {
@@ -6028,6 +6363,19 @@ function formatTime(value?: string): string {
   color: color-mix(in srgb, var(--sp-blue) 85%, #0f172a);
 }
 
+/* 与「同步上游模型」同为上游同步动作，共用蓝色系，不另造色号。 */
+.sp-account-toolbar-sync-remarks {
+  border-color: color-mix(in srgb, var(--sp-blue) 42%, var(--sp-line));
+  background: color-mix(in srgb, var(--sp-blue) 10%, var(--sp-panel));
+  color: var(--sp-blue);
+}
+
+.sp-account-toolbar-sync-remarks:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--sp-blue) 58%, var(--sp-line));
+  background: color-mix(in srgb, var(--sp-blue) 16%, var(--sp-panel));
+  color: color-mix(in srgb, var(--sp-blue) 85%, #0f172a);
+}
+
 .sp-account-toolbar-logs {
   display: inline-flex;
   align-items: center;
@@ -6777,6 +7125,43 @@ function formatTime(value?: string): string {
 .dark .sp-account-remark {
   border-color: #fb923c;
   background: color-mix(in srgb, #fb923c 20%, var(--sp-panel));
+  color: #fb923c;
+}
+
+/* 整格 hover 触发区：撑满单元格宽度、上下扩一点命中范围，但不改变行高。
+   备注浮层 Teleport 到 body 后拿不到 .supplier-management-page 的 --sp-* 变量，
+   因此全部使用明确色值兜底，与列内橙色印章保持一致。 */
+.sp-local-account-hover-zone,
+.sp-local-status-cell {
+  width: 100%;
+  padding-block: 0.35rem;
+  margin-block: -0.35rem;
+}
+
+/* 悬浮框做成与列内印章同形态的标签：方角 + 实边 + 淡底 + 加粗微字距，
+   只放完整备注文本、不加标题与卡片分层，长备注照常换行不撑高表格行。 */
+.sp-remark-hover-popover {
+  position: fixed;
+  z-index: 10000;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 2rem));
+  border: 1px solid #c2410c;
+  border-radius: 0.125rem;
+  padding: 0.32rem 0.6rem;
+  background: color-mix(in srgb, #c2410c 14%, #fff7ed);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.16);
+  color: #c2410c;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dark .sp-remark-hover-popover {
+  border-color: #fb923c;
+  background: color-mix(in srgb, #fb923c 20%, #1f2937);
   color: #fb923c;
 }
 
@@ -7687,6 +8072,13 @@ button.sp-guard-failure-hint:hover {
   font-size: 0.9rem;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.sp-local-create-platform-hint {
+  margin: 0;
+  color: var(--sp-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
 }
 
 :global(.modal-content:has(.sp-guard-failure-dialog)),
@@ -9741,6 +10133,31 @@ button.sp-guard-failure-hint:hover {
   border-color: #3b4b64;
 }
 
+/* 批量同步备注结果弹窗同样 Teleport 到 body，独立声明 --sp-* 兜底变量。 */
+:global(.modal-content:has(.sp-account-remark-batch-dialog)) {
+  --sp-panel: #ffffff;
+  --sp-panel-2: #f8fafc;
+  --sp-line: #d7e0ea;
+  --sp-text: #172033;
+  --sp-muted: #607089;
+  --sp-blue: #2563eb;
+  --sp-green: #16835d;
+  --sp-amber: #c56a0a;
+  --sp-red: #d14343;
+  border-color: #cbd7e5;
+  background: var(--sp-panel);
+  color: var(--sp-text);
+}
+
+:global(.dark .modal-content:has(.sp-account-remark-batch-dialog)) {
+  --sp-panel: #172033;
+  --sp-panel-2: #1d293d;
+  --sp-line: #35445c;
+  --sp-text: #edf3fb;
+  --sp-muted: #a8b6ca;
+  border-color: #3b4b64;
+}
+
 .sp-account-sync-dialog {
   display: grid;
   gap: 1rem;
@@ -9778,6 +10195,10 @@ button.sp-guard-failure-hint:hover {
 
 .sp-account-sync-metric.skipped {
   border-color: color-mix(in srgb, var(--sp-amber) 45%, var(--sp-line));
+}
+
+.sp-account-sync-metric.failed {
+  border-color: color-mix(in srgb, var(--sp-red) 45%, var(--sp-line));
 }
 
 .sp-account-sync-note {
@@ -9818,6 +10239,81 @@ button.sp-guard-failure-hint:hover {
 .sp-account-sync-field-label {
   color: var(--sp-muted);
   font-size: 0.8125rem;
+}
+
+/* 写入方式沿用批量结果筛选的胶囊标签形态，页面层组合，不改动通用 Select 组件。 */
+.sp-account-sync-mode-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sp-account-sync-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--sp-line);
+  border-radius: 999px;
+  background: var(--sp-panel-2);
+  color: var(--sp-muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.sp-account-sync-mode-tab:hover {
+  border-color: color-mix(in srgb, var(--sp-blue) 40%, var(--sp-line));
+  color: var(--sp-text);
+}
+
+.sp-account-sync-mode-tab.active {
+  border-color: var(--sp-blue);
+  background: var(--sp-blue);
+  color: #fff;
+}
+
+.sp-account-remark-batch-dialog {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.sp-account-remark-batch-list {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.sp-account-remark-batch-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--sp-line);
+  border-radius: 0.625rem;
+  background: var(--sp-panel-2);
+  font-size: 0.8125rem;
+}
+
+.sp-account-remark-batch-item strong {
+  color: var(--sp-text);
+}
+
+.sp-account-remark-batch-item span {
+  color: var(--sp-muted);
+}
+
+.sp-account-remark-batch-item.synced {
+  border-color: color-mix(in srgb, var(--sp-green) 45%, var(--sp-line));
+}
+
+.sp-account-remark-batch-item.failed {
+  border-color: color-mix(in srgb, var(--sp-red) 45%, var(--sp-line));
 }
 
 .sp-account-sync-result {

@@ -31,8 +31,8 @@ const (
 	// 避免为了拿明细去跑一次不需要的重聚合查询。
 	supplierSub2APIDefaultGroupCostURL = "/api/v1/usage/dashboard/snapshot-v2?start_date={start_date}&end_date={end_date}&granularity=day&include_trend=false&include_model_stats=false&include_group_stats=true&timezone=Asia%2FShanghai"
 	// supplierSub2APIAccountCostPath 是 key 级当日用量接口，入参 {"api_key_ids":[...]}。
-	supplierSub2APIAccountCostPath = "/api/v1/usage/dashboard/api-keys-usage"
-	defaultSupplierSub2APIHTTPTimeout  = 30 * time.Second
+	supplierSub2APIAccountCostPath    = "/api/v1/usage/dashboard/api-keys-usage"
+	defaultSupplierSub2APIHTTPTimeout = 30 * time.Second
 	// supplierSub2APICostRequestTimeout 限制成本接口单次请求耗时。
 	// 上游成本接口在部分时段会长时间挂起或返回 500，
 	// 用独立较短时间内让同步流程尽快回落到本地余额差保底估算，避免整个请求被拖满 30s。
@@ -62,6 +62,8 @@ type SupplierProviderRemoteGroup struct {
 	Name           string
 	RateMultiplier float64
 	RawStatus      string
+	Platform       string
+	Description    string
 }
 
 type SupplierProviderMonitorPoint struct {
@@ -90,6 +92,13 @@ type SupplierProviderRemoteClient interface {
 	FetchGroups(ctx context.Context, provider *SupplierProvider, password string) ([]SupplierProviderRemoteGroup, error)
 	FetchBalance(ctx context.Context, provider *SupplierProvider, password string) (float64, error)
 	FetchCost(ctx context.Context, provider *SupplierProvider, password string, day time.Time) (float64, error)
+}
+
+// SupplierProviderRemoteAccountSecretClient 仅在「一键创建本地账号」时按需调用，
+// 向上游账号列表实时读取 API Key 明文，返回 key（与 SupplierProviderAccount.UpstreamKey 同源）→ 密钥明文。
+// 常规账号同步绝不使用该接口，密钥也不落 supplier_provider_accounts 中间表。
+type SupplierProviderRemoteAccountSecretClient interface {
+	FetchAccountSecrets(ctx context.Context, provider *SupplierProvider, password string) (map[string]string, error)
 }
 
 // SupplierProviderRemoteRechargeClient 提供指定统计日的上游充值金额。
@@ -164,6 +173,53 @@ func (c *SupplierSub2APIClient) FetchAccounts(ctx context.Context, provider *Sup
 		return nil, lastErr
 	}
 	return nil, fmt.Errorf("supplier sub2api accounts endpoint is not configured")
+}
+
+// FetchAccountSecrets 读取上游账号列表中返回的 API Key 明文，按上游账号标识建索引。
+// 仅用于一键创建本地账号；绝不写入中间表、日志或同步结果响应。
+func (c *SupplierSub2APIClient) FetchAccountSecrets(ctx context.Context, provider *SupplierProvider, password string) (map[string]string, error) {
+	var lastErr error
+	for _, endpoint := range supplierSub2APIAccountEndpoints(provider.APIKeysURL) {
+		raw, err := c.authenticatedGet(ctx, provider, password, endpoint, "accounts")
+		if err == nil {
+			items, parseErr := supplierSub2APIItems(raw)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			secrets := make(map[string]string, len(items))
+			for _, item := range items {
+				key, secret := supplierSub2APIAccountSecretPair(item)
+				if key != "" && secret != "" {
+					secrets[key] = secret
+				}
+			}
+			return secrets, nil
+		}
+		lastErr = err
+		if !supplierSub2APIStatusIs(err, http.StatusNotFound) {
+			return nil, err
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("supplier sub2api accounts endpoint is not configured")
+}
+
+func supplierSub2APIAccountSecretPair(item map[string]any) (string, string) {
+	key := firstSupplierSub2APIString(jsonString(item["id"]), jsonString(item["key"]), jsonString(item["account_key"]), jsonString(item["api_key_id"]))
+	name := strings.TrimSpace(jsonString(item["name"]))
+	if key == "" && name != "" {
+		key = normalizeSupplierSub2APIKeyFromName(name)
+	}
+	// 只认明确的密钥字段；item["key"] / item["id"] 是上游账号标识，绝不能当成密钥明文使用。
+	secret := firstSupplierSub2APIString(
+		jsonString(item["api_key"]),
+		jsonString(item["api_key_value"]),
+		jsonString(item["key_value"]),
+		jsonString(item["secret_key"]),
+	)
+	return strings.TrimSpace(key), strings.TrimSpace(secret)
 }
 
 func (c *SupplierSub2APIClient) FetchGroups(ctx context.Context, provider *SupplierProvider, password string) ([]SupplierProviderRemoteGroup, error) {
@@ -1154,6 +1210,7 @@ func parseSupplierSub2APIGroups(raw []byte) ([]SupplierProviderRemoteGroup, erro
 			Name:           name,
 			RateMultiplier: jsonFloat(item["rate_multiplier"]),
 			RawStatus:      strings.TrimSpace(status),
+			Platform:       strings.TrimSpace(jsonString(item["platform"])),
 		})
 	}
 	return out, nil

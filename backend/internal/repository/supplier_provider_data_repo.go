@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,6 +16,10 @@ import (
 type supplierProviderDataRepository struct {
 	db *sql.DB
 }
+
+// supplierProviderGroupEffectivePlatformExpr 是上游分组展示平台的统一口径：
+// 人工业务平台覆盖 > 上游返回的平台 > 本地映射分组的平台。
+const supplierProviderGroupEffectivePlatformExpr = "COALESCE(NULLIF(group_platform_override.actual_platform, ''), NULLIF(g.platform, ''), NULLIF(lg.platform, ''))"
 
 func NewSupplierProviderDataRepository(db *sql.DB) service.SupplierProviderDataRepository {
 	return &supplierProviderDataRepository{db: db}
@@ -586,8 +591,8 @@ SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.n
          FALSE
        ) AS group_record_delete_eligible,
        a.remark,
-       ` + localCostColumn + `,
-       ` + upstreamCostColumn + `
+       `+localCostColumn+`,
+       `+upstreamCostColumn+`
 FROM supplier_provider_accounts a
 JOIN supplier_providers p ON p.id = a.provider_id
 LEFT JOIN supplier_provider_runtime_stats runtime ON runtime.provider_id = p.id
@@ -618,7 +623,7 @@ LEFT JOIN accounts matched_account
 LEFT JOIN (
   SELECT ul.account_id, SUM(ul.actual_cost) AS local_cost
   FROM usage_logs ul
-  WHERE ul.created_at >= $` + fmt.Sprintf("%d", costStartArg) + ` AND ul.created_at < $` + fmt.Sprintf("%d", costEndArg) + `
+  WHERE ul.created_at >= $`+fmt.Sprintf("%d", costStartArg)+` AND ul.created_at < $`+fmt.Sprintf("%d", costEndArg)+`
   GROUP BY ul.account_id
 ) local_cost_agg ON local_cost_agg.account_id = matched_account.id
 -- 上游成本读日表而不是实时请求上游：与预警判定共用同一份快照，
@@ -747,11 +752,12 @@ WHERE `+where, args...).Scan(&total); err != nil {
 	queryArgs := append(append([]any{}, args...), params.PageSize, (params.Page-1)*params.PageSize)
 	rows, err := r.db.QueryContext(ctx, `
 SELECT g.id, g.provider_id, p.name AS provider_name, g.upstream_group_key, g.name,
+       COALESCE(g.platform, '') AS upstream_platform,
        g.rate_multiplier, g.raw_status, g.active,
        lg.id AS local_group_id, COALESCE(lg.name, '') AS local_group_name,
        COALESCE(lg.platform, '') AS local_group_platform,
        COALESCE(group_platform_override.actual_platform, '') AS platform_override,
-       COALESCE(NULLIF(group_platform_override.actual_platform, ''), COALESCE(lg.platform, '')) AS effective_platform,
+       `+supplierProviderGroupEffectivePlatformExpr+` AS effective_platform,
        lg.rate_multiplier AS local_rate_multiplier,
        COALESCE(lg.status, '') AS local_group_status,
        g.auto_match_ignored, g.auto_match_status,
@@ -1048,6 +1054,126 @@ WHERE id = $1`, accountID, remark)
 		return service.ErrSupplierProviderAccountNotFound
 	}
 	return nil
+}
+
+// GetSupplierProviderAccount 按上游账号行 ID 读取单条记录，供备注同步与一键创建本地账号使用。
+func (r *supplierProviderDataRepository) GetSupplierProviderAccount(ctx context.Context, accountID int64) (service.SupplierProviderAccount, error) {
+	var item service.SupplierProviderAccount
+	var localAccountID sql.NullInt64
+	err := r.db.QueryRowContext(ctx, `
+SELECT a.id, a.provider_id, p.name, a.upstream_account_key, a.name, a.status,
+       a.group_key, a.group_name,
+       COALESCE(NULLIF(platform_override.platform, ''), NULLIF(matched_account.platform, ''), COALESCE((
+         SELECT local_group.platform
+         FROM supplier_provider_groups mapped_group
+         JOIN groups local_group ON local_group.id = mapped_group.local_group_id AND local_group.deleted_at IS NULL
+         WHERE mapped_group.provider_id = a.provider_id
+           AND mapped_group.upstream_group_key = a.group_key
+         LIMIT 1
+       ), '')) AS effective_platform,
+       matched_account.id,
+       COALESCE(a.remark, '')
+FROM supplier_provider_accounts a
+JOIN supplier_providers p ON p.id = a.provider_id
+LEFT JOIN accounts matched_account
+  ON matched_account.id = a.local_account_id AND matched_account.deleted_at IS NULL
+LEFT JOIN supplier_local_account_platform_overrides platform_override
+  ON platform_override.local_account_id = matched_account.id
+WHERE a.id = $1`, accountID).Scan(
+		&item.ID, &item.ProviderID, &item.ProviderName, &item.UpstreamKey, &item.Name, &item.Status,
+		&item.GroupKey, &item.GroupName, &item.EffectivePlatform, &localAccountID, &item.Remark,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return service.SupplierProviderAccount{}, service.ErrSupplierProviderAccountNotFound
+	}
+	if err != nil {
+		return service.SupplierProviderAccount{}, fmt.Errorf("get supplier provider account: %w", err)
+	}
+	item.LocalAccountName = ""
+	if localAccountID.Valid {
+		value := localAccountID.Int64
+		item.LocalAccountID = &value
+	}
+	return item, nil
+}
+
+// GetGroupMappingByUpstreamKey 读取某个上游分组在当前供应商下映射到的本地分组。
+func (r *supplierProviderDataRepository) GetGroupMappingByUpstreamKey(ctx context.Context, providerID int64, upstreamGroupKey string) (*service.SupplierProviderGroup, error) {
+	var item service.SupplierProviderGroup
+	var localGroupID sql.NullInt64
+	err := r.db.QueryRowContext(ctx, `
+SELECT g.id, g.provider_id, p.name, g.upstream_group_key, g.name,
+       g.rate_multiplier, g.raw_status, g.active, g.local_group_id,
+       COALESCE(local_group.name, ''), COALESCE(local_group.platform, ''),
+       COALESCE(g.platform, ''),
+       COALESCE(NULLIF(group_platform_override.actual_platform, ''), NULLIF(g.platform, ''), NULLIF(local_group.platform, ''))
+FROM supplier_provider_groups g
+JOIN supplier_providers p ON p.id = g.provider_id
+LEFT JOIN groups local_group ON local_group.id = g.local_group_id AND local_group.deleted_at IS NULL
+LEFT JOIN monitor_group_platform_overrides group_platform_override ON group_platform_override.group_id = local_group.id
+WHERE g.provider_id = $1 AND g.upstream_group_key = $2
+ORDER BY g.active DESC, g.id ASC
+LIMIT 1`, providerID, upstreamGroupKey).Scan(
+		&item.ID, &item.ProviderID, &item.ProviderName, &item.UpstreamKey, &item.Name,
+		&item.RateMultiplier, &item.RawStatus, &item.Active, &localGroupID,
+		&item.LocalGroupName, &item.LocalGroupPlatform, &item.UpstreamPlatform,
+		&item.EffectivePlatform,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get supplier group mapping by upstream key: %w", err)
+	}
+	if localGroupID.Valid {
+		value := localGroupID.Int64
+		item.LocalGroupID = &value
+	}
+	return &item, nil
+}
+
+// GetProviderCommonEffectivePlatform 统计该供应商已匹配本地账号的有效业务平台，
+// 取出现次数最多的平台，用作一键创建本地账号时的平台推导兜底。
+func (r *supplierProviderDataRepository) GetProviderCommonEffectivePlatform(ctx context.Context, providerID int64) (string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT COALESCE(NULLIF(platform_override.platform, ''), NULLIF(local_account.platform, ''), '')
+FROM supplier_provider_accounts a
+JOIN accounts local_account
+  ON local_account.id = a.local_account_id AND local_account.deleted_at IS NULL
+LEFT JOIN supplier_local_account_platform_overrides platform_override
+  ON platform_override.local_account_id = local_account.id
+WHERE a.provider_id = $1`, providerID)
+	if err != nil {
+		return "", fmt.Errorf("query supplier provider effective platforms: %w", err)
+	}
+	defer rows.Close()
+
+	counts := make(map[string]int)
+	order := make([]string, 0, 4)
+	for rows.Next() {
+		var platform string
+		if err := rows.Scan(&platform); err != nil {
+			return "", fmt.Errorf("scan supplier provider effective platform: %w", err)
+		}
+		platform = strings.ToLower(strings.TrimSpace(platform))
+		if platform == "" {
+			continue
+		}
+		if _, seen := counts[platform]; !seen {
+			order = append(order, platform)
+		}
+		counts[platform]++
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("iterate supplier provider effective platforms: %w", err)
+	}
+	best, bestCount := "", 0
+	for _, platform := range order {
+		if counts[platform] > bestCount {
+			best, bestCount = platform, counts[platform]
+		}
+	}
+	return best, nil
 }
 
 // ReconcileAccountLocalMappings 在同步写入上游账号之后，把「上游账号 → 本地账号」的绑定落到
@@ -1781,12 +1907,13 @@ FOR UPDATE`, providerID)
 		})
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO supplier_provider_groups (
-  provider_id, upstream_group_key, name, rate_multiplier, raw_status,
+  provider_id, upstream_group_key, name, rate_multiplier, raw_status, platform,
   active, first_seen_at, last_seen_at, inactive_at, updated_at
-) VALUES ($1,$2,$3,$4,$5,TRUE,$6,$6,NULL,$6)
+) VALUES ($1,$2,$3,$4,$5,$6,TRUE,$7,$7,NULL,$7)
 ON CONFLICT (provider_id, upstream_group_key) DO UPDATE SET
   name=EXCLUDED.name, rate_multiplier=EXCLUDED.rate_multiplier, raw_status=EXCLUDED.raw_status,
-  active=TRUE, last_seen_at=EXCLUDED.last_seen_at, inactive_at=NULL, updated_at=EXCLUDED.updated_at`, providerID, key, name, item.RateMultiplier, strings.TrimSpace(item.RawStatus), seenAt); err != nil {
+  platform=CASE WHEN EXCLUDED.platform <> '' THEN EXCLUDED.platform ELSE supplier_provider_groups.platform END,
+  active=TRUE, last_seen_at=EXCLUDED.last_seen_at, inactive_at=NULL, updated_at=EXCLUDED.updated_at`, providerID, key, name, item.RateMultiplier, strings.TrimSpace(item.RawStatus), strings.TrimSpace(item.Platform), seenAt); err != nil {
 			return service.SupplierProviderGroupReplaceResult{}, fmt.Errorf("upsert supplier group: %w", err)
 		}
 		counts.UpdatedCount++
@@ -2345,6 +2472,10 @@ func supplierProviderDataWhere(alias string, params service.SupplierProviderData
 		args = append(args, *params.Active)
 		conditions = append(conditions, fmt.Sprintf("%s.active = $%d", alias, len(args)))
 	}
+	if params.ProviderEnabled != nil {
+		args = append(args, *params.ProviderEnabled)
+		conditions = append(conditions, fmt.Sprintf("p.enabled = $%d", len(args)))
+	}
 	if search := strings.TrimSpace(params.Search); search != "" {
 		args = append(args, "%"+search+"%")
 		conditions = append(conditions, supplierProviderNameOrKeySearchCondition(alias, len(args)))
@@ -2512,7 +2643,7 @@ func supplierProviderGroupBaseWhere(params service.SupplierProviderDataListParam
 	conditions := []string{where}
 	if platform := strings.TrimSpace(params.Platform); platform != "" {
 		args = append(args, platform)
-		conditions = append(conditions, fmt.Sprintf("COALESCE(NULLIF(group_platform_override.actual_platform, ''), lg.platform) = $%d", len(args)))
+		conditions = append(conditions, fmt.Sprintf("%s = $%d", supplierProviderGroupEffectivePlatformExpr, len(args)))
 	}
 	return strings.Join(conditions, " AND "), args
 }
@@ -2930,7 +3061,7 @@ func scanSupplierProviderGroup(scanner supplierProviderGroupScanner) (service.Su
 	var localGroupRateGuardGroupID sql.NullInt64
 	var rateGuardLastSnapshotAt, rateGuardLastCheckedAt, lastGroupSyncAt, inactiveAt sql.NullTime
 	err := scanner.Scan(&item.ID, &item.ProviderID, &item.ProviderName, &item.UpstreamKey,
-		&item.Name, &item.RateMultiplier, &item.RawStatus, &item.Active,
+		&item.Name, &item.UpstreamPlatform, &item.RateMultiplier, &item.RawStatus, &item.Active,
 		&item.LocalGroupID, &item.LocalGroupName, &item.LocalGroupPlatform,
 		&item.PlatformOverride, &item.EffectivePlatform,
 		&item.LocalRateMultiplier, &item.LocalGroupStatus,
@@ -3259,6 +3390,29 @@ ON CONFLICT (local_account_id) DO UPDATE
 SET platform = EXCLUDED.platform, updated_at = NOW()`, localAccountID, platform)
 	if err != nil {
 		return fmt.Errorf("set supplier local account platform override: %w", err)
+	}
+	return nil
+}
+
+// SetUpstreamGroupPlatform 把人工确认或渠道反推得到的业务平台记到上游分组上。
+// 分组同步在 EXCLUDED.platform 为空时会保留该值（见 ReplaceGroups），因此下次一键创建
+// 可直接从 supplier_provider_groups.platform 推导平台，无需重复选择。
+func (r *supplierProviderDataRepository) SetUpstreamGroupPlatform(ctx context.Context, providerID int64, upstreamGroupKey, platform string) error {
+	upstreamGroupKey = strings.TrimSpace(upstreamGroupKey)
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if providerID <= 0 || upstreamGroupKey == "" || platform == "" {
+		return fmt.Errorf("provider id, upstream group key and platform are required")
+	}
+	result, err := r.db.ExecContext(ctx, `
+UPDATE supplier_provider_groups
+SET platform = $3, updated_at = NOW()
+WHERE provider_id = $1 AND upstream_group_key = $2`, providerID, upstreamGroupKey, platform)
+	if err != nil {
+		return fmt.Errorf("set supplier upstream group platform: %w", err)
+	}
+	affected, _ := result.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("supplier upstream group not found: provider_id=%d key=%s", providerID, upstreamGroupKey)
 	}
 	return nil
 }

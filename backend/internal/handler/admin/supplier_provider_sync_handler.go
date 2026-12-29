@@ -88,6 +88,13 @@ type SupplierLocalAccountReaderPort interface {
 	GetByIDs(ctx context.Context, ids []int64) ([]*service.Account, error)
 }
 
+// SupplierAccountMaintenancePort 仅暴露供应商账号页的行级与批量维护动作。
+type SupplierAccountMaintenancePort interface {
+	SyncAccountRemark(ctx context.Context, accountID int64) (service.SupplierAccountRemarkSyncResult, error)
+	BatchSyncAccountRemark(ctx context.Context, accountIDs []int64) (service.SupplierAccountRemarkBatchSyncResult, error)
+	CreateLocalAccount(ctx context.Context, accountID int64, preferredPlatform ...string) (service.SupplierLocalAccountCreateResult, error)
+}
+
 type SupplierProviderSyncHandler struct {
 	syncService            SupplierProviderSyncServicePort
 	dataRepo               SupplierProviderDataRepositoryPort
@@ -97,6 +104,7 @@ type SupplierProviderSyncHandler struct {
 	groupPlatformOverride  service.MonitorGroupPlatformOverrideService
 	sessionLimitCache      service.SessionLimitCache
 	localAccountReader     SupplierLocalAccountReaderPort
+	accountMaintenance     SupplierAccountMaintenancePort
 }
 
 func (h *SupplierProviderSyncHandler) SetGroupGuard(guard SupplierGroupGuardPort) {
@@ -129,6 +137,12 @@ func (h *SupplierProviderSyncHandler) SetSessionEnrichment(cache service.Session
 	if h != nil {
 		h.sessionLimitCache = cache
 		h.localAccountReader = reader
+	}
+}
+
+func (h *SupplierProviderSyncHandler) SetAccountMaintenance(maintenance SupplierAccountMaintenancePort) {
+	if h != nil {
+		h.accountMaintenance = maintenance
 	}
 }
 
@@ -828,17 +842,18 @@ func (h *SupplierProviderSyncHandler) ListGroups(c *gin.Context) {
 		pageSize = supplierProviderMaxPageSize
 	}
 	result, err := h.dataRepo.ListGroups(c.Request.Context(), service.SupplierProviderDataListParams{
-		ProviderID:  parseOptionalInt64(c.Query("provider_id")),
-		Active:      parseSupplierProviderEnabled(c.Query("active")),
-		KeyStatus:   strings.TrimSpace(c.Query("key_status")),
-		Search:      strings.TrimSpace(c.Query("search")),
-		Platform:    strings.TrimSpace(c.Query("platform")),
-		MatchStatus: strings.TrimSpace(c.Query("match_status")),
-		RateStatus:  strings.TrimSpace(c.Query("rate_status")),
-		SortBy:      strings.TrimSpace(c.Query("sort_by")),
-		SortOrder:   strings.TrimSpace(c.Query("sort_order")),
-		Page:        page,
-		PageSize:    pageSize,
+		ProviderID:      parseOptionalInt64(c.Query("provider_id")),
+		Active:          parseSupplierProviderEnabled(c.Query("active")),
+		ProviderEnabled: parseSupplierProviderEnabled(c.Query("provider_enabled")),
+		KeyStatus:       strings.TrimSpace(c.Query("key_status")),
+		Search:          strings.TrimSpace(c.Query("search")),
+		Platform:        strings.TrimSpace(c.Query("platform")),
+		MatchStatus:     strings.TrimSpace(c.Query("match_status")),
+		RateStatus:      strings.TrimSpace(c.Query("rate_status")),
+		SortBy:          strings.TrimSpace(c.Query("sort_by")),
+		SortOrder:       strings.TrimSpace(c.Query("sort_order")),
+		Page:            page,
+		PageSize:        pageSize,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -988,6 +1003,72 @@ func (h *SupplierProviderSyncHandler) UpdateAccountRemark(c *gin.Context) {
 		return
 	}
 	response.Success(c, gin.H{"account_id": accountID, "remark": remark})
+}
+
+// SyncAccountRemark 把上游分组描述同步到已匹配本地账号的备注（只动备注字段）。
+func (h *SupplierProviderSyncHandler) SyncAccountRemark(c *gin.Context) {
+	accountID, ok := parseSupplierAccountID(c)
+	if !ok {
+		return
+	}
+	if h.accountMaintenance == nil {
+		response.ErrorFrom(c, infraerrors.InternalServer("SUPPLIER_ACCOUNT_MAINTENANCE_UNAVAILABLE", "备注同步服务不可用"))
+		return
+	}
+	result, err := h.accountMaintenance.SyncAccountRemark(c.Request.Context(), accountID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// BatchSyncAccountRemark 对勾选的上游账号逐条同步备注，返回汇总与逐条明细（单条失败不中断整批）。
+func (h *SupplierProviderSyncHandler) BatchSyncAccountRemark(c *gin.Context) {
+	if h.accountMaintenance == nil {
+		response.ErrorFrom(c, infraerrors.InternalServer("SUPPLIER_ACCOUNT_MAINTENANCE_UNAVAILABLE", "备注同步服务不可用"))
+		return
+	}
+	var payload struct {
+		AccountIDs []int64 `json:"account_ids"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		response.ErrorFrom(c, badRequest("批量同步备注参数格式无效"))
+		return
+	}
+	result, err := h.accountMaintenance.BatchSyncAccountRemark(c.Request.Context(), payload.AccountIDs)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// CreateLocalAccount 按上游账号行实时取密钥，一键创建对应的本地 API Key 账号并回写绑定。
+func (h *SupplierProviderSyncHandler) CreateLocalAccount(c *gin.Context) {
+	accountID, ok := parseSupplierAccountID(c)
+	if !ok {
+		return
+	}
+	if h.accountMaintenance == nil {
+		response.ErrorFrom(c, infraerrors.InternalServer("SUPPLIER_ACCOUNT_MAINTENANCE_UNAVAILABLE", "一键创建服务不可用"))
+		return
+	}
+	var payload struct {
+		Platform string `json:"platform"`
+	}
+	if c.Request.Body != nil && c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&payload); err != nil {
+			response.ErrorFrom(c, badRequest("创建参数格式无效"))
+			return
+		}
+	}
+	result, err := h.accountMaintenance.CreateLocalAccount(c.Request.Context(), accountID, payload.Platform)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 // UpdateAccountLocalMapping 手动指定/清除某个上游账号绑定的本地账号（传 local_account_id: null 即解绑）。

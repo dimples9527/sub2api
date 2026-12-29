@@ -43,10 +43,14 @@ describe('SupplierAccountsView 批量同步上游模型', () => {
     expect(source).toContain("syncModelsMode.value === 'replace' ? '去除现有白名单并增加新的' : '保留现有并增加新的'")
   })
 
-  it('写入方式用框架 Select，不引入原生表单控件', () => {
-    // 本页有条既有的产品决策守卫禁止 <input>：模式选择必须继续走 Select。
+  it('写入方式用标签切换，默认「去除现有并增加新的」，不引入原生表单控件', () => {
+    // 本页有条既有的产品决策守卫禁止 <input>：标签切换用按钮组实现，仍是页面层组合。
     expect(source).toContain('const upstreamSyncModeOptions: SelectOption[]')
-    expect(source).toContain('v-model="syncModelsMode"')
+    expect(source).toContain('class="sp-account-sync-mode-tabs" role="tablist"')
+    expect(source).toContain(':aria-selected="syncModelsMode === option.value"')
+    expect(source).toContain('@click="setSyncModelsMode(option.value)"')
+    expect(source).toContain("const syncModelsMode = ref<UpstreamModelBatchSyncMode>('replace')")
+    expect(source).toContain("syncModelsMode.value = 'replace'")
     const dialogBlock = source.match(/<div class="sp-account-sync-dialog"[\s\S]*?<\/div>\s*<template #footer>/)?.[0] || ''
     expect(dialogBlock).not.toContain('<input')
     expect(dialogBlock).not.toContain('<table')

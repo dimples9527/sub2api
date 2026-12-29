@@ -8,6 +8,7 @@ export const supplierProviderTabs: AdminSectionTab[] = [
 export const supplierAccountTabs: AdminSectionTab[] = [
   { label: '上游账号', to: '/admin/supplier-management/accounts' },
   { label: '监控项绑定', to: '/admin/supplier-management/monitor-bindings' },
+  { label: '未创建密钥分组', to: '/admin/supplier-management/missing-key-groups' },
 ]
 
 export const supplierCostTabs: AdminSectionTab[] = [

@@ -792,6 +792,16 @@ const routes: RouteRecordRaw[] = [
       title: '供应商监控绑定'
     }
   },
+  {
+    path: '/admin/supplier-management/missing-key-groups',
+    name: 'AdminSupplierMissingKeyGroups',
+    component: () => import('@/views/admin/supplier-management/SupplierMissingKeyGroupsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: '未创建密钥分组'
+    }
+  },
 
   {
     path: '/admin/supplier-management/balance-alert',

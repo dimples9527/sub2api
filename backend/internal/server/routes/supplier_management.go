@@ -146,6 +146,11 @@ func registerSupplierManagementRoutes(admin *gin.RouterGroup, h *handler.Handler
 		// 不能写成 /accounts/:id/remark：PUT 树里 /accounts/:local_account_id/platform-override
 		// 已占用该位置的通配段，通配段名不一致会让 gin 在注册路由时直接 panic。
 		supplier.PUT("/account-remarks/:id", h.Admin.SupplierProviderSync.UpdateAccountRemark)
+		// 行级「同步备注」与「一键创建本地账号」（:id 同样是上游账号 id）。
+		// 与上面同理使用独立静态段，避免与 /accounts/:local_account_id/... 的通配段冲突。
+		supplier.POST("/account-remark-sync/:id", h.Admin.SupplierProviderSync.SyncAccountRemark)
+		supplier.POST("/account-remark-sync-batch", h.Admin.SupplierProviderSync.BatchSyncAccountRemark)
+		supplier.POST("/account-local-create/:id", h.Admin.SupplierProviderSync.CreateLocalAccount)
 		supplier.GET("/monitor-targets", h.Admin.SupplierProviderSync.ListMonitorTargets)
 		supplier.GET("/monitor-targets/local-accounts", h.Admin.SupplierProviderSync.ListBindableLocalAccounts)
 		supplier.PUT("/monitor-targets/:id/binding", h.Admin.SupplierProviderSync.BindMonitorTarget)

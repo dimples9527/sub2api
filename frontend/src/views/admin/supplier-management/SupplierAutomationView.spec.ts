@@ -464,6 +464,7 @@ describe('SupplierAutomationView edit dialog', () => {
       'account_health_guard_account_intervals',
       'account_health_guard_account_scheduling_change',
       'account_health_guard_scheduling_change_enabled',
+      'account_health_guard_auto_recover_error',
       'account_health_guard_account_failure_thresholds',
       'account_health_guard_account_slow_thresholds',
       'account_health_guard_account_recovery_thresholds',
@@ -600,6 +601,14 @@ describe('SupplierAutomationView edit dialog', () => {
     expect(supplierAutomationSource).toContain('config.account_health_guard_scheduling_change_enabled !== false')
     expect(supplierAutomationSource).toContain('v-model="editForm.config.account_health_guard_scheduling_change_enabled"')
     expect(supplierAutomationSource).toContain('修改调度（全局）')
+  })
+
+  it('exposes an automatic error status recovery switch defaulting to enabled', () => {
+    expect(supplierAutomationSource).toContain('account_health_guard_auto_recover_error: true')
+    expect(supplierAutomationSource).toContain('config.account_health_guard_auto_recover_error = config.account_health_guard_auto_recover_error !== false')
+    expect(supplierAutomationSource).toContain('v-model="editForm.config.account_health_guard_auto_recover_error"')
+    expect(supplierAutomationSource).toContain('异常状态自动恢复')
+    expect(supplierAutomationSource).toContain('healthGuard.recovered_error_count')
   })
 
   it('batches scheduling, model and threshold settings for the accounts under guard', () => {

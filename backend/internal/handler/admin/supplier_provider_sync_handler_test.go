@@ -947,13 +947,15 @@ func TestSupplierProviderSyncHandlerListGroupsPassesGroupFilters(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(
 		http.MethodGet,
-		"/groups?provider_id=42&active=true&search=vip&platform=openai&match_status=manual&rate_status=low&sort_by=rate_multiplier&sort_order=desc&page=2&page_size=20",
+		"/groups?provider_id=42&active=true&provider_enabled=true&search=vip&platform=openai&match_status=manual&rate_status=low&sort_by=rate_multiplier&sort_order=desc&page=2&page_size=20",
 		nil,
 	)
 	router.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, int64(42), dataStub.groupListParams.ProviderID)
+	require.NotNil(t, dataStub.groupListParams.ProviderEnabled)
+	require.True(t, *dataStub.groupListParams.ProviderEnabled)
 	require.Equal(t, "vip", dataStub.groupListParams.Search)
 	require.Equal(t, "openai", dataStub.groupListParams.Platform)
 	require.Equal(t, "manual", dataStub.groupListParams.MatchStatus)

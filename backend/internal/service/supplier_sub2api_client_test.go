@@ -632,7 +632,7 @@ func TestSupplierSub2APIClientRetriesBusinessTokenFailure(t *testing.T) {
 				supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":"AUTH_FAILED","message":"Session Expired","data":[]}`)
 				return
 			}
-			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":[{"id":"group-1","name":"VIP","rate_multiplier":"2.5"}]}`)
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":[{"id":"group-1","name":"VIP","rate_multiplier":"2.5","platform":"anthropic"}]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -647,6 +647,7 @@ func TestSupplierSub2APIClientRetriesBusinessTokenFailure(t *testing.T) {
 		Key:            "group-1",
 		Name:           "VIP",
 		RateMultiplier: 2.5,
+		Platform:       "anthropic",
 	}}, groups)
 	require.Equal(t, int32(2), loginCalls.Load())
 	require.Equal(t, int32(2), groupCalls.Load())
@@ -790,7 +791,7 @@ func TestSupplierSub2APIClientParsesAccountsGroupsBalanceAndCost(t *testing.T) {
 				}]
 			}`)
 		case "/groups":
-			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":[{"id":"group-1","name":"VIP","status":"active","rate_multiplier":2.5}]}`)
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":[{"id":"group-1","name":"VIP","status":"active","rate_multiplier":2.5,"platform":"openai"}]}`)
 		case "/groups-items":
 			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"items":[{"key":"group-2","name":"Trial","status":"disabled","rate_multiplier":"0.75"}]}}`)
 		case "/balance":
@@ -841,6 +842,7 @@ func TestSupplierSub2APIClientParsesAccountsGroupsBalanceAndCost(t *testing.T) {
 		Name:           "VIP",
 		RateMultiplier: 2.5,
 		RawStatus:      "active",
+		Platform:       "openai",
 	}}, groups)
 
 	provider.GroupsURL = ""
@@ -1495,4 +1497,21 @@ func TestParseSupplierSub2APIRechargeRecordsPreservesUsedBalanceEntries(t *testi
 	require.Equal(t, "PAY-4636", records[0].ExternalCode)
 	require.Equal(t, "balance", records[0].RechargeType)
 	require.Equal(t, 100.0, records[0].Amount)
+}
+
+func TestParseSupplierSub2APIGroupsPreservesPlatform(t *testing.T) {
+	raw := []byte(`{"code":0,"message":"success","data":{"items":[
+		{"id":"group-1","name":"Claude VIP","platform":"anthropic","rate_multiplier":2.5,"status":"active"},
+		{"id":"group-2","name":"OpenAI VIP","platform":" openai ","rate_multiplier":1.5,"status":"active"},
+		{"id":"group-3","name":"无平台分组","rate_multiplier":1.0,"status":"active"}
+	]}}`)
+
+	groups, err := parseSupplierSub2APIGroups(raw)
+
+	require.NoError(t, err)
+	require.Equal(t, []SupplierProviderRemoteGroup{
+		{Key: "group-1", Name: "Claude VIP", RateMultiplier: 2.5, RawStatus: "active", Platform: "anthropic"},
+		{Key: "group-2", Name: "OpenAI VIP", RateMultiplier: 1.5, RawStatus: "active", Platform: "openai"},
+		{Key: "group-3", Name: "无平台分组", RateMultiplier: 1.0, RawStatus: "active", Platform: ""},
+	}, groups)
 }

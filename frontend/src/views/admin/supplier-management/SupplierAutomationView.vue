@@ -347,6 +347,19 @@
             </div>
             <div class="sp-health-guard-multiplier-switch">
               <div>
+                <strong>异常状态自动恢复</strong>
+                <span v-if="editForm.config.account_health_guard_auto_recover_error">
+                  已开启：本地账号状态异常（error）的检查账号也会做连接测试，测试成功后自动恢复错误、限流和临时不可调度状态；人工停用等状态不会自动恢复。
+                </span>
+                <span v-else>已关闭：状态异常的账号只记为不可用，需手动点「恢复状态」恢复。</span>
+              </div>
+              <div class="sp-toggle-row">
+                <Toggle v-model="editForm.config.account_health_guard_auto_recover_error" />
+                <em>{{ editForm.config.account_health_guard_auto_recover_error ? '已启用' : '已停用' }}</em>
+              </div>
+            </div>
+            <div class="sp-health-guard-multiplier-switch">
+              <div>
                 <strong>未开调度账号按倍率间隔测试</strong>
                 <span v-if="editForm.config.account_health_guard_platform_multiplier_intervals_enabled">
                   已开启：未开调度的账号优先按所属平台的倍率区间决定检查间隔；未命中区间时回退账号级检查间隔，账号级也未配置时才跟随任务每轮检查。可在「配置检查账号」里为各平台设置区间。
@@ -1257,6 +1270,7 @@ const editForm = reactive<SupplierAutomationTask>({
     account_health_guard_account_scheduling_change: {},
     // 全局修改调度默认开启：升级前的行为就是"检测到异常自动暂停调度"。
     account_health_guard_scheduling_change_enabled: true,
+    account_health_guard_auto_recover_error: true,
     account_health_guard_account_failure_thresholds: {},
     account_health_guard_account_slow_thresholds: {},
     account_health_guard_account_recovery_thresholds: {},
@@ -1957,7 +1971,10 @@ function taskResultSummary(task: SupplierAutomationTask): string {
 function runSummary(run: SupplierAutomationRun): string {
   const healthGuard = run.result_detail?.account_health_guard
   if (healthGuard) {
-    return `检查 ${healthGuard.checked_count}，健康 ${healthGuard.healthy_count}，慢响应 ${healthGuard.slow_count}，失败 ${healthGuard.failed_count}，不可用 ${healthGuard.unavailable_count}，待下轮 ${healthGuard.pending_count}，暂停 ${healthGuard.disabled_count}，恢复 ${healthGuard.recovered_count}`
+    const summary = `检查 ${healthGuard.checked_count}，健康 ${healthGuard.healthy_count}，慢响应 ${healthGuard.slow_count}，失败 ${healthGuard.failed_count}，不可用 ${healthGuard.unavailable_count}，待下轮 ${healthGuard.pending_count}，暂停 ${healthGuard.disabled_count}，恢复 ${healthGuard.recovered_count}`
+    return healthGuard.recovered_error_count
+      ? `${summary}（其中异常状态自动恢复 ${healthGuard.recovered_error_count}）`
+      : summary
   }
   const groupElection = run.result_detail?.group_election
   if (groupElection) {
@@ -2219,6 +2236,8 @@ function applyAccountHealthGuardDefaults() {
   config.account_health_guard_account_scheduling_change = normalizeAccountHealthGuardSchedulingChange(config.account_health_guard_account_scheduling_change)
   // 旧配置里没有这个键，读回来是 undefined —— 只有显式 false 才算关闭，否则一律按开启处理。
   config.account_health_guard_scheduling_change_enabled = config.account_health_guard_scheduling_change_enabled !== false
+  // 旧配置缺字段时按开启处理，只有显式 false 才算关闭。
+  config.account_health_guard_auto_recover_error = config.account_health_guard_auto_recover_error !== false
   config.account_health_guard_account_failure_thresholds = normalizeAccountHealthGuardAccountThresholds(config.account_health_guard_account_failure_thresholds)
   config.account_health_guard_account_slow_thresholds = normalizeAccountHealthGuardAccountThresholds(config.account_health_guard_account_slow_thresholds)
   config.account_health_guard_account_recovery_thresholds = normalizeAccountHealthGuardAccountThresholds(config.account_health_guard_account_recovery_thresholds)

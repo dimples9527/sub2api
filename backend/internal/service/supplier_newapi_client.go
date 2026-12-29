@@ -23,14 +23,15 @@ import (
 )
 
 const (
-	defaultSupplierNewAPILoginPath    = "/api/user/login"
-	defaultSupplierNewAPIRefreshPath  = "/api/user/auth/refresh"
-	defaultSupplierNewAPIKeysPath     = "/api/token/"
-	defaultSupplierNewAPIGroupsPath   = "/api/group/"
-	defaultSupplierNewAPIBalancePath  = "/api/user/self"
-	defaultSupplierNewAPIUsageCostURL = "/api/log/self/stat?type=0&token_name=&model_name=&start_timestamp={start_timestamp}&end_timestamp={end_timestamp}&group="
-	defaultSupplierNewAPIRechargeURL  = "/api/log/self?p=1&page_size=100&type=1&start_timestamp={start_timestamp}&end_timestamp={end_timestamp}"
-	supplierNewAPIQuotaUnit           = 500000
+	defaultSupplierNewAPILoginPath      = "/api/user/login"
+	defaultSupplierNewAPIRefreshPath    = "/api/user/auth/refresh"
+	defaultSupplierNewAPIKeysPath       = "/api/token/"
+	defaultSupplierNewAPIGroupsPath     = "/api/group/"
+	defaultSupplierNewAPISelfGroupsPath = "/api/user/self/groups"
+	defaultSupplierNewAPIBalancePath    = "/api/user/self"
+	defaultSupplierNewAPIUsageCostURL   = "/api/log/self/stat?type=0&token_name=&model_name=&start_timestamp={start_timestamp}&end_timestamp={end_timestamp}&group="
+	defaultSupplierNewAPIRechargeURL    = "/api/log/self?p=1&page_size=100&type=1&start_timestamp={start_timestamp}&end_timestamp={end_timestamp}"
+	supplierNewAPIQuotaUnit             = 500000
 
 	// 上游登录会话管理接口，仅较新的 New API 提供；老版本会返回 404。
 	defaultSupplierNewAPISessionsPath             = "/api/user/sessions"
@@ -183,6 +184,7 @@ type supplierNewAPIGroupInfo struct {
 	Name           string
 	RateMultiplier float64
 	RawStatus      string
+	Description    string
 }
 
 func NewSupplierNewAPIClient(httpClient *http.Client, tokenCache SupplierProviderTokenCache, turnstileSolver SupplierTurnstileSolver) *SupplierNewAPIClient {
@@ -297,6 +299,19 @@ func (c *SupplierNewAPIClient) FetchGroups(ctx context.Context, provider *Suppli
 		}
 		groups, parseErr := parseSupplierNewAPIGroups(raw)
 		c.annotateEndpointParse(provider.ID, "groups", map[string]any{"count": len(groups)}, parseErr)
+		if parseErr == nil {
+			// 管理员渠道接口能反推「分组→平台」，但普通用户账号或老版本可能无权限；
+			// 失败只降级为空平台，不影响分组同步与 desc 解析。
+			if platforms, channelErr := c.FetchChannelGroupPlatforms(ctx, provider, password); channelErr == nil {
+				for i := range groups {
+					if platform := platforms[groups[i].Name]; platform != "" {
+						groups[i].Platform = platform
+					}
+				}
+			} else {
+				logger.LegacyPrintf("supplier_newapi_client", "channel platform inference skipped provider_id=%d reason=%s", provider.ID, supplierSub2APIErrorText(channelErr))
+			}
+		}
 		return groups, parseErr
 	}
 	if supplierNewAPIAuthFailure(0, nil, lastErr) {
@@ -1672,6 +1687,7 @@ func parseSupplierNewAPIGroups(payload []byte) ([]SupplierProviderRemoteGroup, e
 			Name:           group.Name,
 			RateMultiplier: group.RateMultiplier,
 			RawStatus:      group.RawStatus,
+			Description:    group.Description,
 		})
 	}
 	return out, nil
@@ -1685,6 +1701,7 @@ func supplierNewAPIGroupIndexes(payload []byte) ([]supplierNewAPIGroupInfo, map[
 			Ratio  supplierNewAPIGroupRatio `json:"ratio"`
 			ID     any                      `json:"id"`
 			Status any                      `json:"status"`
+			Desc   any                      `json:"desc"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(payload, &groupsResp); err != nil {
@@ -1718,6 +1735,7 @@ func supplierNewAPIGroupIndexes(payload []byte) ([]supplierNewAPIGroupInfo, map[
 			Name:           strings.TrimSpace(name),
 			RateMultiplier: item.Ratio.value,
 			RawStatus:      rawStatus,
+			Description:    jsonString(item.Desc),
 		}
 		groups = append(groups, group)
 		byName[group.Name] = group

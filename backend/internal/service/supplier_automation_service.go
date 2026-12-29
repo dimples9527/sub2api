@@ -84,6 +84,8 @@ type SupplierAutomationConfig struct {
 	AccountHealthGuardAccountSchedulingChange  map[int64]bool    `json:"account_health_guard_account_scheduling_change"`
 	// 全局「修改调度」开关（缺省 nil = 允许，与升级前一致）；账号级映射可覆盖它。
 	AccountHealthGuardSchedulingChangeEnabled *bool `json:"account_health_guard_scheduling_change_enabled"`
+	// 异常状态自动恢复（缺省 true）：健康守护对 status=error 的检查账号也做连接测试，成功则恢复。
+	AccountHealthGuardAutoRecoverError *bool `json:"account_health_guard_auto_recover_error"`
 	// 账号级阈值覆盖，未列出的账号沿用上面的全局阈值。
 	AccountHealthGuardAccountFailureThresholds  map[int64]int `json:"account_health_guard_account_failure_thresholds"`
 	AccountHealthGuardAccountSlowThresholds     map[int64]int `json:"account_health_guard_account_slow_thresholds"`
@@ -791,6 +793,7 @@ func (s *SupplierAutomationService) executeTask(ctx context.Context, task *Suppl
 			AccountIntervals:                   task.Config.AccountHealthGuardAccountIntervals,
 			AccountSchedulingChange:            task.Config.AccountHealthGuardAccountSchedulingChange,
 			SchedulingChangeEnabled:            task.Config.AccountHealthGuardSchedulingChangeEnabled,
+			AutoRecoverError:                   task.Config.AccountHealthGuardAutoRecoverError,
 			AccountFailureThresholds:           task.Config.AccountHealthGuardAccountFailureThresholds,
 			AccountSlowThresholds:              task.Config.AccountHealthGuardAccountSlowThresholds,
 			AccountRecoveryThresholds:          task.Config.AccountHealthGuardAccountRecoveryThresholds,

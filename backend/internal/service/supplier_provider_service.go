@@ -29,6 +29,9 @@ var (
 	// 上游会话清理相关错误：前者表示本地没有可用会话（需先登录），后者表示上游未提供会话管理接口。
 	ErrSupplierProviderUpstreamSessionUnavailable = infraerrors.BadRequest("SUPPLIER_PROVIDER_UPSTREAM_SESSION_UNAVAILABLE", "upstream login session is unavailable, please sign in again")
 	ErrSupplierProviderUpstreamSessionUnsupported = infraerrors.BadRequest("SUPPLIER_PROVIDER_UPSTREAM_SESSION_UNSUPPORTED", "upstream does not support login session management")
+
+	// 一键创建本地账号时，上游若未提供 API Key 明文则该类供应商不支持自动建号。
+	ErrSupplierProviderAccountSecretsUnsupported = infraerrors.BadRequest("SUPPLIER_PROVIDER_ACCOUNT_SECRETS_UNSUPPORTED", "当前供应商类型不支持读取上游 API Key 明文，请手动创建本地账号后绑定")
 )
 
 var supplierProviderCodePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
