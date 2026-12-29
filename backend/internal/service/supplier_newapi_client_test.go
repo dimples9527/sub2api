@@ -1346,6 +1346,93 @@ func TestSupplierNewAPIClientAddsDefaultPaginationToAccountsURL(t *testing.T) {
 	require.Equal(t, "key-1", accounts[0].Name)
 }
 
+func TestSupplierNewAPIClientKeepsAccountsWithUnmatchedGroups(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/user/login":
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "abc"})
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":42}}`))
+		case "/api/token/":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"items":[
+				{"id":201,"name":"vip-key","group":"VIP","status":1},
+				{"id":202,"name":"archive-key","group":"Archive","status":1},
+				{"id":203,"name":"unknown-group-key","group":" Unknown  Group ","status":1},
+				{"id":204,"name":"ungrouped-key","group":"","status":1}
+			]}}`))
+		case "/api/group/":
+			_, _ = w.Write([]byte(`{"success":true,"data":{
+				"VIP":{"id":7,"ratio":"3.25"},
+				"Archive":{"id":9,"ratio":1.0,"status":"disabled"}
+			}}`))
+		case "/api/channel/":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"items":[],"total":0}}`))
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	provider := &SupplierProvider{
+		ID:             42,
+		Code:           "supplier-newapi-unmatched-group",
+		ProviderType:   "newapi",
+		BaseURL:        server.URL,
+		LoginURL:       "/api/user/login",
+		APIKeysURL:     "/api/token/",
+		GroupsURL:      "/api/group/",
+		Username:       "root",
+		NewAPIAuthMode: SupplierNewAPIAuthModeCookieSession,
+	}
+	client := NewSupplierNewAPIClient(server.Client(), nil, nil)
+
+	accounts, err := client.FetchAccounts(context.Background(), provider, "secret")
+	require.NoError(t, err)
+	// 分组被停用、未知或为空时也不能丢密钥，否则会被 ReplaceAccounts 误判成上游已删除。
+	require.Equal(t, []SupplierProviderRemoteAccount{{
+		Key:            "201",
+		Name:           "vip-key",
+		Status:         "active",
+		GroupKey:       "7",
+		GroupName:      "VIP",
+		RateMultiplier: 3.25,
+		RawStatus:      "1",
+	}, {
+		Key:            "202",
+		Name:           "archive-key",
+		Status:         "active",
+		GroupKey:       "archive",
+		GroupName:      "Archive",
+		RateMultiplier: 0,
+		RawStatus:      "1",
+	}, {
+		Key:            "203",
+		Name:           "unknown-group-key",
+		Status:         "active",
+		GroupKey:       "unknown group",
+		GroupName:      "Unknown  Group",
+		RateMultiplier: 0,
+		RawStatus:      "1",
+	}, {
+		Key:            "204",
+		Name:           "ungrouped-key",
+		Status:         "active",
+		GroupKey:       "",
+		GroupName:      "",
+		RateMultiplier: 0,
+		RawStatus:      "1",
+	}}, accounts)
+
+	// 停用分组仍不进入分组列表（分组列表口径不变）。
+	groups, err := client.FetchGroups(context.Background(), provider, "secret")
+	require.NoError(t, err)
+	require.Equal(t, []SupplierProviderRemoteGroup{{
+		Key:            "7",
+		Name:           "VIP",
+		RateMultiplier: 3.25,
+	}}, groups)
+}
+
 func TestSupplierNewAPISafeLogPathKeepsPaginationAndRedactsOtherQuery(t *testing.T) {
 	require.Equal(t, "/api/token/?p=1&size=10", supplierNewAPISafeLogPath("/api/token/?p=1&size=10"))
 	require.Equal(t, "/api/token/?p=1&size=10&[redacted]", supplierNewAPISafeLogPath("/api/token/?turnstile=secret&p=1&size=10"))

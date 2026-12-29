@@ -1643,6 +1643,8 @@ func parseSupplierNewAPIAccounts(keysPayload, groupsPayload []byte) ([]SupplierP
 		return nil, err
 	}
 	out := make([]SupplierProviderRemoteAccount, 0, len(keysResp.Data.Items))
+	unmatchedGroupCount := 0
+	unmatchedGroupSamples := make([]string, 0, 5)
 	for _, item := range keysResp.Data.Items {
 		name := strings.TrimSpace(item.Name)
 		groupName := strings.TrimSpace(item.Group)
@@ -1654,7 +1656,14 @@ func parseSupplierNewAPIAccounts(keysPayload, groupsPayload []byte) ([]SupplierP
 			group, ok = byName[normalizeSupplierNewAPIGroupName(groupName)]
 		}
 		if !ok {
-			continue
+			// 密钥所属分组不在可用分组索引里（分组被停用、倍率异常或上游未返回该分组）时不能直接丢弃，
+			// 否则 ReplaceAccounts 会把这条密钥当成「上游已删除」标为 inactive，密钥永远同步不进来。
+			// 用归一化组名兜底分组键（与分组缺少上游 id 时的键口径一致），倍率未知按 0 记录。
+			group.Key = normalizeSupplierNewAPIGroupName(groupName)
+			unmatchedGroupCount++
+			if len(unmatchedGroupSamples) < 5 {
+				unmatchedGroupSamples = append(unmatchedGroupSamples, groupName)
+			}
 		}
 		rawStatus := jsonString(item.Status)
 		status := normalizeSupplierNewAPIKeyStatus(item.Status)
@@ -1671,6 +1680,9 @@ func parseSupplierNewAPIAccounts(keysPayload, groupsPayload []byte) ([]SupplierP
 			RateMultiplier: group.RateMultiplier,
 			RawStatus:      rawStatus,
 		})
+	}
+	if unmatchedGroupCount > 0 {
+		logger.LegacyPrintf("supplier_newapi_client", "accounts kept with unmatched group count=%d samples=%v", unmatchedGroupCount, unmatchedGroupSamples)
 	}
 	return out, nil
 }
