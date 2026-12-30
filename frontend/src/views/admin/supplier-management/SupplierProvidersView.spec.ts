@@ -1272,6 +1272,10 @@ describe('SupplierProvidersView payload normalization', () => {
     // 上游原始成本与本地成本是两个口径，卡上必须各显各的数（都取 today 的对应字段）
     expect(wrapper.get('[data-test="supplier-cost-upstream-today"]').text()).toContain('今日上游总成本')
     expect(wrapper.get('[data-test="supplier-cost-upstream-today"]').text()).toContain('72.5')
+    // 今日收益 = 本地成本 − 上游成本（52.2 − 72.5 = -20.3），倒亏时标红。
+    expect(wrapper.get('[data-test="supplier-profit-today"]').text()).toContain('今日收益')
+    expect(wrapper.get('[data-test="supplier-profit-today"]').text()).toContain('-¥ 20.3')
+    expect(wrapper.get('[data-test="supplier-profit-today"]').classes()).toContain('is-loss')
     expect(wrapper.get('[data-test="supplier-balance-previous"]').text()).toContain('历史总余额')
     expect(wrapper.get('[data-test="supplier-balance-previous"]').text()).toContain('140')
     expect(wrapper.get('[data-test="supplier-cost-history"]').text()).toContain('历史总成本')
@@ -1284,6 +1288,21 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(supplierProvidersSource).toContain('to="/admin/supplier-management/cost-attribution"')
     expect(supplierProvidersSource).toContain('getBalanceSummary')
     expect(supplierProvidersSource).toContain('loadBalanceSummary')
+  })
+
+  it('marks today profit as gain when local cost exceeds upstream cost', async () => {
+    providerViewMocks.getBalanceSummary.mockResolvedValue({
+      latest_date: '2026-08-14',
+      today: { date: '2026-08-14', balance: 170, local_cost: 90, upstream_cost: 72.5 },
+      previous: { date: '2026-08-13', balance: 140, local_cost: 48, upstream_cost: 58 },
+      history: { first_date: '2026-08-01', days: 14, total_balance: 2400, total_cost: 620 },
+    })
+    const wrapper = await mountSupplierProviders()
+
+    const card = wrapper.get('[data-test="supplier-profit-today"]')
+    expect(card.classes()).toContain('is-profit')
+    expect(card.text()).toContain('+¥ 17.5')
+    wrapper.unmount()
   })
 
   it('opens summary detail dialogs from balance, cost and attribution cards', async () => {
@@ -1302,6 +1321,30 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(providerViewMocks.listCostTrends).toHaveBeenLastCalledWith({
       start_date: '2026-08-14',
       end_date: '2026-08-14',
+    })
+
+    await wrapper.get('[data-test="supplier-profit-today"]').trigger('click')
+    await flushPromises()
+    dialog = wrapper.get('[data-test="base-dialog-stub"]')
+    expect(dialog.text()).toContain('今日收益明细')
+    expect(dialog.text()).toContain('收益')
+    expect(dialog.text()).toContain('Alpha')
+    expect(dialog.text()).toContain('-¥ 40')
+    // 收益明细额外拉取以最近统计日为终点的近 30 天按天数据画历史收益曲线。
+    expect(providerViewMocks.listCostTrends).toHaveBeenCalledWith({
+      start_date: '2026-07-16',
+      end_date: '2026-08-14',
+    })
+    const profitHistory = wrapper.get('[data-test="supplier-profit-history"]')
+    expect(profitHistory.text()).toContain('近 30 天收益走势')
+    expect(profitHistory.text()).toContain('累计 -¥ 3')
+    expect(profitHistory.text()).toContain('盈利 0 天')
+    expect(profitHistory.text()).toContain('倒亏 2 天')
+    expect(profitHistory.find('[data-test="supplier-profit-history-chart"]').exists()).toBe(true)
+    const profitChart = wrapper.getComponent({ name: 'Line' })
+    expect(profitChart.props('data')).toMatchObject({
+      labels: ['7/16', '7/17'],
+      datasets: [{ label: '每日收益', data: [-2, -1] }],
     })
 
     await wrapper.get('[data-test="supplier-attribution-extra"]').trigger('click')

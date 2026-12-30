@@ -129,6 +129,19 @@
             <strong class="sp-balance-summary-value">{{ currency(balanceSummary.today.upstream_cost) }}</strong>
             <small class="sp-balance-summary-foot">最近统计日 {{ balanceSummary.today.date || '—' }} · 上游原始上报，缺失回退生效成本</small>
           </button>
+          <!-- 今日收益与账号成本页同一口径：本地成本（用户扣费）− 上游成本，正数为盈利、负数为倒亏。 -->
+          <button
+              class="sp-balance-summary-card profit sp-summary-card-clickable"
+              :class="{ 'is-profit': todayProfit > 0, 'is-loss': todayProfit < 0 }"
+              type="button"
+              data-test="supplier-profit-today"
+              title="查看今日收益按供应商明细"
+              @click="openSummaryDetail('profit-today')"
+            >
+            <span class="sp-balance-summary-label">今日收益</span>
+            <strong class="sp-balance-summary-value">{{ signedCurrency(todayProfit) }}</strong>
+            <small class="sp-balance-summary-foot">最近统计日 {{ balanceSummary.today.date || '—' }} · 本地成本 − 上游总成本</small>
+          </button>
           <button
               class="sp-balance-summary-card history-balance sp-summary-card-clickable"
               type="button"
@@ -1356,6 +1369,21 @@
       :note="summaryDetail.note"
       @close="summaryDetail.visible = false"
     />
+
+    <SupplierProfitDetailDialog
+      :show="profitDetail.visible"
+      :title="profitDetail.title"
+      :subtitle="profitDetail.subtitle"
+      :stats="profitDetail.stats"
+      :columns="profitDetail.columns"
+      :rows="profitDetail.rows"
+      :loading="profitDetail.loading"
+      :empty-text="profitDetail.emptyText"
+      :note="profitDetail.note"
+      :history-points="profitDetail.historyPoints"
+      :history-loading="profitDetail.historyLoading"
+      @close="profitDetail.visible = false"
+    />
   </SupplierModuleLayout>
 </template>
 
@@ -1378,7 +1406,7 @@ import {
 } from 'chart.js'
 import { Bar, Line } from 'vue-chartjs'
 import AdminSectionTabs from '@/components/admin/AdminSectionTabs.vue'
-import { SupplierDrawer, SupplierModuleLayout, SupplierRechargeHistoryDialog, SupplierSummaryDetailDialog } from '@/components/admin/supplier-management'
+import { SupplierDrawer, SupplierModuleLayout, SupplierProfitDetailDialog, SupplierRechargeHistoryDialog, SupplierSummaryDetailDialog } from '@/components/admin/supplier-management'
 import { supplierProviderTabs } from '@/components/admin/supplier-management/supplierSectionTabs'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -1397,6 +1425,7 @@ import {
   costAttributionReasonTone,
 } from '@/views/admin/supplier-management/costAttributionPresentation'
 import type { SummaryDetailRow, SummaryDetailStat } from '@/components/admin/supplier-management/SupplierSummaryDetailDialog.vue'
+import type { ProfitHistoryPoint } from '@/components/admin/supplier-management/SupplierProfitDetailDialog.vue'
 import { useAppStore } from '@/stores/app'
 import type { Column } from '@/components/common/types'
 
@@ -1519,6 +1548,18 @@ function createDefaultCostTrendRange() {
   }
 }
 
+// 以指定统计日为终点向前取 days 天（含终点），用于让收益历史曲线与汇总卡的最近统计日对齐。
+function costTrendRangeEndingAt(endDate: string, days: number) {
+  const [year, month, day] = endDate.split('-').map(Number)
+  const end = new Date(year, (month || 1) - 1, day || 1)
+  const start = new Date(end)
+  start.setDate(end.getDate() - (days - 1))
+  return {
+    start_date: formatLocalDate(start),
+    end_date: formatLocalDate(end),
+  }
+}
+
 const providers = ref<SupplierProvider[]>([])
 const route = useRoute()
 const providerTypes = ref<SupplierProviderType[]>([])
@@ -1535,6 +1576,12 @@ const costBreakdownLoading = ref(false)
 const costDialogVisible = ref(false)
 const balanceSummary = ref<SupplierProviderBalanceSummary | null>(null)
 const balanceSummaryLoading = ref(false)
+// 今日收益 = 今日总成本（本地成本）− 今日上游总成本，与账号成本页的收益口径一致。
+const todayProfit = computed(() => {
+  const today = balanceSummary.value?.today
+  if (!today) return 0
+  return numericValue(today.local_cost) - numericValue(today.upstream_cost)
+})
 const costAttributionSummary = ref<SupplierAccountCostAttributionSummary | null>(null)
 const costAttributionDate = ref('')
 const costAttributionLoading = ref(false)
@@ -1543,6 +1590,7 @@ type SummaryDetailKey =
   | 'balance-today'
   | 'cost-today'
   | 'upstream-today'
+  | 'profit-today'
   | 'balance-previous'
   | 'cost-previous'
   | 'attribution-upstream'
@@ -1600,6 +1648,20 @@ const summaryDetail = reactive({
   rows: [] as SummaryDetailRow[],
   emptyText: '',
   note: '',
+})
+
+const profitDetail = reactive({
+  visible: false,
+  loading: false,
+  title: '今日收益明细',
+  subtitle: '',
+  stats: [] as SummaryDetailStat[],
+  columns: [] as Column[],
+  rows: [] as SummaryDetailRow[],
+  emptyText: '',
+  note: '',
+  historyPoints: [] as ProfitHistoryPoint[],
+  historyLoading: false,
 })
 
 function formatMultiplier(value?: number | null): string {
@@ -1763,6 +1825,96 @@ async function buildCostDetail(previous: boolean, upstreamOnly: boolean) {
     summaryDetail.note = '本地成本取用户扣费口径（与成本分析弹窗一致）；上游成本与生效成本为供应商成本核算结果。'
   }
   summaryDetail.rows = rows
+}
+
+async function openProfitDetail() {
+  const summary = balanceSummary.value
+  const today = summary?.today
+  const date = today?.date || todayDateText()
+  profitDetail.visible = true
+  profitDetail.loading = true
+  profitDetail.historyLoading = true
+  profitDetail.title = '今日收益明细'
+  profitDetail.subtitle = `统计日期 ${date}，按供应商收益（本地成本 − 上游成本）从高到低排列`
+  profitDetail.stats = []
+  profitDetail.columns = []
+  profitDetail.rows = []
+  profitDetail.emptyText = ''
+  profitDetail.note = ''
+  profitDetail.historyPoints = []
+  try {
+    // 当日明细取单日拆分；历史曲线取以最近统计日为终点的近 30 天按天汇总，口径均为本地成本 − 上游成本。
+    const historyRange = costTrendRangeEndingAt(date, 30)
+    const [breakdown, trend] = await Promise.all([
+      fetchDayBreakdown(date),
+      supplierProvidersAPI.listCostTrends(historyRange),
+    ])
+    const providerProfit = (item: SupplierProviderCostBreakdown) =>
+      numericValue(item.local_cost) - numericValue(item.upstream_cost)
+    const totalLocal = breakdown.reduce((sum, item) => sum + numericValue(item.local_cost), 0)
+    const totalUpstream = breakdown.reduce((sum, item) => sum + numericValue(item.upstream_cost), 0)
+    const dayLocal = today ? numericValue(today.local_cost) : totalLocal
+    const dayUpstream = today ? numericValue(today.upstream_cost) : totalUpstream
+    const dayProfit = dayLocal - dayUpstream
+    profitDetail.stats = [
+      { label: '今日收益', value: signedCurrency(dayProfit), tone: dayProfit > 0 ? 'ok' : dayProfit < 0 ? 'danger' : undefined },
+      { label: '本地成本合计', value: currency(dayLocal) },
+      { label: '上游成本合计', value: currency(dayUpstream) },
+      { label: '涉及供应商', value: `${breakdown.length} 家` },
+    ]
+    profitDetail.columns = [
+      { key: 'provider', label: '供应商', class: 'min-w-44' },
+      { key: 'local_cost', label: '本地成本', class: 'text-right tabular-col min-w-28' },
+      { key: 'upstream_cost', label: '上游成本', class: 'text-right tabular-col min-w-36' },
+      { key: 'profit', label: '收益', class: 'text-right tabular-col min-w-28' },
+    ]
+    profitDetail.rows = [...breakdown]
+      .sort((a, b) => providerProfit(b) - providerProfit(a))
+      .map<SummaryDetailRow>(item => {
+        const profit = providerProfit(item)
+        return {
+          key: `provider-${item.provider_id}`,
+          cells: {
+            provider: { text: item.provider_name, sub: item.provider_type },
+            local_cost: { text: currency(numericValue(item.local_cost)) },
+            upstream_cost: {
+              text: currency(numericValue(item.upstream_cost)),
+              tone: item.cost_warning ? 'warn' : undefined,
+              sub: item.cost_warning || undefined,
+            },
+            profit: {
+              text: signedCurrency(profit),
+              tone: profit > 0 ? 'ok' : profit < 0 ? 'danger' : undefined,
+            },
+          },
+        }
+      })
+    profitDetail.emptyText = '当前日期没有供应商收益数据'
+    profitDetail.note = '收益 = 本地成本（用户扣费口径）− 上游成本；正数为盈利，负数为倒亏。'
+    const trendPoints = Array.isArray(trend?.points) ? trend.points : []
+    const hasHistoryData = trendPoints.some(point =>
+      numericValue(point.local_cost) > 0 || numericValue(point.upstream_cost) > 0)
+    profitDetail.historyPoints = hasHistoryData
+      ? trendPoints.map<ProfitHistoryPoint>(point => {
+          const localCost = numericValue(point.local_cost)
+          const upstreamCost = numericValue(point.upstream_cost)
+          return {
+            date: point.date,
+            profit: localCost - upstreamCost,
+            local_cost: localCost,
+            upstream_cost: upstreamCost,
+          }
+        })
+      : []
+  } catch (err) {
+    profitDetail.rows = []
+    profitDetail.emptyText = '加载明细失败'
+    profitDetail.historyPoints = []
+    appStore.showError(errorMessage(err, '加载明细失败'))
+  } finally {
+    profitDetail.loading = false
+    profitDetail.historyLoading = false
+  }
 }
 
 async function buildAttributionDetail(key: SummaryDetailKey) {
@@ -1950,6 +2102,12 @@ function resetSummaryDetailState() {
 }
 
 async function openSummaryDetail(key: SummaryDetailKey) {
+  if (key === 'profit-today') {
+    summaryDetail.visible = false
+    await openProfitDetail()
+    return
+  }
+  profitDetail.visible = false
   summaryDetail.visible = true
   summaryDetail.loading = true
   resetSummaryDetailState()
@@ -3912,6 +4070,14 @@ function currency(value: number): string {
   return `¥ ${numericValue(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
 }
 
+function signedCurrency(value: number): string {
+  const amount = numericValue(value)
+  const text = currency(Math.abs(amount))
+  if (amount > 0) return `+${text}`
+  if (amount < 0) return `-${text}`
+  return text
+}
+
 function formatSummaryCount(value: number): string {
   return numericValue(value).toLocaleString('zh-CN')
 }
@@ -4361,7 +4527,7 @@ function errorMessage(err: unknown, fallback: string): string {
 
 .sp-balance-summary-grid {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(11, minmax(0, 1fr));
   gap: 0.45rem;
 }
 
@@ -4415,6 +4581,9 @@ function errorMessage(err: unknown, fallback: string): string {
 .sp-balance-summary-card.balance { --sp-card-accent: var(--sp-green, #16a34a); }
 .sp-balance-summary-card.cost { --sp-card-accent: var(--sp-amber, #d97706); }
 .sp-balance-summary-card.upstream-cost { --sp-card-accent: var(--sp-orange, #ea580c); }
+.sp-balance-summary-card.profit { --sp-card-accent: var(--sp-blue, #3b82f6); }
+.sp-balance-summary-card.profit.is-profit { --sp-card-accent: var(--sp-green, #16a34a); }
+.sp-balance-summary-card.profit.is-loss { --sp-card-accent: var(--sp-red, #dc2626); }
 .sp-balance-summary-card.history-balance { --sp-card-accent: var(--sp-cyan, #3b82f6); }
 .sp-balance-summary-card.history-cost { --sp-card-accent: var(--sp-violet, #7c3aed); }
 .sp-balance-summary-card.attribution-upstream { --sp-card-accent: var(--sp-orange, #ea580c); }
@@ -4539,7 +4708,7 @@ function errorMessage(err: unknown, fallback: string): string {
 
 @media (max-width: 1360px) {
   .sp-balance-summary-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
