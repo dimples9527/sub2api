@@ -967,6 +967,7 @@ var ProviderSet = wire.NewSet(
 	NewPasskeyService,
 	NewUserService,
 	NewCheckInService,
+	FeedbackWiringSet,
 	LeaderboardWiringSet,
 	QQBotCheckInServiceProviderSet,
 	NewMCPOAuthService,

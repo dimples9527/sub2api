@@ -253,6 +253,7 @@ import { leaderboardAdminNavGroup, leaderboardUserNavItem } from '@/features/lea
 import { checkInAdminNavGroup, checkInUserNavItem } from '@/features/check-in/nav'
 import { modelDegradationUserNavItem } from '@/features/model-degradation/nav'
 import { modelMonitorAdminNavGroup, modelMonitorUserNavItem } from '@/features/model-monitor/nav'
+import { feedbackAdminNavItem, feedbackUserNavItem } from '@/features/feedback/navigation'
 import { modelSquareConfigNavItem, modelSquareUserNavItem } from '@/views/admin/model-square/navigation'
 import { supplierManagementNavGroup } from '@/views/admin/supplier-management/navigation'
 import { upstreamManagementNavGroup } from '@/views/admin/upstream-management/navigation'
@@ -697,6 +698,7 @@ function buildSelfNavItems(options: {
     checkInUserNavItem(t),
     leaderboardUserNavItem(t, flagLeaderboardAccess),
     { path: '/theme', label: t('nav.themeWorkshop'), icon: ThemeIcon },
+    feedbackUserNavItem(t),
     { path: '/help', label: t('nav.helpCenter'), icon: DocsIcon },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
@@ -778,6 +780,7 @@ const adminNavItems = computed((): NavItem[] => {
     checkInAdminNavGroup(t),
     leaderboardAdminNavGroup(t),
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
+    feedbackAdminNavItem(t),
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
     {
       path: '/admin/security-audit',

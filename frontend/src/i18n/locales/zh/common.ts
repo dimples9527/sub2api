@@ -173,6 +173,7 @@ export default {
     affiliate: '邀请返利',
     checkIn: '签到中心',
     themeWorkshop: '主题工坊',
+    feedback: '意见反馈',
     affiliateManagement: '邀请返利',
     affiliateInviteRecords: '邀请记录',
     affiliateRebateRecords: '返利记录',

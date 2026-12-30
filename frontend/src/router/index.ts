@@ -320,6 +320,17 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/feedback',
+    name: 'Feedback',
+    component: () => import('@/features/feedback/FeedbackView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Feedback',
+      titleKey: 'nav.feedback'
+    }
+  },
+  {
     path: '/available-channels',
     name: 'UserAvailableChannels',
     component: () => import('@/views/user/AvailableChannelsView.vue'),
@@ -953,6 +964,17 @@ const routes: RouteRecordRaw[] = [
       title: 'Announcements',
       titleKey: 'admin.announcements.title',
       descriptionKey: 'admin.announcements.description'
+    }
+  },
+  {
+    path: '/admin/feedback',
+    name: 'AdminFeedback',
+    component: () => import('@/features/feedback/AdminFeedbackView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Feedback',
+      titleKey: 'nav.feedback'
     }
   },
   {
