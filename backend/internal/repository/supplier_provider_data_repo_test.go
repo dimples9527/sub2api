@@ -1418,7 +1418,7 @@ func TestSupplierProviderGroupBaseWhereIncludesPlatform(t *testing.T) {
 	require.Contains(t, where, "g.provider_id = $1")
 	require.Contains(t, where, "g.active = $2")
 	require.Contains(t, where, "(g.name ILIKE $3 OR g.upstream_group_key ILIKE $3)")
-	require.Contains(t, where, "COALESCE(NULLIF(group_platform_override.actual_platform, ''), NULLIF(g.platform, ''), NULLIF(lg.platform, '')) = $4")
+	require.Contains(t, where, "COALESCE(NULLIF(group_platform_override.actual_platform, ''), NULLIF(g.platform, ''), NULLIF(lg.platform, ''), '') = $4")
 	require.Equal(t, []any{int64(42), active, "%vip%", "openai"}, args)
 }
 
@@ -1648,7 +1648,7 @@ func TestSupplierProviderDataRepositoryListGroupsKeepsSummaryOutsideStatusFilter
 	active := true
 	now := time.Date(2026, 7, 20, 10, 0, 0, 0, time.UTC)
 
-	mock.ExpectQuery(`(?s)COUNT\(\*\) FILTER \(WHERE active = TRUE\) AS group_count.*WHERE .*COALESCE\(NULLIF\(group_platform_override\.actual_platform, ''\), NULLIF\(g\.platform, ''\), NULLIF\(lg\.platform, ''\)\) = \$2`).
+	mock.ExpectQuery(`(?s)COUNT\(\*\) FILTER \(WHERE active = TRUE\) AS group_count.*WHERE .*COALESCE\(NULLIF\(group_platform_override\.actual_platform, ''\), NULLIF\(g\.platform, ''\), NULLIF\(lg\.platform, ''\), ''\) = \$2`).
 		WithArgs(int64(42), "openai").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"group_count", "account_count", "linked_group_count", "unlinked_group_count", "rate_risk_count",

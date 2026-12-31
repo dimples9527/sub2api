@@ -19,7 +19,7 @@ type supplierProviderDataRepository struct {
 
 // supplierProviderGroupEffectivePlatformExpr 是上游分组展示平台的统一口径：
 // 人工业务平台覆盖 > 上游返回的平台 > 本地映射分组的平台。
-const supplierProviderGroupEffectivePlatformExpr = "COALESCE(NULLIF(group_platform_override.actual_platform, ''), NULLIF(g.platform, ''), NULLIF(lg.platform, ''))"
+const supplierProviderGroupEffectivePlatformExpr = "COALESCE(NULLIF(group_platform_override.actual_platform, ''), NULLIF(g.platform, ''), NULLIF(lg.platform, ''), '')"
 
 func NewSupplierProviderDataRepository(db *sql.DB) service.SupplierProviderDataRepository {
 	return &supplierProviderDataRepository{db: db}

@@ -1705,46 +1705,109 @@
 
     <BaseDialog
       :show="showRemarkBatchResultDialog"
-      title="批量同步备注结果"
+      :title="remarkBatchSubmitting ? '正在批量同步备注' : '批量同步备注结果'"
       width="wide"
-      @close="showRemarkBatchResultDialog = false"
+      @close="closeRemarkBatchResultDialog"
     >
-      <div class="sp-account-remark-batch-dialog" data-test="supplier-account-batch-sync-remarks-result">
-        <div class="sp-account-sync-metrics">
-          <div class="sp-account-sync-metric">
-            <span>共处理</span>
-            <strong>{{ remarkBatchResult?.total ?? 0 }}</strong>
+      <div
+        class="sp-account-remark-batch-dialog"
+        :data-test="remarkBatchSubmitting ? 'supplier-account-batch-sync-remarks-progress' : 'supplier-account-batch-sync-remarks-result'"
+      >
+        <div v-if="remarkBatchSubmitting" class="sp-account-remark-batch-progress">
+          <div class="sp-account-remark-batch-progress-head">
+            <span>正在同步上游分组备注到本地账号…</span>
+            <strong>{{ remarkBatchProgress.done }} / {{ remarkBatchProgress.total }}</strong>
           </div>
-          <div class="sp-account-sync-metric syncable">
-            <span>已同步</span>
-            <strong>{{ remarkBatchResult?.synced ?? 0 }}</strong>
-          </div>
-          <div class="sp-account-sync-metric skipped">
-            <span>已跳过</span>
-            <strong>{{ remarkBatchResult?.skipped ?? 0 }}</strong>
-          </div>
-          <div class="sp-account-sync-metric failed">
-            <span>失败</span>
-            <strong>{{ remarkBatchResult?.failed ?? 0 }}</strong>
-          </div>
-        </div>
-        <p class="sp-account-sync-note">
-          只同步上游分组描述到本地账号备注；未匹配本地账号或上游描述为空的行自动跳过，单条失败不影响其余账号。
-        </p>
-        <ul v-if="remarkBatchResult?.items.length" class="sp-account-remark-batch-list">
-          <li
-            v-for="item in remarkBatchResult.items"
-            :key="`remark-batch-${item.account_id}`"
-            :class="['sp-account-remark-batch-item', item.status]"
-            :data-test="`supplier-account-batch-sync-remarks-item-${item.account_id}`"
+          <div
+            class="sp-account-remark-batch-progress-track"
+            role="progressbar"
+            aria-label="批量同步备注进度"
+            :aria-valuenow="remarkBatchProgress.done"
+            aria-valuemin="0"
+            :aria-valuemax="remarkBatchProgress.total"
           >
-            <strong>{{ batchRemarkAccountLabel(item) }}</strong>
-            <span>{{ item.message }}</span>
-          </li>
-        </ul>
+            <div
+              class="sp-account-remark-batch-progress-fill"
+              :style="{ width: `${remarkBatchProgress.percent}%` }"
+            ></div>
+          </div>
+          <p class="sp-account-sync-note">
+            当前处理：{{ remarkBatchProgress.currentLabel || '—' }}；单条失败或没有备注不会中断整批。
+          </p>
+        </div>
+        <template v-else>
+          <div class="sp-account-sync-metrics">
+            <div class="sp-account-sync-metric">
+              <span>共处理</span>
+              <strong>{{ remarkBatchResult?.total ?? 0 }}</strong>
+            </div>
+            <div class="sp-account-sync-metric syncable">
+              <span>已同步</span>
+              <strong>{{ remarkBatchResult?.synced ?? 0 }}</strong>
+            </div>
+            <div class="sp-account-sync-metric skipped">
+              <span>没有备注</span>
+              <strong>{{ remarkBatchResult?.skipped ?? 0 }}</strong>
+            </div>
+            <div class="sp-account-sync-metric failed">
+              <span>失败</span>
+              <strong>{{ remarkBatchResult?.failed ?? 0 }}</strong>
+            </div>
+          </div>
+          <p class="sp-account-sync-note">
+            只同步上游分组描述到本地账号备注；未匹配本地账号或上游描述为空归入「没有备注」，单条失败不影响其余账号。
+          </p>
+          <div class="sp-account-sync-mode-tabs" role="tablist" aria-label="同步结果分组">
+            <button
+              v-for="tab in remarkBatchTabs"
+              :key="tab.key"
+              class="sp-account-sync-mode-tab"
+              :class="{ active: remarkBatchTab === tab.key }"
+              type="button"
+              role="tab"
+              :aria-selected="remarkBatchTab === tab.key"
+              :data-test="`supplier-account-batch-sync-remarks-tab-${tab.key}`"
+              @click="remarkBatchTab = tab.key"
+            >
+              {{ tab.label }} {{ tab.count }}
+            </button>
+          </div>
+          <div v-if="remarkBatchGroups.length" class="sp-account-remark-batch-groups">
+            <section
+              v-for="group in remarkBatchGroups"
+              :key="`remark-batch-group-${group.providerId}`"
+              class="sp-account-remark-batch-group"
+              :data-test="`supplier-account-batch-sync-remarks-group-${group.providerId}`"
+            >
+              <header class="sp-account-remark-batch-group-head">
+                <strong>{{ group.providerName }}</strong>
+                <span>{{ group.items.length }} 个</span>
+              </header>
+              <ul class="sp-account-remark-batch-list">
+                <li
+                  v-for="item in group.items"
+                  :key="`remark-batch-${item.account_id}`"
+                  :class="['sp-account-remark-batch-item', item.status]"
+                  :data-test="`supplier-account-batch-sync-remarks-item-${item.account_id}`"
+                >
+                  <strong>{{ batchRemarkAccountLabel(item) }}</strong>
+                  <span>{{ item.message }}</span>
+                </li>
+              </ul>
+            </section>
+          </div>
+          <p v-else class="sp-account-sync-note">该结果分组下没有账号</p>
+        </template>
       </div>
       <template #footer>
-        <button class="sp-button primary" type="button" @click="showRemarkBatchResultDialog = false">完成</button>
+        <button
+          class="sp-button primary"
+          type="button"
+          :disabled="remarkBatchSubmitting"
+          @click="showRemarkBatchResultDialog = false"
+        >
+          {{ remarkBatchSubmitting ? '同步中…' : '完成' }}
+        </button>
       </template>
     </BaseDialog>
 
@@ -2412,7 +2475,6 @@ import {
   startSupplierAccountBatchTest,
   startSyncUpstreamModelsBatchJob,
   syncSupplierAccountRemark,
-  syncSupplierAccountRemarkBatch,
   updateSupplierAccountRemark,
   type SupplierAccountGroupBindItemResult,
   type SupplierAccountGroupBindResult,
@@ -4754,15 +4816,54 @@ async function syncAccountRemarkFromUpstream(account: SupplierProviderAccount) {
   }
 }
 
-// 批量同步备注：按勾选行逐条同步，未匹配本地账号或上游描述为空的行由后端跳过。
+// 批量同步备注：点击即弹窗并逐条调用行级同步，进度条按真实处理条数推进；
+// 单条未匹配或上游无描述归入「没有备注」，单条失败不中断整批。
 const remarkBatchSubmitting = ref(false)
 const showRemarkBatchResultDialog = ref(false)
 const remarkBatchResult = ref<SupplierAccountRemarkBatchSyncResult | null>(null)
+const remarkBatchTab = ref<'synced' | 'skipped' | 'failed'>('synced')
+const remarkBatchProgress = ref({ done: 0, total: 0, percent: 0, currentLabel: '' })
 
 const remarkBatchButtonHint = computed(() => {
   if (selectedAccounts.value.length === 0) return '先在上游账号表里勾选要同步备注的账号'
   return `同步已勾选的 ${selectedAccounts.value.length} 个上游账号的备注（未匹配本地账号的会自动跳过）`
 })
+
+const remarkBatchTabs = computed(() => {
+  const result = remarkBatchResult.value
+  const tabs: Array<{ key: 'synced' | 'skipped' | 'failed'; label: string; count: number }> = [
+    { key: 'synced', label: '已同步备注', count: result?.synced ?? 0 },
+    { key: 'skipped', label: '没有备注', count: result?.skipped ?? 0 },
+  ]
+  if ((result?.failed ?? 0) > 0) {
+    tabs.push({ key: 'failed', label: '失败', count: result?.failed ?? 0 })
+  }
+  return tabs
+})
+
+const remarkBatchGroups = computed(() => {
+  const items = (remarkBatchResult.value?.items || []).filter(item => item.status === remarkBatchTab.value)
+  const groups = new Map<number, {
+    providerId: number
+    providerName: string
+    items: SupplierAccountRemarkBatchSyncItem[]
+  }>()
+  for (const item of items) {
+    const account = accountSourceItems.value.find(row => row.id === item.account_id)
+    const providerId = account?.provider_id ?? 0
+    const providerName = account?.provider_name || '未知供应商'
+    if (!groups.has(providerId)) {
+      groups.set(providerId, { providerId, providerName, items: [] })
+    }
+    groups.get(providerId)!.items.push(item)
+  }
+  return [...groups.values()]
+})
+
+function closeRemarkBatchResultDialog() {
+  if (remarkBatchSubmitting.value) return
+  showRemarkBatchResultDialog.value = false
+}
 
 function batchRemarkAccountLabel(item: SupplierAccountRemarkBatchSyncItem): string {
   const account = accountSourceItems.value.find(row => row.id === item.account_id)
@@ -4771,20 +4872,48 @@ function batchRemarkAccountLabel(item: SupplierAccountRemarkBatchSyncItem): stri
 
 async function runBatchSyncRemark() {
   if (remarkBatchSubmitting.value || selectedAccounts.value.length === 0) return
+  const uniqueIDs = [...new Set(selectedAccounts.value.map(account => account.id))].slice(0, 200)
+  if (uniqueIDs.length === 0) return
+
   remarkBatchSubmitting.value = true
+  remarkBatchResult.value = null
+  remarkBatchTab.value = 'synced'
+  remarkBatchProgress.value = { done: 0, total: uniqueIDs.length, percent: 0, currentLabel: '' }
+  showRemarkBatchResultDialog.value = true
+
+  const items: SupplierAccountRemarkBatchSyncItem[] = []
   try {
-    const result = await syncSupplierAccountRemarkBatch(selectedAccounts.value.map(account => account.id))
+    for (const id of uniqueIDs) {
+      const account = accountSourceItems.value.find(row => row.id === id)
+      remarkBatchProgress.value.currentLabel = account ? batchBindSkipAccountLabel(account) : `上游账号 #${id}`
+      try {
+        items.push(await syncSupplierAccountRemark(id))
+      } catch (err) {
+        items.push({
+          account_id: id,
+          status: extractApiErrorCode(err) === 'SUPPLIER_ACCOUNT_UNMATCHED' ? 'skipped' : 'failed',
+          message: extractApiErrorMessage(err, '同步备注失败'),
+        })
+      }
+      remarkBatchProgress.value.done += 1
+      remarkBatchProgress.value.percent = Math.round((remarkBatchProgress.value.done / uniqueIDs.length) * 100)
+    }
+    const result: SupplierAccountRemarkBatchSyncResult = {
+      total: uniqueIDs.length,
+      synced: items.filter(item => item.status === 'synced').length,
+      skipped: items.filter(item => item.status === 'skipped').length,
+      failed: items.filter(item => item.status === 'failed').length,
+      items,
+    }
     remarkBatchResult.value = result
-    showRemarkBatchResultDialog.value = true
-    const summary = `批量同步备注完成：成功 ${result.synced} 个，跳过 ${result.skipped} 个，失败 ${result.failed} 个`
+    remarkBatchTab.value = result.synced > 0 ? 'synced' : result.skipped > 0 ? 'skipped' : 'failed'
+    const summary = `批量同步备注完成：成功 ${result.synced} 个，没有备注 ${result.skipped} 个，失败 ${result.failed} 个`
     if (result.failed > 0) {
       appStore.showError(summary)
     } else {
       appStore.showSuccess(summary)
     }
     await loadAccounts()
-  } catch (err) {
-    appStore.showError(extractApiErrorMessage(err, '批量同步备注失败'))
   } finally {
     remarkBatchSubmitting.value = false
   }
@@ -10289,14 +10418,77 @@ button.sp-guard-failure-hint:hover {
   gap: 0.75rem;
 }
 
+.sp-account-remark-batch-progress {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.sp-account-remark-batch-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--sp-text);
+  font-size: 0.875rem;
+}
+
+.sp-account-remark-batch-progress-head strong {
+  color: var(--sp-blue);
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-account-remark-batch-progress-track {
+  height: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--sp-line);
+  border-radius: 999px;
+  background: var(--sp-panel-2);
+}
+
+.sp-account-remark-batch-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sp-blue);
+  transition: width 180ms ease;
+}
+
+.sp-account-remark-batch-groups {
+  display: grid;
+  gap: 0.625rem;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.sp-account-remark-batch-group {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.sp-account-remark-batch-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--sp-line);
+}
+
+.sp-account-remark-batch-group-head strong {
+  color: var(--sp-text);
+  font-size: 0.8125rem;
+}
+
+.sp-account-remark-batch-group-head span {
+  color: var(--sp-muted);
+  font-size: 0.75rem;
+}
+
 .sp-account-remark-batch-list {
   display: grid;
   gap: 0.375rem;
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 18rem;
-  overflow-y: auto;
 }
 
 .sp-account-remark-batch-item {

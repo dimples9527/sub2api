@@ -38,6 +38,20 @@
     </section>
 
     <section class="mk-filter-toolbar" aria-label="上游分组筛选">
+      <div class="mk-provider-tags" role="group" aria-label="按供应商筛选">
+        <span class="mk-scope-label">供应商</span>
+        <button
+          v-for="option in providerOptions"
+          :key="option.value"
+          class="mk-provider-tag"
+          :class="{ active: providerID === option.value }"
+          type="button"
+          :data-test="`missing-key-provider-filter-${option.value}`"
+          @click="providerID = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
       <div class="mk-filter-fields">
         <div class="mk-filter-control" role="group" aria-labelledby="mk-search-label">
           <span id="mk-search-label" class="sr-only">搜索上游分组</span>
@@ -45,15 +59,6 @@
             v-model="search"
             class="w-full"
             placeholder="搜索上游分组名称或 Key"
-          />
-        </div>
-        <div class="mk-filter-control" role="group" aria-labelledby="mk-provider-label">
-          <span id="mk-provider-label" class="sr-only">供应商</span>
-          <Select
-            v-model="providerID"
-            class="w-full"
-            :options="providerOptions"
-            :searchable="false"
           />
         </div>
         <div class="mk-filter-control" role="group" aria-labelledby="mk-platform-label">
@@ -132,19 +137,27 @@
           :data-test="`missing-key-section-${section.providerId}`"
         >
           <header class="mk-section-head">
-            <button
-              class="mk-section-toggle"
-              type="button"
-              :aria-expanded="!collapsed[section.providerId]"
-              :data-test="`missing-key-toggle-${section.providerId}`"
-              @click="toggleSection(section.providerId)"
-            >
-              <span class="mk-section-caret" aria-hidden="true">{{ collapsed[section.providerId] ? '▸' : '▾' }}</span>
-              <span :class="['mk-provider-cell', supplierTone(section.providerId).chip]">
+            <div class="mk-section-identity">
+              <button
+                class="mk-section-toggle"
+                type="button"
+                :aria-expanded="!collapsed[section.providerId]"
+                :data-test="`missing-key-toggle-${section.providerId}`"
+                @click="toggleSection(section.providerId)"
+              >
+                <span class="mk-section-caret" aria-hidden="true">{{ collapsed[section.providerId] ? '▸' : '▾' }}</span>
+              </button>
+              <button
+                type="button"
+                :class="['mk-provider-cell', supplierTone(section.providerId).chip]"
+                :data-test="`missing-key-provider-open-${section.providerId}`"
+                :title="`在新窗口打开供应商「${section.providerName || '—'}」配置`"
+                @click="openProviderInNewTab(section.providerId)"
+              >
                 <span :class="['sp-provider-dot', supplierTone(section.providerId).dot]" aria-hidden="true"></span>
                 <span class="sp-entity">{{ section.providerName || '—' }}</span>
-              </span>
-            </button>
+              </button>
+            </div>
             <div class="mk-section-meta">
               <span :class="['sp-status', section.enabled ? 'good' : 'info']">
                 <i></i>{{ section.enabled ? '已启用' : '已停用' }}
@@ -156,7 +169,7 @@
           <div v-if="!collapsed[section.providerId]" class="mk-table">
             <div class="mk-row mk-row-head">
               <span>上游分组</span>
-              <span>对应上游密钥 / 本地账号</span>
+              <span>推荐上游密钥 / 本地账号</span>
               <span>上游状态 / 倍率</span>
               <span>上游密钥状态</span>
               <span>同步信息</span>
@@ -166,7 +179,11 @@
               <div class="mk-group-identity">
                 <span class="sp-account-avatar" aria-hidden="true">{{ groupInitial(group) }}</span>
                 <div class="sp-account-copy">
-                  <div class="sp-entity" :title="group.name || group.upstream_group_key">
+                  <div
+                    class="sp-entity mk-platform-text"
+                    :style="platformNameStyle(group)"
+                    :title="group.name || group.upstream_group_key"
+                  >
                     {{ group.name || '未命名分组' }}
                   </div>
                   <div class="sp-account-meta">
@@ -185,11 +202,19 @@
               </div>
 
               <div class="mk-key-name-cell">
-                <span class="sp-account-key mk-key-name" :title="expectedKeyName(group)">
-                  {{ expectedKeyName(group) || '—' }}
+                <span
+                  class="sp-account-key mk-key-name mk-platform-text"
+                  :style="platformNameStyle(group)"
+                  :title="`推荐上游密钥：${expectedKeyName(group) || '—'}`"
+                >
+                  推荐密钥：{{ expectedKeyName(group) || '—' }}
                 </span>
-                <span class="sp-sub" :title="expectedLocalAccountName(group)">
-                  本地账号：{{ expectedLocalAccountName(group) || '—' }}
+                <span
+                  class="sp-sub mk-platform-text"
+                  :style="platformNameStyle(group)"
+                  :title="`推荐本地账号：${expectedLocalAccountName(group) || '—'}`"
+                >
+                  推荐本地账号：{{ expectedLocalAccountName(group) || '—' }}
                 </span>
               </div>
 
@@ -280,6 +305,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   listSupplierGroups,
   syncProvider,
@@ -295,6 +321,7 @@ import Input from '@/components/common/Input.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { resolvePlatformColor, updateCustomPlatformColors } from '@/utils/customPlatformColors'
 import { ensureCustomPlatformLabels, resolvePlatformDisplayLabel as platformLabel } from '@/utils/customPlatformLabels'
 import { platformBadgeClass, platformTextClass } from '@/utils/platformColors'
 import { buildPlatformOptions } from '@/utils/platformOptions'
@@ -331,6 +358,7 @@ const SUPPLIER_TONES = [
 const SECTION_PAGE_SIZE = 3
 
 const appStore = useAppStore()
+const router = useRouter()
 const providers = ref<SupplierProvider[]>([])
 const customPlatforms = ref<CustomPlatform[]>([])
 const items = ref<DisplayGroup[]>([])
@@ -374,7 +402,7 @@ const keyStatusFilterOptions: SelectOption[] = [
   { value: '', label: '全部密钥状态' },
 ]
 
-const providerOptions = computed<SelectOption[]>(() => [
+const providerOptions = computed<Array<{ value: number; label: string }>>(() => [
   { value: 0, label: '全部供应商' },
   ...providers.value.map(provider => ({ value: provider.id, label: provider.name })),
 ])
@@ -427,6 +455,14 @@ function supplierTone(providerId: number) {
   return SUPPLIER_TONES[Math.abs(providerId) % SUPPLIER_TONES.length]
 }
 
+/** 在新窗口打开供应商配置页并定位到该供应商（复用供应商管理页既有的 provider_id 参数）。 */
+function openProviderInNewTab(providerId: number) {
+  const id = Number(providerId)
+  if (!Number.isInteger(id) || id <= 0) return
+  const href = router.resolve({ name: 'AdminSupplierProviders', query: { provider_id: String(id) } }).href
+  window.open(href, '_blank', 'noopener,noreferrer')
+}
+
 function groupInitial(group: SupplierProviderGroup): string {
   const label = (group.name || group.upstream_group_key || '?').trim()
   return label.slice(0, 1).toUpperCase()
@@ -434,6 +470,12 @@ function groupInitial(group: SupplierProviderGroup): string {
 
 function effectivePlatform(group: SupplierProviderGroup): string {
   return group.effective_platform || group.local_group_platform || group.upstream_platform || ''
+}
+
+/** 分组名、推荐密钥名与推荐本地账号名跟随有效平台色；平台未识别时保持默认文字色。 */
+function platformNameStyle(group: SupplierProviderGroup): Record<string, string> {
+  const platform = effectivePlatform(group)
+  return platform ? { '--mk-platform-color': resolvePlatformColor(platform) } : {}
 }
 
 function expectedKeyName(group: SupplierProviderGroup): string {
@@ -611,7 +653,12 @@ watch(
 onMounted(async () => {
   await Promise.all([
     ensureCustomPlatformLabels(),
-    customPlatformsAPI.list().then(list => { customPlatforms.value = list }).catch(() => {}),
+    customPlatformsAPI.list()
+      .then(list => {
+        customPlatforms.value = list
+        updateCustomPlatformColors(list)
+      })
+      .catch(() => {}),
     supplierProvidersAPI.list({ page: 1, page_size: 200 }).then(result => { providers.value = result.items }).catch(() => {}),
   ])
   await loadGroups()
@@ -680,6 +727,43 @@ onBeforeUnmount(() => {
   box-shadow: var(--sp-shadow);
 }
 
+/* 供应商筛选改为胶囊标签组：全部供应商 + 各供应商，选中态与顶部标签口径一致。 */
+.mk-provider-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  max-height: 5.5rem;
+  overflow-y: auto;
+  padding-bottom: 0.625rem;
+  margin-bottom: 0.125rem;
+  border-bottom: 1px solid var(--sp-soft);
+}
+
+.mk-provider-tag {
+  border: 1px solid var(--sp-line);
+  border-radius: 9999px;
+  padding: 0.22rem 0.65rem;
+  background: var(--sp-panel-2);
+  color: var(--sp-muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.mk-provider-tag:hover {
+  border-color: var(--sp-blue, #2563eb);
+  color: var(--sp-blue, #2563eb);
+}
+
+.mk-provider-tag.active {
+  border-color: var(--sp-blue, #2563eb);
+  background: color-mix(in srgb, var(--sp-blue, #2563eb) 14%, var(--sp-panel));
+  color: var(--sp-blue, #2563eb);
+  font-weight: 600;
+}
+
 .mk-filter-fields {
   display: flex;
   flex: 1 1 640px;
@@ -730,6 +814,12 @@ onBeforeUnmount(() => {
   background: var(--sp-soft);
 }
 
+.mk-section-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .mk-section-toggle {
   display: flex;
   align-items: center;
@@ -750,6 +840,13 @@ onBeforeUnmount(() => {
   border-width: 1px;
   border-radius: 0.55rem;
   padding: 0.3rem 0.55rem;
+  cursor: pointer;
+  font: inherit;
+  transition: filter 0.15s ease;
+}
+
+.mk-provider-cell:hover {
+  filter: brightness(1.08);
 }
 
 .mk-provider-cell:focus-visible {
@@ -857,12 +954,22 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+/* 分组名、推荐密钥名与推荐本地账号名都跟随平台类型色；混入当前文字色保证明暗主题对比度。
+   用 scoped 选择器而非 Tailwind text-*，避免被全局 .sp-entity / .sp-sub 的 color 覆盖。 */
+.mk-platform-text {
+  color: color-mix(in srgb, var(--mk-platform-color, var(--sp-text)) 82%, var(--sp-text));
+}
+
 .mk-key-name-cell {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 0.2rem;
   min-width: 0;
+}
+
+.mk-key-name-cell > span {
+  max-width: 100%;
 }
 
 .mk-key-name {

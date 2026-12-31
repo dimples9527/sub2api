@@ -35,6 +35,9 @@ describe('供应商账号管理 · 未创建密钥分组页签', () => {
   it('切换查看模式联动密钥状态筛选，重置恢复默认', () => {
     const setViewMode = source.match(/function setViewMode\(mode: ViewMode\) \{[\s\S]*?\n\}/)?.[0] ?? ''
     expect(setViewMode).toContain("keyStatusFilter.value = mode === 'missing' ? 'not_created' : ''")
+    // 切换查看模式时保持当前供应商标签筛选（含「全部供应商」），只联动密钥状态。
+    expect(setViewMode).not.toContain('providerID.value')
+    expect(setViewMode).not.toContain('providerScope.value')
     expect(source).toContain("viewMode.value = value === 'not_created' ? 'missing' : 'all_groups'")
     const resetFilters = source.match(/function resetFilters\(\) \{[\s\S]*?\n\}/)?.[0] ?? ''
     expect(resetFilters).toContain("setProviderScope('enabled')")
@@ -56,7 +59,7 @@ describe('供应商账号管理 · 未创建密钥分组页签', () => {
   it('聚焦上游分组与同名密钥，不展示本地分组映射', () => {
     for (const column of [
       '上游分组',
-      '对应上游密钥 / 本地账号',
+      '推荐上游密钥 / 本地账号',
       '上游状态 / 倍率',
       '上游密钥状态',
       '同步信息',
@@ -73,6 +76,40 @@ describe('供应商账号管理 · 未创建密钥分组页签', () => {
     expect(source).toContain('formatRate(group.rate_multiplier)')
     expect(source).toContain('groupSyncLabel(group.group_sync_status)')
     expect(source).toContain('accountSyncLabel(group.key_sync_status)')
+  })
+
+  it('供应商筛选改为胶囊标签选择，覆盖全部供应商与具体供应商', () => {
+    expect(source).toContain('class="mk-provider-tags" role="group" aria-label="按供应商筛选"')
+    expect(source).toContain('v-for="option in providerOptions"')
+    expect(source).toContain(':class="{ active: providerID === option.value }"')
+    expect(source).toContain('@click="providerID = option.value"')
+    expect(source).toContain('`missing-key-provider-filter-${option.value}`')
+    expect(source).toContain("{ value: 0, label: '全部供应商' }")
+    expect(source).not.toContain('v-model="providerID"')
+    expect(source).toContain('.mk-provider-tag.active {')
+  })
+
+  it('点击供应商名称在新窗口打开对应供应商配置，折叠箭头仍独立控制折叠', () => {
+    expect(source).toContain("import { useRouter } from 'vue-router'")
+    expect(source).toContain('const router = useRouter()')
+    expect(source).toContain('openProviderInNewTab(section.providerId)')
+    expect(source).toContain('`missing-key-provider-open-${section.providerId}`')
+    expect(source).toContain("router.resolve({ name: 'AdminSupplierProviders', query: { provider_id: String(id) } }).href")
+    expect(source).toContain("window.open(href, '_blank', 'noopener,noreferrer')")
+    expect(source).toContain('toggleSection(section.providerId)')
+    expect(source).toContain('mk-section-identity')
+  })
+
+  it('明确标注密钥与本地账号为推荐名称，分组名/推荐密钥名/推荐本地账号名跟随平台类型配色', () => {
+    expect(source).toContain('推荐密钥：{{ expectedKeyName(group) || \'—\' }}')
+    expect(source).toContain('推荐本地账号：{{ expectedLocalAccountName(group) || \'—\' }}')
+    expect(source).toContain('const platform = effectivePlatform(group)')
+    expect(source).toContain("'--mk-platform-color': resolvePlatformColor(platform)")
+    expect(source).toContain("from '@/utils/customPlatformColors'")
+    expect(source).toContain('updateCustomPlatformColors(list)')
+    expect(source.match(/class="[^"]*mk-platform-text[^"]*"/g)?.length).toBe(3)
+    expect(source).toContain('.mk-platform-text {')
+    expect(source).toContain('color: color-mix(in srgb, var(--mk-platform-color, var(--sp-text)) 82%, var(--sp-text));')
   })
 
   it('行内「上游账号」改为弹窗，支持同步密钥与统一 Toast 反馈', () => {
