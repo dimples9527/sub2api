@@ -26,6 +26,7 @@ const providerViewMocks = vi.hoisted(() => ({
   listAuthHistory: vi.fn(),
   syncProvider: vi.fn(),
   streamSupplierProviderSync: vi.fn(),
+  streamSupplierProviderAuth: vi.fn(),
   testProviderEndpoint: vi.fn(),
   getCostDeviationSettings: vi.fn(),
   updateCostDeviationSettings: vi.fn(),
@@ -83,10 +84,12 @@ vi.mock('@/api/admin/supplierProviderTypes', () => ({
 vi.mock('@/api/admin/supplierProviderData', () => ({
   syncProvider: providerViewMocks.syncProvider,
   streamSupplierProviderSync: providerViewMocks.streamSupplierProviderSync,
+  streamSupplierProviderAuth: providerViewMocks.streamSupplierProviderAuth,
   testProviderEndpoint: providerViewMocks.testProviderEndpoint,
   default: {
     syncProvider: providerViewMocks.syncProvider,
     streamSupplierProviderSync: providerViewMocks.streamSupplierProviderSync,
+    streamSupplierProviderAuth: providerViewMocks.streamSupplierProviderAuth,
     testProviderEndpoint: providerViewMocks.testProviderEndpoint,
   },
 }))
@@ -328,6 +331,10 @@ describe('SupplierProvidersView payload normalization', () => {
     })
     providerViewMocks.getCostDeviationSettings.mockResolvedValue({ threshold: 0.5 })
     providerViewMocks.updateCostDeviationSettings.mockResolvedValue({ threshold: 0.5 })
+    providerViewMocks.streamSupplierProviderAuth.mockImplementation(async (_id, _action, options) => {
+      options?.onEvent?.({ stage: 'prepare', message: '正在校验', time: '2026-08-08T08:00:00Z' })
+      options?.onEvent?.({ stage: 'done', message: 'Token 刷新成功', ok: true, time: '2026-08-08T08:00:01Z' })
+    })
     providerViewMocks.getBalanceSummary.mockResolvedValue({
       latest_date: '2026-08-14',
       today: { date: '2026-08-14', balance: 170, local_cost: 52.2, upstream_cost: 72.5 },
@@ -424,10 +431,10 @@ describe('SupplierProvidersView payload normalization', () => {
       { ...createProviderRow(1, 'NewAPI', 30, 100, 1), provider_type: 'newapi' },
       createProviderRow(2, 'Sub2API', 10, 20, 2),
     ])
-    providerViewMocks.refreshToken.mockResolvedValue({
-      provider_id: 1,
-      expires_at: '2026-08-08T08:30:00Z',
-      message: 'Token 刷新成功',
+    providerViewMocks.streamSupplierProviderAuth.mockImplementation(async (_id, _action, options) => {
+      options.onEvent({ stage: 'prepare', message: '正在读取缓存凭据', time: '2026-08-08T08:00:00Z' })
+      options.onEvent({ stage: 'session', message: '正在续期上游会话', time: '2026-08-08T08:00:01Z' })
+      options.onEvent({ stage: 'done', message: 'Token 刷新成功', ok: true, time: '2026-08-08T08:00:02Z' })
     })
 
     const wrapper = await mountSupplierProviders()
@@ -437,16 +444,26 @@ describe('SupplierProvidersView payload normalization', () => {
     await refreshButton.trigger('click')
     await flushPromises()
 
-    expect(providerViewMocks.refreshToken).toHaveBeenCalledWith(1)
+    expect(providerViewMocks.streamSupplierProviderAuth).toHaveBeenCalledWith(
+      1,
+      'refresh-token',
+      expect.objectContaining({ onEvent: expect.any(Function) }),
+    )
+    expect(wrapper.find('[data-test="supplier-auth-progress"]').text()).toContain('正在续期上游会话')
+    expect(wrapper.find('[data-test="supplier-auth-progress-status"]').text()).toContain('已完成')
     expect(providerViewMocks.showSuccess).toHaveBeenCalledWith('Token 刷新成功')
   })
 
   it('disables the manual refresh button while the request is running', async () => {
     providerRows.splice(0, providerRows.length, { ...createProviderRow(1, 'NewAPI', 30, 100, 1), provider_type: 'newapi' })
+    let emitAuthEvent!: (event: { stage: 'prepare' | 'done'; message: string; ok?: boolean; time: string }) => void
     let resolveRefresh!: (value: unknown) => void
-    providerViewMocks.refreshToken.mockReturnValue(new Promise(resolve => {
-      resolveRefresh = resolve
-    }))
+    providerViewMocks.streamSupplierProviderAuth.mockImplementation((_id, _action, options) => {
+      emitAuthEvent = event => options.onEvent(event as Parameters<typeof options.onEvent>[0])
+      return new Promise(resolve => {
+        resolveRefresh = resolve
+      })
+    })
 
     const wrapper = await mountSupplierProviders()
     const refreshButton = wrapper.get('[data-test="supplier-provider-refresh-token-1"]')
@@ -454,8 +471,16 @@ describe('SupplierProvidersView payload normalization', () => {
 
     expect(refreshButton.text()).toBe('刷新中')
     expect((refreshButton.element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.find('[data-test="supplier-auth-progress-status"]').text()).toContain('进行中')
 
-    resolveRefresh({ message: 'Token 刷新成功' })
+    emitAuthEvent({ stage: 'prepare', message: '正在读取缓存凭据', time: '2026-08-08T08:00:00Z' })
+    await flushPromises()
+    expect(wrapper.find('[data-test="supplier-auth-progress"]').text()).toContain('正在读取缓存凭据')
+
+    emitAuthEvent({ stage: 'done', message: 'Token 刷新成功', ok: true, time: '2026-08-08T08:00:01Z' })
+    resolveRefresh(undefined)
+    await flushPromises()
+    expect(wrapper.find('[data-test="supplier-auth-progress-status"]').text()).toContain('已完成')
   })
 
   it('re-authenticates Cookie-session NewAPI providers through the existing refresh endpoint', async () => {
@@ -464,10 +489,10 @@ describe('SupplierProvidersView payload normalization', () => {
       provider_type: 'newapi',
       newapi_auth_mode: 'cookie_session',
     })
-    let resolveRefresh!: (value: unknown) => void
-    providerViewMocks.refreshToken.mockReturnValue(new Promise(resolve => {
-      resolveRefresh = resolve
-    }))
+    providerViewMocks.streamSupplierProviderAuth.mockImplementation(async (_id, _action, options) => {
+      options.onEvent({ stage: 'prepare', message: '正在校验供应商', time: '2026-08-08T08:00:00Z' })
+      options.onEvent({ stage: 'done', message: '登录会话已更新', ok: true, time: '2026-08-08T08:00:01Z' })
+    })
 
     const wrapper = await mountSupplierProviders()
     const refreshButton = wrapper.get('[data-test="supplier-provider-refresh-token-1"]')
@@ -475,10 +500,13 @@ describe('SupplierProvidersView payload normalization', () => {
 
     await refreshButton.trigger('click')
     expect(refreshButton.text()).toBe('登录中')
-    expect(providerViewMocks.refreshToken).toHaveBeenCalledWith(1)
-
-    resolveRefresh({ message: '登录会话已更新' })
+    expect(providerViewMocks.streamSupplierProviderAuth).toHaveBeenCalledWith(
+      1,
+      'refresh-token',
+      expect.objectContaining({ onEvent: expect.any(Function) }),
+    )
     await flushPromises()
+    expect(wrapper.find('[data-test="supplier-auth-progress"]').text()).toContain('刷新登录会话进度')
     expect(providerViewMocks.showSuccess).toHaveBeenCalledWith('登录会话已更新')
   })
 
@@ -487,10 +515,12 @@ describe('SupplierProvidersView payload normalization', () => {
       { ...createProviderRow(1, 'NewAPI', 30, 100, 1), provider_type: 'newapi', newapi_auth_mode: 'access_token_refresh' },
       createProviderRow(2, 'Sub2API', 10, 20, 2),
     ])
-    providerViewMocks.relogin.mockResolvedValue({
-      provider_id: 1,
-      expires_at: '2026-08-08T08:30:00Z',
-      message: '重新登录成功',
+    providerViewMocks.streamSupplierProviderAuth.mockImplementation(async (_id, _action, options) => {
+      options.onEvent({ stage: 'prepare', message: '正在校验供应商', time: '2026-08-08T08:00:00Z' })
+      options.onEvent({ stage: 'session', message: '正在清理旧会话', time: '2026-08-08T08:00:01Z' })
+      options.onEvent({ stage: 'login', message: '上游登录成功', ok: true, time: '2026-08-08T08:00:02Z' })
+      options.onEvent({ stage: 'persist', message: '新的登录凭据已写入缓存', ok: true, time: '2026-08-08T08:00:03Z' })
+      options.onEvent({ stage: 'done', message: '重新登录成功', ok: true, time: '2026-08-08T08:00:04Z' })
     })
 
     const wrapper = await mountSupplierProviders()
@@ -501,7 +531,13 @@ describe('SupplierProvidersView payload normalization', () => {
     reloginButton!.click()
     await flushPromises()
 
-    expect(providerViewMocks.relogin).toHaveBeenCalledWith(1)
+    expect(providerViewMocks.streamSupplierProviderAuth).toHaveBeenCalledWith(
+      1,
+      'relogin',
+      expect.objectContaining({ onEvent: expect.any(Function) }),
+    )
+    expect(wrapper.find('[data-test="supplier-auth-progress"]').text()).toContain('上游登录成功')
+    expect(wrapper.find('[data-test="supplier-auth-progress"]').text()).toContain('新的登录凭据已写入缓存')
     expect(providerViewMocks.showSuccess).toHaveBeenCalledWith('重新登录成功')
     expect(providerViewMocks.refreshToken).not.toHaveBeenCalled()
     expect(providerViewMocks.syncProvider).not.toHaveBeenCalled()
@@ -510,8 +546,27 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(document.body.querySelector('[data-test="supplier-provider-relogin-2"]')).toBeNull()
   })
 
-  it('shows sync failure details and auto-disable reason in the provider row', async () => {
-    const reason = '供应商登录失败，已自动停用。请检查账号、密码和打码配置，处理完成后手动重新启用。；密码错误'
+  it('shows the auth failure reason in the progress dialog', async () => {
+    providerRows.splice(0, providerRows.length, { ...createProviderRow(1, 'NewAPI', 30, 100, 1), provider_type: 'newapi' })
+    providerViewMocks.streamSupplierProviderAuth.mockImplementation(async (_id, _action, options) => {
+      options.onEvent({ stage: 'prepare', message: '正在校验供应商', time: '2026-08-08T08:00:00Z' })
+      options.onEvent({ stage: 'login', message: '正在登录上游', time: '2026-08-08T08:00:01Z' })
+      options.onEvent({ stage: 'error', message: '上游密码错误', ok: false, time: '2026-08-08T08:00:02Z' })
+    })
+
+    const wrapper = await mountSupplierProviders()
+    await wrapper.get('[data-test="supplier-provider-refresh-token-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="supplier-auth-progress-status"]').text()).toContain('失败')
+    expect(wrapper.find('[data-test="supplier-auth-progress"]').text()).toContain('上游密码错误')
+    expect(providerViewMocks.showError).toHaveBeenCalledWith('上游密码错误')
+    expect(providerViewMocks.showSuccess).not.toHaveBeenCalled()
+  })
+
+  it('shows concrete sync failure details before auto-disable guidance in the provider row', async () => {
+    const guidance = '供应商登录失败，已自动停用。请检查账号、密码和打码配置，处理完成后手动重新启用。'
+    const reason = `上游返回 HTTP 401：未登录或会话已过期；${guidance}`
     providerRows.splice(0, providerRows.length, {
       ...createProviderRow(1, 'Alpha', 30, 100, 1),
       enabled: false,
@@ -523,8 +578,45 @@ describe('SupplierProvidersView payload normalization', () => {
     await wrapper.get('[data-test="supplier-provider-filter-all"]').trigger('click')
 
     expect(wrapper.text()).toContain('已停用（登录失败）')
+    expect(wrapper.text()).toContain('同步失败：上游返回 HTTP 401：未登录或会话已过期')
+    expect(wrapper.html()).toContain('上游返回 HTTP 401：未登录或会话已过期（供应商已自动停用）')
+  })
+
+  it('still extracts concrete details from legacy auto-disable messages', async () => {
+    const guidance = '供应商登录失败，已自动停用。请检查账号、密码和打码配置，处理完成后手动重新启用。'
+    const reason = `${guidance}；密码错误`
+    providerRows.splice(0, providerRows.length, {
+      ...createProviderRow(1, 'Alpha', 30, 100, 1),
+      enabled: false,
+      disabled_reason: reason,
+      sync_status: 'failed',
+      sync_message: reason,
+    })
+    const wrapper = await mountSupplierProviders()
+    await wrapper.get('[data-test="supplier-provider-filter-all"]').trigger('click')
+
     expect(wrapper.text()).toContain('同步失败：密码错误')
-    expect(wrapper.html()).toContain(reason)
+    expect(wrapper.html()).toContain('密码错误（供应商已自动停用）')
+  })
+
+  it('falls back to last login error for legacy vague auto-disable records', async () => {
+    const guidance = '供应商登录失败，已自动停用。请检查账号、密码和打码配置，处理完成后手动重新启用。'
+    providerRows.splice(0, providerRows.length, {
+      ...createProviderRow(1, 'Alpha', 30, 100, 1),
+      enabled: false,
+      disabled_reason: guidance,
+      sync_status: 'failed',
+      sync_message: guidance,
+      auth_summary: {
+        ...createProviderRow(1, 'Alpha', 30, 100, 1).auth_summary,
+        last_login_error: 'supplier sub2api login failed with HTTP 401: 验证码校验失败',
+      },
+    })
+    const wrapper = await mountSupplierProviders()
+    await wrapper.get('[data-test="supplier-provider-filter-all"]').trigger('click')
+
+    expect(wrapper.text()).toContain('同步失败：supplier sub2api login failed with HTTP 401: 验证码校验失败')
+    expect(wrapper.html()).toContain('supplier sub2api login failed with HTTP 401: 验证码校验失败（供应商已自动停用）')
   })
 
   it('opens sync runs dialog from the more menu and displays per-run failure reasons', async () => {

@@ -86,6 +86,22 @@ func TestSanitizeSupplierProviderAuthErrorRemovesHeadersAndJSONSecrets(t *testin
 	require.Contains(t, message, "[REDACTED]")
 }
 
+func TestSupplierProviderAuthFailureReasonPutsConcreteErrorFirst(t *testing.T) {
+	err := wrapSupplierProviderAuthFailure(errors.New(
+		"supplier sub2api accounts failed after auth retry: supplier sub2api accounts failed with HTTP 401: 未登录或会话已过期",
+	))
+
+	message := supplierProviderAuthFailureReason(err)
+
+	require.True(t, strings.HasPrefix(message, "上游返回 HTTP 401：未登录或会话已过期；"), message)
+	require.Contains(t, message, supplierProviderAuthFailureDisableMessage)
+	require.NotContains(t, message, "failed after auth retry")
+}
+
+func TestSupplierProviderAuthFailureReasonFallsBackToDisableMessage(t *testing.T) {
+	require.Equal(t, supplierProviderAuthFailureDisableMessage, supplierProviderAuthFailureReason(nil))
+}
+
 func TestSupplierProviderAuthEventInputNormalizesDefaults(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	event := SupplierProviderAuthEventInput{

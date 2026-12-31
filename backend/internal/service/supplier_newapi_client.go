@@ -68,6 +68,7 @@ func (c *SupplierNewAPIClient) RefreshToken(ctx context.Context, provider *Suppl
 		return SupplierProviderAuthToken{}, ErrSupplierProviderInvalid
 	}
 	logger.LegacyPrintf("supplier_newapi_client", "manual refresh token start provider_id=%d provider_code=%s auth_mode=%s cookie_session=%t", provider.ID, provider.Code, supplierNewAPIAuthMode(provider), supplierNewAPIUsesCookieSession(provider))
+	SupplierSyncProgress(ctx, SupplierSyncProgressStagePrepare, "正在读取缓存凭据并获取操作锁", nil)
 
 	token, found, err := c.tokenCache.Get(ctx, provider.ID)
 	if err != nil {
@@ -96,15 +97,22 @@ func (c *SupplierNewAPIClient) RefreshToken(ctx context.Context, provider *Suppl
 	}()
 
 	ctx = WithSupplierProviderAuthSource(ctx, SupplierProviderAuthSourceManual)
+	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePrepare, "缓存凭据校验通过，已获取操作锁")
+	SupplierSyncProgress(ctx, SupplierSyncProgressStageSession, "正在用 Refresh Token 续期上游会话", nil)
 	refreshed, err := c.refreshSessionWithAudit(ctx, provider, session)
 	if err != nil {
+		SupplierSyncProgressFail(ctx, SupplierSyncProgressStageSession, err)
 		return SupplierProviderAuthToken{}, err
 	}
+	SupplierSyncProgressOK(ctx, SupplierSyncProgressStageSession, "上游 Token 续期成功")
+	SupplierSyncProgress(ctx, SupplierSyncProgressStagePersist, "正在写入新的 Token 缓存", nil)
 	refreshedToken := supplierNewAPISessionToken(refreshed)
 	if err := c.tokenCache.Set(ctx, provider.ID, refreshedToken, supplierNewAPISessionTTL(refreshed)); err != nil {
+		SupplierSyncProgressFail(ctx, SupplierSyncProgressStagePersist, err)
 		return SupplierProviderAuthToken{}, fmt.Errorf("store supplier provider token: %w", err)
 	}
 	c.storeSession(provider, refreshed)
+	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePersist, "新的 Token 已写入缓存")
 	return refreshedToken, nil
 }
 
@@ -116,6 +124,7 @@ func (c *SupplierNewAPIClient) Reauthenticate(ctx context.Context, provider *Sup
 		return SupplierProviderAuthToken{}, ErrSupplierProviderInvalid
 	}
 	logger.LegacyPrintf("supplier_newapi_client", "manual reauthenticate start provider_id=%d provider_code=%s auth_mode=%s", provider.ID, provider.Code, supplierNewAPIAuthMode(provider))
+	SupplierSyncProgress(ctx, SupplierSyncProgressStagePrepare, "正在校验供应商并获取登录锁", nil)
 
 	owner := uuid.NewString()
 	acquired, err := c.tokenCache.TryAcquireLoginLock(ctx, provider.ID, owner, supplierSub2APILoginLockTTL)
@@ -132,22 +141,29 @@ func (c *SupplierNewAPIClient) Reauthenticate(ctx context.Context, provider *Sup
 	}()
 
 	ctx = WithSupplierProviderAuthSource(ctx, SupplierProviderAuthSourceManual)
+	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePrepare, "供应商校验通过，已获取登录锁")
+	SupplierSyncProgress(ctx, SupplierSyncProgressStageSession, "正在清理旧会话并吊销上游残留会话", nil)
 	c.clearSession(ctx, provider)
+	SupplierSyncProgressOK(ctx, SupplierSyncProgressStageSession, "旧会话已清理")
 	session, err := c.loginWithAudit(ctx, provider, password)
 	if err != nil {
 		logger.LegacyPrintf("supplier_newapi_client", "manual reauthenticate login failed provider_id=%d provider_code=%s auth_mode=%s err=%v", provider.ID, provider.Code, supplierNewAPIAuthMode(provider), err)
 		return SupplierProviderAuthToken{}, err
 	}
+	SupplierSyncProgress(ctx, SupplierSyncProgressStagePersist, "正在规范化并写入新的登录凭据", nil)
 	session, err = c.refreshLoginSessionIfNeeded(ctx, provider, session)
 	if err != nil {
+		SupplierSyncProgressFail(ctx, SupplierSyncProgressStagePersist, err)
 		logger.LegacyPrintf("supplier_newapi_client", "manual reauthenticate session normalization failed provider_id=%d provider_code=%s auth_mode=%s session=%s err=%v", provider.ID, provider.Code, supplierNewAPIAuthMode(provider), supplierNewAPISessionDebugSummary(session), err)
 		return SupplierProviderAuthToken{}, err
 	}
 	token := supplierNewAPISessionToken(session)
 	if err := c.tokenCache.Set(ctx, provider.ID, token, supplierNewAPISessionTTL(session)); err != nil {
+		SupplierSyncProgressFail(ctx, SupplierSyncProgressStagePersist, err)
 		return SupplierProviderAuthToken{}, fmt.Errorf("store supplier provider token: %w", err)
 	}
 	c.storeSession(provider, session)
+	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePersist, "新的登录凭据已写入缓存")
 	logger.LegacyPrintf("supplier_newapi_client", "manual reauthenticate success provider_id=%d provider_code=%s auth_mode=%s session=%s", provider.ID, provider.Code, supplierNewAPIAuthMode(provider), supplierNewAPISessionDebugSummary(session))
 	return token, nil
 }

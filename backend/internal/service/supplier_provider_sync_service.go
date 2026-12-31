@@ -1365,6 +1365,7 @@ func (s *SupplierProviderSyncService) SyncAll(ctx context.Context, providerID in
 		}
 		result := SupplierProviderSyncResult{ProviderID: provider.ID, ProviderName: provider.Name, Scope: SupplierSyncScopeAll, Status: SupplierSyncStatusSuccess, StartedAt: startedAt}
 		authFailure := false
+		var authErr error
 		sessionFailure := false
 		for _, stageFn := range []func() (SupplierProviderSyncStage, error){
 			func() (SupplierProviderSyncStage, error) {
@@ -1388,6 +1389,7 @@ func (s *SupplierProviderSyncService) SyncAll(ctx context.Context, providerID in
 			result.Counts.SkippedCount += stage.Counts.SkippedCount
 			if IsSupplierProviderAuthFailure(stageErr) {
 				authFailure = true
+				authErr = stageErr
 				result.Status = SupplierSyncStatusFailed
 				break
 			}
@@ -1409,7 +1411,7 @@ func (s *SupplierProviderSyncService) SyncAll(ctx context.Context, providerID in
 			if len(result.Stages) > 0 {
 				result.Message = result.Stages[len(result.Stages)-1].Message
 			} else {
-				result.Message = supplierProviderAuthFailureDisableMessage
+				result.Message = supplierProviderAuthFailureReason(authErr)
 			}
 		} else if !sessionFailure {
 			result.Message = supplierSyncMessage(result.Status)

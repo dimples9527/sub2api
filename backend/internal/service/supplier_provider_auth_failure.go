@@ -3,6 +3,8 @@ package service
 import (
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 )
 
 // SupplierProviderAuthFailureError 表示供应商账号认证失败，而不是普通网络或基础设施错误。
@@ -83,11 +85,25 @@ func supplierProviderSessionFailureWithFinishError(sessionErr, finishErr error) 
 
 const supplierProviderAuthFailureDisableMessage = "供应商登录失败，已自动停用。请检查账号、密码和打码配置，处理完成后手动重新启用。"
 
-// supplierProviderAuthFailureReason 在自动停用提示后附带脱敏后的底层认证错误，
-// 便于在列表的同步原因与供应商停用原因中直接看到具体失败点。
+var (
+	supplierProviderAuthRetryPrefixPattern = regexp.MustCompile(`(?i)^supplier\s+(?:newapi|sub2api)\s+[a-z_]+\s+failed after auth retry:\s*`)
+	supplierProviderAuthUpstreamHTTPPattern = regexp.MustCompile(`(?i)^(?:supplier\s+(?:newapi|sub2api)\s+[a-z_]+\s+failed with\s+)?HTTP\s+(\d{3}):\s*`)
+)
+
+// simplifySupplierProviderAuthDetail 去掉本系统重复包装的英文前缀，
+// 保留 HTTP 状态码和上游返回的原始错误内容，让失败原因一眼可读。
+func simplifySupplierProviderAuthDetail(detail string) string {
+	simplified := supplierProviderAuthRetryPrefixPattern.ReplaceAllString(detail, "")
+	simplified = supplierProviderAuthUpstreamHTTPPattern.ReplaceAllString(simplified, "上游返回 HTTP $1：")
+	return strings.TrimSpace(simplified)
+}
+
+// supplierProviderAuthFailureReason 把脱敏后的底层认证错误放在最前面，
+// 再附自动停用引导文案，便于在列表的同步原因与供应商停用原因中直接看到具体失败点。
 func supplierProviderAuthFailureReason(err error) string {
-	if detail := sanitizeSupplierProviderAuthError(err); detail != "" {
-		return supplierProviderAuthFailureDisableMessage + "；" + detail
+	detail := simplifySupplierProviderAuthDetail(sanitizeSupplierProviderAuthError(err))
+	if detail == "" {
+		return supplierProviderAuthFailureDisableMessage
 	}
-	return supplierProviderAuthFailureDisableMessage
+	return detail + "；" + supplierProviderAuthFailureDisableMessage
 }

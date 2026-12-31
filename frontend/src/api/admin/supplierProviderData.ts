@@ -346,6 +346,29 @@ export async function streamSupplierProviderSync(
     const search = new URLSearchParams(options.params).toString()
     if (search) path += `?${search}`
   }
+  await readSupplierSyncProgressStream(path, options, '同步进度')
+}
+
+export type SupplierAuthStreamAction = 'relogin' | 'refresh-token'
+
+/** 使用 SSE 读取手动重新登录或刷新 Token 过程，展示凭据校验、会话处理和写入阶段。 */
+export async function streamSupplierProviderAuth(
+  id: number,
+  action: SupplierAuthStreamAction,
+  options: SupplierSyncProgressStreamOptions,
+): Promise<void> {
+  await readSupplierSyncProgressStream(
+    `/admin/supplier-management/providers/${id}/${action}/stream`,
+    options,
+    '登录进度',
+  )
+}
+
+async function readSupplierSyncProgressStream(
+  path: string,
+  options: SupplierSyncProgressStreamOptions,
+  failureLabel: string,
+): Promise<void> {
   const token = localStorage.getItem('auth_token')
   const headers: HeadersInit = {
     Accept: 'text/event-stream',
@@ -363,10 +386,10 @@ export async function streamSupplierProviderSync(
   if (!response.ok) {
     const body = await response.text().catch(() => '')
     const detail = readableSupplierSyncError(body) || response.statusText || '未知错误'
-    throw new Error(`同步进度请求失败（${response.status}）：${detail}`)
+    throw new Error(`${failureLabel}请求失败（${response.status}）：${detail}`)
   }
   if (!response.body) {
-    throw new Error('浏览器不支持读取同步进度流')
+    throw new Error(`浏览器不支持读取${failureLabel}流`)
   }
 
   const reader = response.body.getReader()

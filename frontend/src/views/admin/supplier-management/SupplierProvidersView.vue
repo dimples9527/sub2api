@@ -347,7 +347,7 @@
             </span>
           </template>
           <template #cell-last_sync_at="{ row: provider }">
-            <span :title="provider.sync_status === 'failed' ? (provider.sync_message || undefined) : undefined">{{ syncText(provider) }}</span>
+            <span :title="provider.sync_status === 'failed' ? (failureDetail(provider) || provider.sync_message || undefined) : undefined">{{ syncText(provider) }}</span>
           </template>
           <template #cell-actions="{ row: provider }">
             <div class="sp-inline sp-provider-row-actions" @click.stop>
@@ -497,12 +497,14 @@
           <div class="sp-detail-cell"><span>最近同步</span><b>{{ syncText(selectedProvider) }}</b></div>
         </div>
         <div
-          v-if="selectedProvider.disabled_reason || (selectedProvider.sync_status === 'failed' && selectedProvider.sync_message && selectedProvider.sync_message !== selectedProvider.disabled_reason)"
+          v-if="selectedProvider.disabled_reason || (selectedProvider.sync_status === 'failed' && selectedProvider.sync_message)"
           class="sp-alert"
           data-test="supplier-provider-detail-reason"
         >
-          <div v-if="selectedProvider.disabled_reason">停用原因：{{ selectedProvider.disabled_reason }}</div>
-          <div v-if="selectedProvider.sync_status === 'failed' && selectedProvider.sync_message && selectedProvider.sync_message !== selectedProvider.disabled_reason">最近同步失败原因：{{ selectedProvider.sync_message }}</div>
+          <div v-if="selectedProvider.disabled_reason">停用原因：{{ autoDisableDetail(selectedProvider) || selectedProvider.disabled_reason }}</div>
+          <div
+            v-if="selectedProvider.sync_status === 'failed' && selectedProvider.sync_message && (!selectedProvider.disabled_reason || syncFailureDetail(selectedProvider) !== autoDisableDetail(selectedProvider))"
+          >最近同步失败原因：{{ syncFailureDetail(selectedProvider) || selectedProvider.sync_message }}</div>
         </div>
         <div class="sp-drawer-actions">
           <button class="sp-button primary" type="button" @click="openEdit(selectedProvider)">编辑配置</button>
@@ -569,7 +571,7 @@
           <div class="sp-event"><b>基础地址</b><p>{{ selectedProvider.base_url }}</p></div>
           <div class="sp-event"><b>登录接口</b><p>{{ selectedProvider.login_url || '未配置' }}</p></div>
           <div class="sp-event"><b>API Key 接口</b><p>{{ selectedProvider.api_keys_url || '未配置' }}</p></div>
-          <div class="sp-event"><b>同步状态</b><p>{{ selectedProvider.sync_message || syncText(selectedProvider) }}</p></div>
+          <div class="sp-event"><b>同步状态</b><p>{{ syncFailureDetail(selectedProvider) || selectedProvider.sync_message || syncText(selectedProvider) }}</p></div>
         </div>
       </template>
     </SupplierDrawer>
@@ -932,6 +934,51 @@
         </template>
       </div>
       <template #footer><button class="sp-button primary" type="button" @click="closeSyncRunsDialog">关闭</button></template>
+    </BaseDialog>
+
+    <BaseDialog
+      :show="authProgressDialog.visible"
+      :title="`${authProgressDialog.title} · ${authProgressDialog.providerName}`"
+      width="wide"
+      @close="closeAuthProgressDialog"
+    >
+      <div class="sp-auth-panel sp-auth-progress" data-test="supplier-auth-progress">
+        <section class="sp-auth-progress-card">
+          <header class="sp-sync-progress-card-head">
+            <div>
+              <span class="sp-sync-progress-kicker">实时登录诊断</span>
+              <strong>{{ authProgressDialog.title }}进度</strong>
+              <span>{{ authProgressDialog.summary }}</span>
+            </div>
+            <span
+              class="sp-sync-progress-status"
+              :class="`sp-sync-progress-${authProgressDialog.status}`"
+              data-test="supplier-auth-progress-status"
+            >{{ authProgressStatusLabel(authProgressDialog.status) }}</span>
+          </header>
+          <div v-if="authProgressDialog.events.length === 0" class="sp-sync-progress-empty">正在建立实时进度连接…</div>
+          <ol v-else class="sp-sync-progress-list">
+            <li
+              v-for="event in syncProgressSteps(authProgressDialog.events)"
+              :key="`auth:${event.stage}`"
+              class="sp-sync-progress-item"
+              :class="syncProgressEventClass(event)"
+            >
+              <span class="sp-sync-progress-icon" aria-hidden="true">{{ syncProgressEventGlyph(event) }}</span>
+              <span class="sp-sync-progress-stage">{{ syncStageLabel(event.stage) }}</span>
+              <span class="sp-sync-progress-message">{{ event.message }}</span>
+            </li>
+          </ol>
+        </section>
+      </div>
+      <template #footer>
+        <button
+          class="sp-button primary"
+          type="button"
+          :disabled="authProgressDialog.status === 'running'"
+          @click="closeAuthProgressDialog"
+        >{{ authProgressDialog.status === 'running' ? '进行中…' : '关闭' }}</button>
+      </template>
     </BaseDialog>
 
     <BaseDialog
@@ -1477,7 +1524,7 @@ import Select, { type SelectOption } from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import supplierProvidersAPI, { type SupplierProvider, type SupplierProviderSummary, type SupplierProviderUpsertPayload, type SupplierProviderCostTrendPoint, type SupplierProviderCostBreakdown, type SupplierProviderCostBackfillResult, type SupplierProviderAuthStatusResult, type SupplierProviderAuthHistoryResult, type SupplierProviderAuthEventType, type SupplierProviderBalanceSummary, type SupplierProviderUpstreamSession, type SupplierProviderSyncRunItem } from '@/api/admin/supplierProviders'
 import supplierProviderTypesAPI, { type SupplierProviderType, type SupplierProviderTypeUpsertPayload } from '@/api/admin/supplierProviderTypes'
-import { streamSupplierProviderSync, testProviderEndpoint, type SupplierProviderEndpointTestResult, type SupplierSyncProgressEvent, type SupplierSyncProgressStage, type SupplierSyncScope } from '@/api/admin/supplierProviderData'
+import { streamSupplierProviderAuth, streamSupplierProviderSync, testProviderEndpoint, type SupplierAuthStreamAction, type SupplierProviderEndpointTestResult, type SupplierSyncProgressEvent, type SupplierSyncProgressStage, type SupplierSyncScope } from '@/api/admin/supplierProviderData'
 import { listAccountCostAttribution, type SupplierAccountCostAttributionRow, type SupplierAccountCostAttributionSummary } from '@/api/admin/supplierAccountCost'
 import {
   costAttributionReasonDetail,
@@ -2241,6 +2288,14 @@ const syncProgressStates = ref<Record<string, SupplierSyncProgressState>>({})
 const testingKeys = ref<Set<string>>(new Set())
 const updatingProviderIDs = ref<Set<number>>(new Set())
 const refreshingTokenIDs = ref<Set<number>>(new Set())
+const authProgressDialog = reactive({
+  visible: false,
+  title: '',
+  providerName: '',
+  summary: '正在建立实时进度连接…',
+  status: 'running' as 'running' | 'success' | 'failed',
+  events: [] as SupplierSyncProgressEvent[],
+})
 const testResultVisible = ref(false)
 const testResult = ref<SupplierProviderEndpointTestResult | null>(null)
 let searchTimer: number | undefined
@@ -3935,15 +3990,75 @@ function newAPIAuthActionLoadingLabel(provider: SupplierProvider): string {
   return usesCookieSession(provider) ? '登录中' : '刷新中'
 }
 
-async function refreshProviderToken(provider: SupplierProvider) {
+function authProgressStatusLabel(status: 'running' | 'success' | 'failed'): string {
+  if (status === 'success') return '已完成'
+  if (status === 'failed') return '失败'
+  return '进行中'
+}
+
+function closeAuthProgressDialog() {
+  if (authProgressDialog.status === 'running') return
+  authProgressDialog.visible = false
+}
+
+// runSupplierAuthAction 通过 SSE 展示手动刷新 Token / 强制重新登录的真实阶段，只刷新凭据、不执行同步。
+async function runSupplierAuthAction(provider: SupplierProvider, action: SupplierAuthStreamAction) {
   if (provider.provider_type !== 'newapi' || refreshingTokenIDs.value.has(provider.id)) return
   refreshingTokenIDs.value = new Set(refreshingTokenIDs.value).add(provider.id)
+  const cookieSession = usesCookieSession(provider)
+  const title = action === 'relogin' ? '重新登录' : cookieSession ? '刷新登录会话' : '刷新 Token'
+  const fallbackError = action === 'relogin' || cookieSession ? '重新登录失败' : '刷新 Token 失败'
+  authProgressDialog.title = title
+  authProgressDialog.providerName = provider.name
+  authProgressDialog.summary = '正在建立实时进度连接…'
+  authProgressDialog.status = 'running'
+  authProgressDialog.events = []
+  authProgressDialog.visible = true
+
+  let terminalMessage = ''
+  let sawTerminalEvent = false
+  let terminalFailed = false
   try {
-    const result = await supplierProvidersAPI.refreshToken(provider.id)
-    appStore.showSuccess(result?.message || (usesCookieSession(provider) ? '登录会话已更新' : '刷新 Token 成功'))
-    await loadProviders()
+    await streamSupplierProviderAuth(provider.id, action, {
+      onEvent: event => {
+        authProgressDialog.events = [...authProgressDialog.events, event]
+        authProgressDialog.summary = event.message
+        if (event.stage === 'done') {
+          sawTerminalEvent = true
+          authProgressDialog.status = 'success'
+          terminalMessage = event.message
+        } else if (event.stage === 'error') {
+          sawTerminalEvent = true
+          terminalFailed = true
+          authProgressDialog.status = 'failed'
+          terminalMessage = event.message
+        }
+      },
+    })
+    if (!sawTerminalEvent) {
+      const message = '登录进度流在完成前断开'
+      authProgressDialog.events = [...authProgressDialog.events, {
+        stage: 'error', message, ok: false, time: new Date().toISOString(),
+      }]
+      authProgressDialog.status = 'failed'
+      authProgressDialog.summary = message
+      appStore.showError(message)
+      return
+    }
+    if (terminalFailed) {
+      appStore.showError(terminalMessage || fallbackError)
+    } else {
+      appStore.showSuccess(terminalMessage || (action === 'relogin' ? '重新登录成功' : 'Token 刷新成功'))
+      await loadProviders()
+    }
   } catch (err) {
-    appStore.showError(errorMessage(err, usesCookieSession(provider) ? '重新登录失败' : '刷新 Token 失败'))
+    const message = errorMessage(err, fallbackError)
+    authProgressDialog.events = [...authProgressDialog.events, {
+      stage: 'error', message, ok: false, time: new Date().toISOString(),
+    }]
+    authProgressDialog.status = 'failed'
+    authProgressDialog.summary = message
+    appStore.showError(message)
   } finally {
     const next = new Set(refreshingTokenIDs.value)
     next.delete(provider.id)
@@ -3951,21 +4066,13 @@ async function refreshProviderToken(provider: SupplierProvider) {
   }
 }
 
+async function refreshProviderToken(provider: SupplierProvider) {
+  await runSupplierAuthAction(provider, 'refresh-token')
+}
+
 // reloginProvider 强制用密码重新登录 New API 供应商，只刷新本地会话凭据，不执行同步。
 async function reloginProvider(provider: SupplierProvider) {
-  if (provider.provider_type !== 'newapi' || refreshingTokenIDs.value.has(provider.id)) return
-  refreshingTokenIDs.value = new Set(refreshingTokenIDs.value).add(provider.id)
-  try {
-    const result = await supplierProvidersAPI.relogin(provider.id)
-    appStore.showSuccess(result?.message || '重新登录成功')
-    await loadProviders()
-  } catch (err) {
-    appStore.showError(errorMessage(err, '重新登录失败'))
-  } finally {
-    const next = new Set(refreshingTokenIDs.value)
-    next.delete(provider.id)
-    refreshingTokenIDs.value = next
-  }
+  await runSupplierAuthAction(provider, 'relogin')
 }
 
 function isTesting(provider: SupplierProvider, scope: SupplierDiagnosticScope): boolean {
@@ -4196,11 +4303,46 @@ function isBalanceWarning(provider: SupplierProvider): boolean {
   return numericValue(provider.current_balance) < 10
 }
 
+const AUTO_DISABLE_GUIDANCE = '供应商登录失败，已自动停用。请检查账号、密码和打码配置，处理完成后手动重新启用。'
+
+// 从同步/停用原因中提取具体失败点，兼容「具体原因；引导文案」与旧版「引导文案；具体原因」两种格式。
+function extractFailureDetail(value: string): string {
+  const message = (value || '').replace(/\s+/g, ' ').trim()
+  if (!message) return ''
+  const index = message.indexOf(AUTO_DISABLE_GUIDANCE)
+  if (index < 0) return message
+  const before = message.slice(0, index).replace(/[；;。\s]+$/, '').trim()
+  const after = message.slice(index + AUTO_DISABLE_GUIDANCE.length).replace(/^[；;。\s]+/, '').trim()
+  return before || after
+}
+
+// 历史自动停用记录的 sync_message / disabled_reason 可能只有笼统引导文案，
+// 此时回退到列表接口已返回的最后一次登录错误，无需额外请求即可看到具体原因。
+function fallbackLoginError(provider: SupplierProvider): string {
+  const hasAutoDisable = (provider.sync_message || '').includes(AUTO_DISABLE_GUIDANCE)
+    || (provider.disabled_reason || '').includes(AUTO_DISABLE_GUIDANCE)
+  if (!hasAutoDisable) return ''
+  return (provider.auth_summary?.last_login_error || '').replace(/\s+/g, ' ').trim()
+}
+
+function syncFailureDetail(provider: SupplierProvider): string {
+  return extractFailureDetail(provider.sync_message) || fallbackLoginError(provider)
+}
+
+function autoDisableDetail(provider: SupplierProvider): string {
+  return extractFailureDetail(provider.disabled_reason) || fallbackLoginError(provider)
+}
+
+function failureDetail(provider: SupplierProvider): string {
+  return syncFailureDetail(provider) || autoDisableDetail(provider)
+}
+
 function statusReasonText(provider: SupplierProvider): string {
   if (!provider.enabled) {
-    return provider.disabled_reason || (provider.disabled_at ? '手动停用' : '')
+    const detail = autoDisableDetail(provider)
+    return detail ? `${detail}（供应商已自动停用）` : (provider.disabled_at ? '手动停用' : provider.disabled_reason)
   }
-  if (provider.sync_status === 'failed' && provider.sync_message) return provider.sync_message
+  if (provider.sync_status === 'failed' && provider.sync_message) return failureDetail(provider) || provider.sync_message
   return ''
 }
 
@@ -4212,9 +4354,8 @@ function syncText(provider: SupplierProvider): string {
   if (provider.sync_status === 'failed') {
     const message = (provider.sync_message || '').replace(/\s+/g, ' ').trim()
     if (!message) return '同步失败'
-    // 自动停用会带上固定引导文案，列表优先展示末尾脱敏后的具体失败点，完整信息见悬浮提示与同步记录。
-    const detail = message.includes('已自动停用') ? (message.split('；').pop() || message).trim() : message
-    return `同步失败：${truncateText(detail || message, 60)}`
+    const detail = failureDetail(provider)
+    return `同步失败：${truncateText(detail || message, 80)}`
   }
   if (!provider.last_sync_at) return '未同步'
   const timestamp = new Date(provider.last_sync_at).getTime()
@@ -6498,6 +6639,18 @@ function errorMessage(err: unknown, fallback: string): string {
     width: 100%;
     margin-left: 0;
   }
+}
+
+.sp-auth-progress {
+  gap: 0;
+}
+
+.sp-auth-progress-card {
+  min-width: 0;
+  padding: 0.875rem;
+  border: 1px solid color-mix(in srgb, var(--sp-cyan) 25%, var(--sp-line));
+  border-radius: 0.75rem;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--sp-cyan) 7%, var(--sp-panel)), var(--sp-panel-2));
 }
 
 .sp-sync-progress {

@@ -58,6 +58,7 @@ type supplierProviderSyncHandlerSyncStub struct {
 	refreshToken           service.SupplierProviderAuthToken
 	reauthProviderID       int64
 	reauthError            error
+	refreshError           error
 	syncRunsProviderID     int64
 	syncRunsPage           int
 	syncRunsPageSize       int
@@ -144,15 +145,26 @@ func (s *supplierProviderSyncHandlerSyncStub) SyncAll(ctx context.Context, _ int
 	}
 	return supplierProviderSyncHandlerResult(service.SupplierSyncScopeAll), nil
 }
-func (s *supplierProviderSyncHandlerSyncStub) RefreshToken(_ context.Context, providerID int64) (service.SupplierProviderAuthToken, error) {
+func (s *supplierProviderSyncHandlerSyncStub) RefreshToken(ctx context.Context, providerID int64) (service.SupplierProviderAuthToken, error) {
 	s.refreshProviderID = providerID
+	if s.emitStream {
+		service.SupplierSyncProgress(ctx, service.SupplierSyncProgressStagePrepare, "正在读取缓存凭据", nil)
+		service.SupplierSyncProgress(ctx, service.SupplierSyncProgressStageSession, "正在续期上游会话", nil)
+	}
+	if s.refreshError != nil {
+		return service.SupplierProviderAuthToken{}, s.refreshError
+	}
 	if s.refreshToken.AccessToken != "" || s.refreshToken.CookieHeader != "" || !s.refreshToken.ExpiresAt.IsZero() {
 		return s.refreshToken, nil
 	}
 	return service.SupplierProviderAuthToken{ExpiresAt: time.Date(2026, time.August, 8, 0, 0, 0, 0, time.UTC)}, nil
 }
-func (s *supplierProviderSyncHandlerSyncStub) Reauthenticate(_ context.Context, providerID int64) (service.SupplierProviderAuthToken, error) {
+func (s *supplierProviderSyncHandlerSyncStub) Reauthenticate(ctx context.Context, providerID int64) (service.SupplierProviderAuthToken, error) {
 	s.reauthProviderID = providerID
+	if s.emitStream {
+		service.SupplierSyncProgress(ctx, service.SupplierSyncProgressStagePrepare, "正在校验供应商", nil)
+		service.SupplierSyncProgress(ctx, service.SupplierSyncProgressStageSession, "正在清理旧会话", nil)
+	}
 	if s.reauthError != nil {
 		return service.SupplierProviderAuthToken{}, s.reauthError
 	}
@@ -653,6 +665,74 @@ func TestSupplierProviderSyncHandlerStreamsProgress(t *testing.T) {
 	require.Contains(t, rec.Header().Get("Content-Type"), "text/event-stream")
 	require.Contains(t, rec.Body.String(), `"stage":"prepare"`)
 	require.Contains(t, rec.Body.String(), `"stage":"done"`)
+}
+
+func TestSupplierProviderSyncHandlerStreamsReauthenticateProgress(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	syncStub := &supplierProviderSyncHandlerSyncStub{emitStream: true}
+	handler := NewSupplierProviderSyncHandler(syncStub, &supplierProviderSyncHandlerDataStub{})
+	router := gin.New()
+	router.POST("/providers/:id/relogin/stream", handler.ReauthenticateStream)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/providers/42/relogin/stream", nil)
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Header().Get("Content-Type"), "text/event-stream")
+	require.Equal(t, int64(42), syncStub.reauthProviderID)
+	require.Contains(t, rec.Body.String(), `"stage":"prepare"`)
+	require.Contains(t, rec.Body.String(), `"stage":"session"`)
+	require.Contains(t, rec.Body.String(), `"stage":"done"`)
+	require.Contains(t, rec.Body.String(), "重新登录成功")
+}
+
+func TestSupplierProviderSyncHandlerStreamsRefreshTokenProgress(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	syncStub := &supplierProviderSyncHandlerSyncStub{
+		emitStream:   true,
+		refreshToken: service.SupplierProviderAuthToken{CookieHeader: "sid=new"},
+	}
+	handler := NewSupplierProviderSyncHandler(syncStub, &supplierProviderSyncHandlerDataStub{})
+	router := gin.New()
+	router.POST("/providers/:id/refresh-token/stream", handler.RefreshTokenStream)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/providers/42/refresh-token/stream", nil)
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Header().Get("Content-Type"), "text/event-stream")
+	require.Equal(t, int64(42), syncStub.refreshProviderID)
+	require.Contains(t, rec.Body.String(), `"stage":"prepare"`)
+	require.Contains(t, rec.Body.String(), `"stage":"session"`)
+	require.Contains(t, rec.Body.String(), `"stage":"done"`)
+	require.Contains(t, rec.Body.String(), "登录会话已更新")
+}
+
+func TestSupplierProviderSyncHandlerStreamsAuthErrorEvent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	syncStub := &supplierProviderSyncHandlerSyncStub{
+		emitStream:   true,
+		reauthError:  errors.New("上游密码错误"),
+		refreshError: errors.New("refresh token 已失效"),
+	}
+	handler := NewSupplierProviderSyncHandler(syncStub, &supplierProviderSyncHandlerDataStub{})
+	router := gin.New()
+	router.POST("/providers/:id/relogin/stream", handler.ReauthenticateStream)
+	router.POST("/providers/:id/refresh-token/stream", handler.RefreshTokenStream)
+
+	for _, tc := range []struct{ path, expected string }{
+		{"/providers/42/relogin/stream", "上游密码错误"},
+		{"/providers/42/refresh-token/stream", "refresh token 已失效"},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, tc.path, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Contains(t, rec.Body.String(), `"stage":"error"`)
+		require.Contains(t, rec.Body.String(), `"ok":false`)
+		require.Contains(t, rec.Body.String(), tc.expected)
+	}
 }
 
 func TestSupplierProviderSyncHandlerStreamsErrorEvent(t *testing.T) {

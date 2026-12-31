@@ -1477,6 +1477,61 @@ func (h *SupplierProviderSyncHandler) Reauthenticate(c *gin.Context) {
 	})
 }
 
+// RefreshTokenStream 使用 SSE 推送刷新 Token 的各阶段进度。
+func (h *SupplierProviderSyncHandler) RefreshTokenStream(c *gin.Context) {
+	h.authStream(c, h.syncService.RefreshToken, func(token service.SupplierProviderAuthToken) string {
+		if token.AccessToken == "" && token.CookieHeader != "" {
+			return "登录会话已更新"
+		}
+		return "Token 刷新成功"
+	})
+}
+
+// ReauthenticateStream 使用 SSE 推送强制重新登录的各阶段进度。
+func (h *SupplierProviderSyncHandler) ReauthenticateStream(c *gin.Context) {
+	h.authStream(c, h.syncService.Reauthenticate, func(service.SupplierProviderAuthToken) string {
+		return "重新登录成功"
+	})
+}
+
+func (h *SupplierProviderSyncHandler) authStream(
+	c *gin.Context,
+	fn func(context.Context, int64) (service.SupplierProviderAuthToken, error),
+	successMessage func(service.SupplierProviderAuthToken) string,
+) {
+	id, ok := parseSupplierProviderID(c)
+	if !ok {
+		return
+	}
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		response.ErrorFrom(c, badRequest("当前响应不支持登录进度流"))
+		return
+	}
+
+	c.Header("Content-Type", "text/event-stream; charset=utf-8")
+	c.Header("Cache-Control", "no-cache, no-transform")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+
+	streamCtx, cancel := context.WithCancel(c.Request.Context())
+	defer cancel()
+	stream := newSupplierSyncProgressStream(c.Writer, flusher, streamCtx.Done(), cancel)
+	ctx := service.WithSupplierSyncProgressObserver(streamCtx, stream.write)
+
+	token, err := fn(ctx, id)
+	if err != nil {
+		terminalErr := err
+		if errors.Is(err, service.ErrSupplierProviderDisabled) {
+			terminalErr = errors.New("供应商已停用，请先启用后再操作")
+		}
+		service.SupplierSyncProgressFail(ctx, service.SupplierSyncProgressStageError, terminalErr)
+		return
+	}
+	service.SupplierSyncProgressOK(ctx, service.SupplierSyncProgressStageDone, successMessage(token))
+}
+
 // ListSyncRuns 返回单个供应商的分页同步运行记录，包含每个阶段的错误详情。
 func (h *SupplierProviderSyncHandler) ListSyncRuns(c *gin.Context) {
 	id, ok := parseSupplierProviderID(c)
