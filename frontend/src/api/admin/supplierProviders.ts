@@ -27,6 +27,9 @@ export interface SupplierProvider {
   enabled: boolean
   disabled_reason: string
   disabled_at?: string
+  reauth_required: boolean
+  reauth_reason: string
+  reauth_required_at?: string
   turnstile_enabled: boolean
   is_default: boolean
   email: string
@@ -214,6 +217,7 @@ export interface SupplierProviderSummary {
   high_risk_count: number
   low_balance_count: number
   sync_failure_count: number
+  reauth_count: number
   rate_risk_count: number
 }
 

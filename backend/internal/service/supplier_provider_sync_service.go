@@ -671,19 +671,29 @@ func (s *SupplierProviderSyncService) providerPassword(provider *SupplierProvide
 	return password
 }
 
-func (s *SupplierProviderSyncService) disableProviderAfterAuthFailure(ctx context.Context, providerID int64, authErr error, syncedAt time.Time) error {
-	return s.providerRepo.DisableAfterAuthFailure(ctx, providerID, supplierProviderAuthFailureReason(authErr), syncedAt)
+// handleSyncAuthError 把同步阶段的认证/会话失效错误记录为“需重新登录”状态，
+// 不再自动停用供应商，也不在这里触发自动登录。
+func (s *SupplierProviderSyncService) handleSyncAuthError(ctx context.Context, providerID int64, err error, at time.Time) (string, error) {
+	if !IsSupplierProviderReauthRequired(err) && !IsSupplierProviderAuthFailure(err) {
+		return "", err
+	}
+	reason := supplierProviderReauthRequiredReason(err)
+	if markErr := s.providerRepo.MarkReauthRequired(ctx, providerID, reason, at); markErr != nil {
+		return reason, fmt.Errorf("%w；记录需重新登录状态失败: %v", err, markErr)
+	}
+	return reason, err
 }
 
-func supplierProviderAuthFailureWithDisableError(authErr, disableErr error) error {
-	if authErr == nil {
-		return disableErr
+func (s *SupplierProviderSyncService) markProviderReauthRequired(ctx context.Context, providerID int64, err error, at time.Time) error {
+	_, markedErr := s.handleSyncAuthError(ctx, providerID, err, at)
+	return markedErr
+}
+
+// clearProviderReauthRequired 手动刷新 Token 或重新登录成功后清除需重新登录状态。
+func (s *SupplierProviderSyncService) clearProviderReauthRequired(ctx context.Context, providerID int64) {
+	if err := s.providerRepo.ClearReauthRequired(ctx, providerID); err != nil {
+		logger.LegacyPrintf("supplier_provider_sync_service", "clear supplier provider reauth required failed provider_id=%d err=%v", providerID, err)
 	}
-	if disableErr == nil {
-		return authErr
-	}
-	// 以认证错误作为首个 %w，确保调用方仍可用 IsSupplierProviderAuthFailure 判断。
-	return fmt.Errorf("%w；自动停用供应商失败: %v", authErr, disableErr)
 }
 
 func (s *SupplierProviderSyncService) SyncAccounts(ctx context.Context, providerID int64, trigger string) (SupplierProviderSyncResult, error) {
@@ -730,9 +740,9 @@ func (s *SupplierProviderSyncService) SyncAccountRates(ctx context.Context, prov
 	if err != nil {
 		result.Status = SupplierSyncStatusFailed
 		result.Message = err.Error()
-		if IsSupplierProviderAuthFailure(err) {
-			result.Message = supplierProviderAuthFailureReason(err)
-			err = supplierProviderAuthFailureWithDisableError(err, s.disableProviderAfterAuthFailure(ctx, provider.ID, err, syncedAt))
+		if reason, handledErr := s.handleSyncAuthError(ctx, provider.ID, err, syncedAt); reason != "" {
+			result.Message = reason
+			err = handledErr
 		}
 		return result, err
 	}
@@ -1030,11 +1040,12 @@ func (s *SupplierProviderSyncService) backfillProviderCosts(ctx context.Context,
 					item.Message = fmt.Sprintf("%s；充值记录查询失败，未使用余额差兜底：%v", item.Message, rechargeErr)
 				}
 				stopAfterFetchFailure := false
-				if IsSupplierProviderAuthFailure(fetchErr) {
+				if IsSupplierProviderReauthRequired(fetchErr) || IsSupplierProviderAuthFailure(fetchErr) {
 					authFailure = true
 					stopAfterFetchFailure = true
-					item.Message = supplierProviderAuthFailureReason(fetchErr)
-					fetchErr = supplierProviderAuthFailureWithDisableError(fetchErr, s.disableProviderAfterAuthFailure(ctx, locked.ID, fetchErr, time.Now()))
+					reason, handledErr := s.handleSyncAuthError(ctx, locked.ID, fetchErr, time.Now())
+					item.Message = reason
+					fetchErr = handledErr
 				} else if IsSupplierProviderSessionFailure(fetchErr) {
 					sessionFailure = true
 					stopAfterFetchFailure = true
@@ -1132,7 +1143,7 @@ func (s *SupplierProviderSyncService) backfillProviderCosts(ctx context.Context,
 			run.Status = SupplierSyncStatusSuccess
 		}
 		if authFailure {
-			run.ErrorMessage = supplierProviderAuthFailureReason(firstErr)
+			run.ErrorMessage = supplierProviderReauthRequiredReason(firstErr)
 		} else if firstErr != nil {
 			run.ErrorMessage = firstErr.Error()
 		} else {
@@ -1140,8 +1151,8 @@ func (s *SupplierProviderSyncService) backfillProviderCosts(ctx context.Context,
 		}
 		var callbackErr error
 		if finishErr := s.dataRepo.FinishSyncRun(ctx, run); finishErr != nil {
-			if firstErr != nil && IsSupplierProviderAuthFailure(firstErr) {
-				callbackErr = supplierProviderAuthFailureWithDisableError(firstErr, fmt.Errorf("finish supplier cost backfill run: %w", finishErr))
+			if firstErr != nil && (IsSupplierProviderReauthRequired(firstErr) || IsSupplierProviderAuthFailure(firstErr)) {
+				callbackErr = fmt.Errorf("%w；完成供应商成本回补运行记录失败: %v", firstErr, finishErr)
 			} else if firstErr != nil && IsSupplierProviderSessionFailure(firstErr) {
 				callbackErr = supplierProviderSessionFailureWithFinishError(firstErr, finishErr)
 			} else {
@@ -1326,12 +1337,12 @@ func (s *SupplierProviderSyncService) TestEndpoint(ctx context.Context, provider
 	}
 	result, err := tester.TestEndpoint(ctx, provider, password, scope)
 	if err == nil && supplierProviderEndpointAuthFailure(result) {
-		err = wrapSupplierProviderAuthFailure(fmt.Errorf("supplier provider endpoint test returned HTTP %d: %s", result.HTTPStatus, result.Error))
+		err = wrapSupplierProviderReauthRequired(fmt.Errorf("supplier provider endpoint test returned HTTP %d: %s", result.HTTPStatus, result.Error))
 	}
 	if err != nil {
-		if IsSupplierProviderAuthFailure(err) {
-			result.Error = supplierProviderAuthFailureReason(err)
-			err = supplierProviderAuthFailureWithDisableError(err, s.disableProviderAfterAuthFailure(ctx, provider.ID, err, time.Now()))
+		if reason, handledErr := s.handleSyncAuthError(ctx, provider.ID, err, time.Now()); reason != "" {
+			result.Error = reason
+			err = handledErr
 		}
 		return result, err
 	}
@@ -1387,7 +1398,7 @@ func (s *SupplierProviderSyncService) SyncAll(ctx context.Context, providerID in
 			result.Counts.CreatedCount += stage.Counts.CreatedCount
 			result.Counts.UpdatedCount += stage.Counts.UpdatedCount
 			result.Counts.SkippedCount += stage.Counts.SkippedCount
-			if IsSupplierProviderAuthFailure(stageErr) {
+			if IsSupplierProviderReauthRequired(stageErr) || IsSupplierProviderAuthFailure(stageErr) {
 				authFailure = true
 				authErr = stageErr
 				result.Status = SupplierSyncStatusFailed
@@ -1411,7 +1422,7 @@ func (s *SupplierProviderSyncService) SyncAll(ctx context.Context, providerID in
 			if len(result.Stages) > 0 {
 				result.Message = result.Stages[len(result.Stages)-1].Message
 			} else {
-				result.Message = supplierProviderAuthFailureReason(authErr)
+				result.Message = supplierProviderReauthRequiredReason(authErr)
 			}
 		} else if !sessionFailure {
 			result.Message = supplierSyncMessage(result.Status)
@@ -1498,6 +1509,15 @@ func (s *SupplierProviderSyncService) syncWithLock(ctx context.Context, provider
 		}
 		defer func() { _ = s.syncLock.ReleaseSyncLock(context.Background(), providerID, owner) }()
 	}
+	if provider.ReauthRequired {
+		reason := strings.TrimSpace(provider.ReauthReason)
+		if reason == "" {
+			reason = "上游登录会话已失效；请手动刷新 Token 或重新登录"
+		}
+		err := wrapSupplierProviderReauthRequired(errors.New(reason))
+		SupplierSyncProgressFail(ctx, SupplierSyncProgressStagePrepare, err)
+		return SupplierProviderSyncResult{ProviderID: provider.ID, ProviderName: provider.Name, Status: SupplierSyncStatusFailed, Message: reason}, err
+	}
 	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePrepare, "供应商配置校验通过，已开始同步")
 	return fn(provider)
 }
@@ -1554,9 +1574,9 @@ func (s *SupplierProviderSyncService) syncStage(ctx context.Context, provider *S
 	if err != nil {
 		result.Status = SupplierSyncStatusFailed
 		result.Message = err.Error()
-		if IsSupplierProviderAuthFailure(err) {
-			result.Message = supplierProviderAuthFailureReason(err)
-			err = supplierProviderAuthFailureWithDisableError(err, s.disableProviderAfterAuthFailure(ctx, provider.ID, err, result.FinishedAt))
+		if reason, handledErr := s.handleSyncAuthError(ctx, provider.ID, err, result.FinishedAt); reason != "" {
+			result.Message = reason
+			err = handledErr
 		}
 	} else {
 		result.Status = SupplierSyncStatusSuccess
@@ -1665,7 +1685,7 @@ func (s *SupplierProviderSyncService) syncCostStage(ctx context.Context, provide
 	} else {
 		// 成本接口取不到数据时用计算成本兜底；
 		// 认证失败、会话失败属于需要停用供应商或无法继续同步的情况，不走兜底。
-		if !IsSupplierProviderAuthFailure(requestErr) && !IsSupplierProviderSessionFailure(requestErr) {
+		if !IsSupplierProviderAuthFailure(requestErr) && !IsSupplierProviderReauthRequired(requestErr) && !IsSupplierProviderSessionFailure(requestErr) {
 			calculated, calcErr := s.calculatedCostForDay(ctx, provider, password, statDay)
 			switch {
 			case calcErr != nil:
@@ -1697,9 +1717,9 @@ func (s *SupplierProviderSyncService) syncCostStage(ctx context.Context, provide
 	if err != nil {
 		result.Status = SupplierSyncStatusFailed
 		result.Message = err.Error()
-		if IsSupplierProviderAuthFailure(err) {
-			result.Message = supplierProviderAuthFailureReason(err)
-			err = supplierProviderAuthFailureWithDisableError(err, s.disableProviderAfterAuthFailure(ctx, provider.ID, err, result.FinishedAt))
+		if reason, handledErr := s.handleSyncAuthError(ctx, provider.ID, err, result.FinishedAt); reason != "" {
+			result.Message = reason
+			err = handledErr
 		}
 		if requestErr == nil {
 			SupplierSyncProgressFail(ctx, SupplierSyncProgressStagePersist, err)
@@ -1795,10 +1815,13 @@ func (s *SupplierProviderSyncService) syncGroupCostStage(ctx context.Context, pr
 		if marked, markErr := s.dataRepo.MarkGroupCostsStale(ctx, provider.ID, statDay); markErr == nil {
 			staleCount = marked
 		}
+		message := fmt.Sprintf("分组花费拉取失败，已保留历史明细（%d 条标记为过期）：%v", staleCount, fetchErr)
+		if reason, handledErr := s.handleSyncAuthError(ctx, provider.ID, fetchErr, time.Now()); reason != "" {
+			message = fmt.Sprintf("分组花费拉取失败，已保留历史明细（%d 条标记为过期）：%s", staleCount, reason)
+			fetchErr = handledErr
+		}
 		SupplierSyncProgressFail(ctx, SupplierSyncProgressStageCost, fetchErr)
-		return finish(SupplierSyncStatusFailed,
-			fmt.Sprintf("分组花费拉取失败，已保留历史明细（%d 条标记为过期）：%v", staleCount, fetchErr),
-			SupplierSyncCounts{CheckedCount: 1}, fetchErr)
+		return finish(SupplierSyncStatusFailed, message, SupplierSyncCounts{CheckedCount: 1}, fetchErr)
 	}
 
 	SupplierSyncProgress(ctx, SupplierSyncProgressStagePersist, fmt.Sprintf("正在写入 %d 条分组花费明细", len(groups)), nil)
@@ -1888,8 +1911,8 @@ func (s *SupplierProviderSyncService) syncStageAsSummary(ctx context.Context, pr
 	result, err := s.syncStage(ctx, provider, password, scope, SupplierSyncTriggerScheduled, false)
 	if err != nil {
 		result.Status = SupplierSyncStatusFailed
-		if IsSupplierProviderAuthFailure(err) {
-			result.Message = supplierProviderAuthFailureReason(err)
+		if IsSupplierProviderReauthRequired(err) || IsSupplierProviderAuthFailure(err) {
+			result.Message = supplierProviderReauthRequiredReason(err)
 		} else {
 			result.Message = err.Error()
 		}
@@ -1901,8 +1924,8 @@ func (s *SupplierProviderSyncService) syncCostStageAsSummary(ctx context.Context
 	result, err := s.syncCostStage(ctx, provider, password, day, SupplierSyncTriggerScheduled, false)
 	if err != nil {
 		result.Status = SupplierSyncStatusFailed
-		if IsSupplierProviderAuthFailure(err) {
-			result.Message = supplierProviderAuthFailureReason(err)
+		if IsSupplierProviderReauthRequired(err) || IsSupplierProviderAuthFailure(err) {
+			result.Message = supplierProviderReauthRequiredReason(err)
 		} else {
 			result.Message = err.Error()
 		}
@@ -2088,16 +2111,35 @@ func (s *SupplierProviderSyncService) RefreshToken(ctx context.Context, provider
 		if !ok {
 			return SupplierProviderAuthToken{}, infraerrors.BadRequest("SUPPLIER_PROVIDER_REAUTH_UNSUPPORTED", "current supplier type does not support manual reauthentication")
 		}
-		return reauthenticator.Reauthenticate(ctx, provider, s.providerPassword(provider))
+		token, authErr := reauthenticator.Reauthenticate(ctx, provider, s.providerPassword(provider))
+		return s.finishManualAuthResult(ctx, provider.ID, token, authErr)
 	}
 	refresher, ok := s.remote.(SupplierProviderRemoteTokenRefresher)
 	if !ok {
 		return SupplierProviderAuthToken{}, infraerrors.BadRequest("SUPPLIER_PROVIDER_TOKEN_REFRESH_UNSUPPORTED", "current supplier type does not support manual token refresh")
 	}
-	return refresher.RefreshToken(ctx, provider)
+	token, authErr := refresher.RefreshToken(ctx, provider)
+	return s.finishManualAuthResult(ctx, provider.ID, token, authErr)
 }
 
-// Reauthenticate 手动强制重新登录：不限 New API 认证模式，用已保存密码重新获取登录凭据并覆盖本地缓存，
+// finishManualAuthResult 根据手动刷新/重新登录结果维护“需重新登录”状态：
+// 成功清除标记；明确凭据失效时记录标记；其余错误保持原状态。
+func (s *SupplierProviderSyncService) finishManualAuthResult(ctx context.Context, providerID int64, token SupplierProviderAuthToken, err error) (SupplierProviderAuthToken, error) {
+	if err != nil {
+		if IsSupplierProviderReauthRequired(err) {
+			reason := supplierProviderReauthRequiredReason(err)
+			if markErr := s.providerRepo.MarkReauthRequired(ctx, providerID, reason, time.Now()); markErr != nil {
+				logger.LegacyPrintf("supplier_provider_sync_service", "mark supplier provider reauth required failed provider_id=%d err=%v", providerID, markErr)
+			}
+			return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New(reason))
+		}
+		return SupplierProviderAuthToken{}, err
+	}
+	s.clearProviderReauthRequired(ctx, providerID)
+	return token, nil
+}
+
+// Reauthenticate 手动强制重新登录：用已保存密码重新获取登录凭据并覆盖本地缓存，
 // 不触发任何同步阶段，也不会写入同步运行记录。
 func (s *SupplierProviderSyncService) Reauthenticate(ctx context.Context, providerID int64) (SupplierProviderAuthToken, error) {
 	ctx = WithSupplierProviderAuthSource(ctx, SupplierProviderAuthSourceManual)
@@ -2105,7 +2147,9 @@ func (s *SupplierProviderSyncService) Reauthenticate(ctx context.Context, provid
 	if err != nil {
 		return SupplierProviderAuthToken{}, err
 	}
-	if normalizeSupplierProviderType(provider.ProviderType) != SupplierProviderTypeNewAPI {
+	switch normalizeSupplierProviderType(provider.ProviderType) {
+	case SupplierProviderTypeNewAPI, SupplierProviderTypeSub2API:
+	default:
 		return SupplierProviderAuthToken{}, infraerrors.BadRequest("SUPPLIER_PROVIDER_REAUTH_UNSUPPORTED", "current supplier type does not support manual reauthentication")
 	}
 	reauthenticator, ok := s.remote.(SupplierProviderRemoteReauthenticator)
@@ -2113,7 +2157,8 @@ func (s *SupplierProviderSyncService) Reauthenticate(ctx context.Context, provid
 		return SupplierProviderAuthToken{}, infraerrors.BadRequest("SUPPLIER_PROVIDER_REAUTH_UNSUPPORTED", "current supplier type does not support manual reauthentication")
 	}
 	logger.LegacyPrintf("supplier_provider_sync_service", "manual reauthenticate provider_id=%d provider_code=%s provider_type=%s newapi_auth_mode=%s", provider.ID, provider.Code, provider.ProviderType, provider.NewAPIAuthMode)
-	return reauthenticator.Reauthenticate(ctx, provider, s.providerPassword(provider))
+	token, authErr := reauthenticator.Reauthenticate(ctx, provider, s.providerPassword(provider))
+	return s.finishManualAuthResult(ctx, provider.ID, token, authErr)
 }
 
 // ListSyncRuns 返回单个供应商最近的同步运行记录，供管理端查看各阶段失败原因。

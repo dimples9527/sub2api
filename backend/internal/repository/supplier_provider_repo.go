@@ -35,7 +35,8 @@ SELECT p.id, p.code, p.name, p.provider_type, p.newapi_auth_mode, p.base_url, p.
        p.api_keys_url, p.groups_url, p.available_groups_url, p.balance_url,
        p.usage_cost_url, p.group_cost_url, p.recharge_url, p.monitor_url, p.account_name_prefix, p.temp_disable_minutes,
        p.account_rate_multiplier_scale, p.sort_order, p.enabled, p.turnstile_enabled, p.is_default,
-       COALESCE(p.disabled_reason, ''), p.disabled_at, p.created_at, p.updated_at,
+       COALESCE(p.disabled_reason, ''), p.disabled_at,
+       p.reauth_required, COALESCE(p.reauth_reason, ''), p.reauth_required_at, p.created_at, p.updated_at,
        COALESCE(c.email, ''), COALESCE(c.username, ''), COALESCE(c.password_encrypted, ''),
        COALESCE(s.status, 'unknown'), COALESCE(s.risk_level, 'normal'),
        COALESCE(s.valid_account_count, 0), COALESCE(s.schedulable_account_count, 0),
@@ -97,6 +98,7 @@ SELECT
   COUNT(*) FILTER (WHERE COALESCE(s.risk_level, 'normal') IN ('high', 'critical')) AS high_risk_count,
   COUNT(*) FILTER (WHERE s.estimated_days IS NOT NULL AND s.estimated_days < 3) AS low_balance_count,
   COUNT(*) FILTER (WHERE COALESCE(s.sync_status, 'never') = 'failed') AS sync_failure_count,
+  COUNT(*) FILTER (WHERE p.reauth_required = TRUE) AS reauth_count,
   COALESCE(SUM(COALESCE(s.rate_risk_count, 0)), 0) AS rate_risk_count
 FROM supplier_providers p
 LEFT JOIN supplier_provider_runtime_stats s ON s.provider_id = p.id
@@ -106,6 +108,7 @@ WHERE `+where, args...).Scan(
 		&summary.HighRiskCount,
 		&summary.LowBalanceCount,
 		&summary.SyncFailureCount,
+		&summary.ReauthCount,
 		&summary.RateRiskCount,
 	)
 	if err != nil {
@@ -589,13 +592,15 @@ UPDATE supplier_providers SET
   api_keys_url=$8, groups_url=$9, available_groups_url=$10, balance_url=$11,
   usage_cost_url=$12, group_cost_url=$13, recharge_url=$14, monitor_url=$15, account_name_prefix=$16, temp_disable_minutes=$17,
   account_rate_multiplier_scale=$18, sort_order=$19, enabled=$20,
-  turnstile_enabled=$21, is_default=$22, disabled_reason=$23, disabled_at=$24, updated_at=NOW()
+  turnstile_enabled=$21, is_default=$22, disabled_reason=$23, disabled_at=$24,
+  reauth_required=$25, reauth_reason=$26, reauth_required_at=$27, updated_at=NOW()
 WHERE id=$1 AND deleted_at IS NULL`, provider.ID, provider.Code, provider.Name,
 		provider.ProviderType, provider.NewAPIAuthMode, provider.BaseURL, provider.LoginURL, provider.APIKeysURL,
 		provider.GroupsURL, provider.AvailableGroupsURL, provider.BalanceURL,
 		provider.UsageCostURL, provider.GroupCostURL, provider.RechargeURL, provider.MonitorURL, provider.AccountNamePrefix, provider.TempDisableMinutes,
 		provider.AccountRateMultiplierScale, provider.SortOrder, provider.Enabled,
-		provider.TurnstileEnabled, provider.IsDefault, provider.DisabledReason, provider.DisabledAt)
+		provider.TurnstileEnabled, provider.IsDefault, provider.DisabledReason, provider.DisabledAt,
+		provider.ReauthRequired, provider.ReauthReason, provider.ReauthRequiredAt)
 	if err != nil {
 		return mapSupplierProviderError(err)
 	}
@@ -612,6 +617,38 @@ password_encrypted=EXCLUDED.password_encrypted, updated_at=NOW()`, provider.ID, 
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit supplier provider update: %w", err)
+	}
+	return nil
+}
+
+func (r *supplierProviderRepository) MarkReauthRequired(ctx context.Context, providerID int64, reason string, markedAt time.Time) error {
+	result, err := r.db.ExecContext(ctx, `
+UPDATE supplier_providers
+SET reauth_required=TRUE, reauth_reason=$2, reauth_required_at=$3::timestamptz, updated_at=NOW()
+WHERE id=$1 AND deleted_at IS NULL`, providerID, reason, markedAt)
+	if err != nil {
+		return fmt.Errorf("mark supplier provider reauth required: %w", err)
+	}
+	if affected, affectedErr := result.RowsAffected(); affectedErr != nil {
+		return fmt.Errorf("check supplier provider reauth update: %w", affectedErr)
+	} else if affected == 0 {
+		return service.ErrSupplierProviderNotFound
+	}
+	return nil
+}
+
+func (r *supplierProviderRepository) ClearReauthRequired(ctx context.Context, providerID int64) error {
+	result, err := r.db.ExecContext(ctx, `
+UPDATE supplier_providers
+SET reauth_required=FALSE, reauth_reason='', reauth_required_at=NULL, updated_at=NOW()
+WHERE id=$1 AND deleted_at IS NULL`, providerID)
+	if err != nil {
+		return fmt.Errorf("clear supplier provider reauth required: %w", err)
+	}
+	if affected, affectedErr := result.RowsAffected(); affectedErr != nil {
+		return fmt.Errorf("check supplier provider reauth clear: %w", affectedErr)
+	} else if affected == 0 {
+		return service.ErrSupplierProviderNotFound
 	}
 	return nil
 }
@@ -711,12 +748,14 @@ func scanSupplierProvider(scanner supplierProviderScanner) (*service.SupplierPro
 	var authLastCacheHitAt sql.NullTime
 	var authLastTokenExpiresAt sql.NullTime
 	var disabledAt sql.NullTime
+	var reauthRequiredAt sql.NullTime
 	err := scanner.Scan(&provider.ID, &provider.Code, &provider.Name, &provider.ProviderType, &provider.NewAPIAuthMode,
 		&provider.BaseURL, &provider.LoginURL, &provider.APIKeysURL, &provider.GroupsURL,
 		&provider.AvailableGroupsURL, &provider.BalanceURL, &provider.UsageCostURL, &provider.GroupCostURL, &provider.RechargeURL, &provider.MonitorURL,
 		&provider.AccountNamePrefix, &provider.TempDisableMinutes,
 		&provider.AccountRateMultiplierScale, &provider.SortOrder, &provider.Enabled,
 		&provider.TurnstileEnabled, &provider.IsDefault, &provider.DisabledReason, &disabledAt,
+		&provider.ReauthRequired, &provider.ReauthReason, &reauthRequiredAt,
 		&provider.CreatedAt, &provider.UpdatedAt, &provider.Email,
 		&provider.Username, &provider.PasswordEncrypted, &provider.Status, &provider.RiskLevel,
 		&provider.ValidAccountCount, &provider.SchedulableAccountCount, &provider.RequestCount,
@@ -748,6 +787,9 @@ func scanSupplierProvider(scanner supplierProviderScanner) (*service.SupplierPro
 	}
 	if disabledAt.Valid {
 		provider.DisabledAt = &disabledAt.Time
+	}
+	if reauthRequiredAt.Valid {
+		provider.ReauthRequiredAt = &reauthRequiredAt.Time
 	}
 	provider.CredentialConfigured = provider.PasswordEncrypted != ""
 	return provider, nil

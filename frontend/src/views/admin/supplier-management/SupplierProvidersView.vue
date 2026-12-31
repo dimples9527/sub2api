@@ -352,7 +352,7 @@
           <template #cell-actions="{ row: provider }">
             <div class="sp-inline sp-provider-row-actions" @click.stop>
               <button
-                v-if="provider.provider_type === 'newapi'"
+                v-if="supportsAuthActions(provider)"
                 class="sp-button small"
                 type="button"
                 :data-test="`supplier-provider-refresh-token-${provider.id}`"
@@ -497,11 +497,14 @@
           <div class="sp-detail-cell"><span>最近同步</span><b>{{ syncText(selectedProvider) }}</b></div>
         </div>
         <div
-          v-if="selectedProvider.disabled_reason || (selectedProvider.sync_status === 'failed' && selectedProvider.sync_message)"
+          v-if="selectedProvider.disabled_reason || selectedProvider.reauth_required || (selectedProvider.sync_status === 'failed' && selectedProvider.sync_message)"
           class="sp-alert"
           data-test="supplier-provider-detail-reason"
         >
           <div v-if="selectedProvider.disabled_reason">停用原因：{{ autoDisableDetail(selectedProvider) || selectedProvider.disabled_reason }}</div>
+          <div v-if="selectedProvider.reauth_required" data-test="supplier-provider-detail-reauth">
+            需重新登录：{{ reauthReasonText(selectedProvider) }}
+          </div>
           <div
             v-if="selectedProvider.sync_status === 'failed' && selectedProvider.sync_message && (!selectedProvider.disabled_reason || syncFailureDetail(selectedProvider) !== autoDisableDetail(selectedProvider))"
           >最近同步失败原因：{{ syncFailureDetail(selectedProvider) || selectedProvider.sync_message }}</div>
@@ -511,7 +514,7 @@
           <button class="sp-button" type="button" @click="openProviderRechargeHistory(selectedProvider)">充值记录</button>
           <button class="sp-button" type="button" @click="openAuthHistory(selectedProvider)">登录与 Token</button>
           <button
-            v-if="selectedProvider.provider_type === 'newapi'"
+            v-if="supportsAuthActions(selectedProvider)"
             class="sp-button"
             type="button"
             data-test="supplier-provider-detail-refresh-token"
@@ -1429,7 +1432,7 @@
             <span>同步记录</span>
           </button>
           <button
-            v-if="provider.provider_type === 'newapi'"
+            v-if="supportsAuthActions(provider)"
             type="button"
             class="sp-provider-action-item"
             :data-test="`supplier-provider-relogin-${provider.id}`"
@@ -1592,6 +1595,7 @@ const emptySummary = (): SupplierProviderSummary => ({
   high_risk_count: 0,
   low_balance_count: 0,
   sync_failure_count: 0,
+  reauth_count: 0,
   rate_risk_count: 0,
 })
 
@@ -2374,6 +2378,7 @@ const metrics = computed(() => [
   { key: 'risk', tone: 'red', label: '高风险供应商', value: String(summary.value.high_risk_count), foot: '风险等级为 high 或 critical' },
   { key: 'balance', tone: 'orange', label: '余额不足 3 天', value: String(summary.value.low_balance_count), foot: '按预计可用天数判断' },
   { key: 'sync', tone: 'blue', label: '同步异常', value: String(summary.value.sync_failure_count), foot: '最近同步状态失败' },
+  { key: 'reauth', tone: 'orange', label: '需重新登录', value: String(summary.value.reauth_count || 0), foot: '会话失效，需手动刷新 Token 或重新登录' },
 ])
 
 /**
@@ -2404,6 +2409,7 @@ const filteredProviders = computed(() => providers.value.filter(provider => {
   if (filter.value === 'risk' && !['high', 'critical'].includes(provider.risk_level)) return false
   if (filter.value === 'balance' && !isLowBalance(provider)) return false
   if (filter.value === 'sync' && provider.sync_status !== 'failed') return false
+  if (filter.value === 'reauth' && !provider.reauth_required) return false
   return true
 }))
 
@@ -4003,7 +4009,7 @@ function closeAuthProgressDialog() {
 
 // runSupplierAuthAction 通过 SSE 展示手动刷新 Token / 强制重新登录的真实阶段，只刷新凭据、不执行同步。
 async function runSupplierAuthAction(provider: SupplierProvider, action: SupplierAuthStreamAction) {
-  if (provider.provider_type !== 'newapi' || refreshingTokenIDs.value.has(provider.id)) return
+  if (!supportsAuthActions(provider) || refreshingTokenIDs.value.has(provider.id)) return
   refreshingTokenIDs.value = new Set(refreshingTokenIDs.value).add(provider.id)
   const cookieSession = usesCookieSession(provider)
   const title = action === 'relogin' ? '重新登录' : cookieSession ? '刷新登录会话' : '刷新 Token'
@@ -4275,6 +4281,7 @@ function providerNameTypeStyle(providerType?: string): Record<string, string> | 
 
 function statusTone(provider: SupplierProvider): Tone {
   if (!provider.enabled) return ''
+  if (provider.reauth_required) return 'bad'
   if (['critical', 'high'].includes(provider.risk_level)) return 'bad'
   if (provider.risk_level === 'medium' || isLowBalance(provider)) return 'warn'
   if (provider.sync_status === 'failed') return 'info'
@@ -4283,11 +4290,21 @@ function statusTone(provider: SupplierProvider): Tone {
 
 function statusText(provider: SupplierProvider): string {
   if (!provider.enabled) return provider.disabled_reason ? '已停用（登录失败）' : '已停用'
+  if (provider.reauth_required) return '需重新登录'
   if (provider.risk_level === 'critical') return '严重风险'
   if (provider.risk_level === 'high') return '高风险'
   if (provider.risk_level === 'medium') return '需关注'
   if (provider.status && provider.status !== 'unknown') return provider.status
   return provider.is_default ? '默认启用' : '启用'
+}
+
+function supportsAuthActions(provider: SupplierProvider): boolean {
+  return ['newapi', 'sub2api'].includes(provider.provider_type)
+}
+
+function reauthReasonText(provider: SupplierProvider): string {
+  const reason = (provider.reauth_reason || '').replace(/\s+/g, ' ').trim()
+  return reason || '上游登录会话已失效；请手动刷新 Token 或重新登录'
 }
 
 
@@ -4342,6 +4359,7 @@ function statusReasonText(provider: SupplierProvider): string {
     const detail = autoDisableDetail(provider)
     return detail ? `${detail}（供应商已自动停用）` : (provider.disabled_at ? '手动停用' : provider.disabled_reason)
   }
+  if (provider.reauth_required) return reauthReasonText(provider)
   if (provider.sync_status === 'failed' && provider.sync_message) return failureDetail(provider) || provider.sync_message
   return ''
 }

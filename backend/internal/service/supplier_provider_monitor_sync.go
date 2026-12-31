@@ -196,9 +196,9 @@ func (s *SupplierProviderSyncService) syncProviderMonitors(ctx context.Context, 
 		monitors, fetchErr := monitorClient.FetchMonitorItems(ctx, locked, s.providerPassword(locked))
 		if fetchErr != nil {
 			message := fetchErr.Error()
-			if IsSupplierProviderAuthFailure(fetchErr) {
-				message = supplierProviderAuthFailureReason(fetchErr)
-				fetchErr = supplierProviderAuthFailureWithDisableError(fetchErr, s.disableProviderAfterAuthFailure(ctx, locked.ID, fetchErr, time.Now()))
+			if reason, handledErr := s.handleSyncAuthError(ctx, locked.ID, fetchErr, time.Now()); reason != "" {
+				message = reason
+				fetchErr = handledErr
 			}
 			out = append(out, SupplierProviderMonitorSyncItem{ProviderID: locked.ID, ProviderName: locked.Name, ProviderType: locked.ProviderType, Status: SupplierSyncStatusFailed, Message: message})
 			finish(SupplierSyncStatusFailed, SupplierSyncCounts{}, message)

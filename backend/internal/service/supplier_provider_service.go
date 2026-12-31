@@ -65,6 +65,9 @@ type SupplierProvider struct {
 	Enabled                    bool                        `json:"enabled"`
 	DisabledReason             string                      `json:"disabled_reason"`
 	DisabledAt                 *time.Time                  `json:"disabled_at,omitempty"`
+	ReauthRequired             bool                        `json:"reauth_required"`
+	ReauthReason               string                      `json:"reauth_reason"`
+	ReauthRequiredAt           *time.Time                  `json:"reauth_required_at,omitempty"`
 	TurnstileEnabled           bool                        `json:"turnstile_enabled"`
 	IsDefault                  bool                        `json:"is_default"`
 	Email                      string                      `json:"email"`
@@ -165,6 +168,7 @@ type SupplierProviderSummary struct {
 	HighRiskCount    int   `json:"high_risk_count"`
 	LowBalanceCount  int   `json:"low_balance_count"`
 	SyncFailureCount int   `json:"sync_failure_count"`
+	ReauthCount      int   `json:"reauth_count"`
 	RateRiskCount    int   `json:"rate_risk_count"`
 }
 
@@ -283,7 +287,10 @@ type SupplierProviderRepository interface {
 	GetByID(ctx context.Context, id int64) (*SupplierProvider, error)
 	Create(ctx context.Context, provider *SupplierProvider) error
 	Update(ctx context.Context, provider *SupplierProvider) error
-	DisableAfterAuthFailure(ctx context.Context, providerID int64, message string, syncedAt time.Time) error
+	// MarkReauthRequired 标记供应商需要人工刷新 Token 或重新登录，不移除供应商的启用状态。
+	MarkReauthRequired(ctx context.Context, providerID int64, reason string, markedAt time.Time) error
+	// ClearReauthRequired 清除“需重新登录”状态，例如手动刷新 Token 或重新登录成功后。
+	ClearReauthRequired(ctx context.Context, providerID int64) error
 	Delete(ctx context.Context, id int64) error
 	SetDefault(ctx context.Context, id int64) (*SupplierProvider, error)
 }
@@ -735,8 +742,20 @@ func (s *SupplierProviderService) Update(ctx context.Context, id int64, params S
 	if strings.TrimSpace(params.Password) != "" {
 		provider.PasswordEncrypted = strings.TrimSpace(params.Password)
 	}
+	authChanged := s.authConfigurationChanged(existing, provider)
+	if authChanged {
+		// 认证配置变更会清掉缓存凭据，下次同步前需要重新建立登录会话。
+		now := time.Now()
+		provider.ReauthRequired = true
+		provider.ReauthReason = "认证配置已变更；请手动刷新 Token 或重新登录"
+		provider.ReauthRequiredAt = &now
+	} else {
+		provider.ReauthRequired = existing.ReauthRequired
+		provider.ReauthReason = existing.ReauthReason
+		provider.ReauthRequiredAt = existing.ReauthRequiredAt
+	}
 	logger.LegacyPrintf("supplier_provider_service", "upsert provider action=update provider_id=%d provider_code=%s provider_type=%s previous_newapi_auth_mode=%s requested_newapi_auth_mode=%s normalized_newapi_auth_mode=%s enabled=%t", provider.ID, provider.Code, provider.ProviderType, existing.NewAPIAuthMode, requestedNewAPIAuthMode, provider.NewAPIAuthMode, provider.Enabled)
-	if s.authConfigurationChanged(existing, provider) {
+	if authChanged {
 		if err := s.deleteToken(ctx, id); err != nil {
 			return nil, err
 		}

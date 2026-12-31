@@ -137,6 +137,8 @@ function createProviderRow(id: number, name: string, todayCost: number, balance:
     sync_status: 'success',
     sort_order: sortOrder,
     last_sync_at: `2026-07-${26 - id}T08:00:00Z`,
+    reauth_required: false,
+    reauth_reason: '',
   }
 }
 
@@ -212,6 +214,7 @@ function mockSingleNewAPIProvider() {
       high_risk_count: 0,
       low_balance_count: 0,
       sync_failure_count: 0,
+      reauth_count: 0,
       rate_risk_count: 0,
     },
     total: 1,
@@ -363,6 +366,7 @@ describe('SupplierProvidersView payload normalization', () => {
         high_risk_count: 0,
         low_balance_count: 0,
         sync_failure_count: 0,
+        reauth_count: 0,
         rate_risk_count: 0,
       },
       total: providerRows.length,
@@ -426,7 +430,7 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(providerViewMocks.testProviderEndpoint).not.toHaveBeenCalled()
   })
 
-  it('shows the manual refresh button only for NewAPI providers and refreshes the token', async () => {
+  it('shows the manual refresh button for NewAPI and Sub2API providers and refreshes the token', async () => {
     providerRows.splice(0, providerRows.length, ...[
       { ...createProviderRow(1, 'NewAPI', 30, 100, 1), provider_type: 'newapi' },
       createProviderRow(2, 'Sub2API', 10, 20, 2),
@@ -440,7 +444,7 @@ describe('SupplierProvidersView payload normalization', () => {
     const wrapper = await mountSupplierProviders()
     const refreshButton = wrapper.get('[data-test="supplier-provider-refresh-token-1"]')
 
-    expect(wrapper.find('[data-test="supplier-provider-refresh-token-2"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="supplier-provider-refresh-token-2"]').exists()).toBe(true)
     await refreshButton.trigger('click')
     await flushPromises()
 
@@ -452,6 +456,14 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(wrapper.find('[data-test="supplier-auth-progress"]').text()).toContain('正在续期上游会话')
     expect(wrapper.find('[data-test="supplier-auth-progress-status"]').text()).toContain('已完成')
     expect(providerViewMocks.showSuccess).toHaveBeenCalledWith('Token 刷新成功')
+
+    await wrapper.get('[data-test="supplier-provider-refresh-token-2"]').trigger('click')
+    await flushPromises()
+    expect(providerViewMocks.streamSupplierProviderAuth).toHaveBeenLastCalledWith(
+      2,
+      'refresh-token',
+      expect.objectContaining({ onEvent: expect.any(Function) }),
+    )
   })
 
   it('disables the manual refresh button while the request is running', async () => {
@@ -510,7 +522,7 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(providerViewMocks.showSuccess).toHaveBeenCalledWith('登录会话已更新')
   })
 
-  it('exposes forced relogin in the more menu for any NewAPI auth mode without syncing', async () => {
+  it('exposes forced relogin in the more menu for NewAPI and Sub2API providers without syncing', async () => {
     providerRows.splice(0, providerRows.length, ...[
       { ...createProviderRow(1, 'NewAPI', 30, 100, 1), provider_type: 'newapi', newapi_auth_mode: 'access_token_refresh' },
       createProviderRow(2, 'Sub2API', 10, 20, 2),
@@ -543,7 +555,54 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(providerViewMocks.syncProvider).not.toHaveBeenCalled()
 
     await wrapper.get('[data-test="supplier-provider-more-2"]').trigger('click')
-    expect(document.body.querySelector('[data-test="supplier-provider-relogin-2"]')).toBeNull()
+    const sub2APIReloginButton = document.body.querySelector<HTMLButtonElement>('[data-test="supplier-provider-relogin-2"]')
+    expect(sub2APIReloginButton).not.toBeNull()
+    expect(sub2APIReloginButton!.textContent).toContain('重新登录')
+  })
+
+  it('exposes reauth required status in the metric, filter, row and detail drawer', async () => {
+    providerRows.splice(0, providerRows.length, ...[
+      {
+        ...createProviderRow(1, 'Alpha', 30, 100, 1),
+        reauth_required: true,
+        reauth_reason: '本地没有可用的登录会话',
+        reauth_required_at: '2026-08-08T08:00:00Z',
+      },
+      createProviderRow(2, 'Beta', 10, 20, 2),
+    ])
+    providerViewMocks.listProviders.mockResolvedValueOnce({
+      items: providerRows,
+      summary: {
+        total_count: 2,
+        enabled_count: 2,
+        high_risk_count: 0,
+        low_balance_count: 0,
+        sync_failure_count: 0,
+        reauth_count: 1,
+        rate_risk_count: 0,
+      },
+      total: 2,
+      page: 1,
+      page_size: 100,
+    })
+
+    const wrapper = await mountSupplierProviders()
+    const rowIds = () => wrapper.findAll('tbody tr[data-row-id]').map(row => row.attributes('data-row-id'))
+
+    const reauthCard = wrapper.get('[data-test="supplier-provider-metric-reauth"]')
+    expect(reauthCard.text()).toContain('需重新登录')
+    expect(reauthCard.text()).toContain('1')
+    expect(wrapper.get('tbody tr[data-row-id="1"]').text()).toContain('需重新登录')
+
+    await wrapper.get('[data-test="supplier-provider-filter-all"]').trigger('click')
+    await reauthCard.trigger('click')
+    expect(rowIds()).toEqual(['1'])
+
+    await wrapper.get('tbody tr[data-row-id="1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="supplier-provider-detail-reauth"]').text()).toContain('需重新登录')
+    expect(wrapper.get('[data-test="supplier-provider-detail-reauth"]').text()).toContain('本地没有可用的登录会话')
+    expect(wrapper.get('[data-test="supplier-provider-detail-refresh-token"]').exists()).toBe(true)
   })
 
   it('shows the auth failure reason in the progress dialog', async () => {
@@ -731,10 +790,10 @@ describe('SupplierProvidersView payload normalization', () => {
 
     // 从源码取卡片键：新增卡片却忘了加筛选分支时，会在这里失败
     const metricKeys = [...supplierProvidersSource.matchAll(/\{ key: '([a-z_]+)', tone: '/g)].map(match => match[1])
-    expect(metricKeys).toEqual(['enabled', 'risk', 'balance', 'sync'])
+    expect(metricKeys).toEqual(['enabled', 'risk', 'balance', 'sync', 'reauth'])
 
     // 这类缺陷不抛错：卡片能点、能高亮，只是列表一行不少。夹具里 3 行供应商
-    // 没有任何一行同时命中全部 5 个维度，故每张卡都应筛出真子集。
+    // 没有任何一行同时命中全部 6 个维度，故每张卡都应筛出真子集。
     for (const key of metricKeys) {
       await wrapper.get(`[data-test="supplier-provider-metric-${key}"]`).trigger('click')
       expect(rowIds(), `指标卡 ${key} 点击后列表没有变化`).not.toEqual(allIds)

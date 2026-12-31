@@ -12,36 +12,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSupplierProviderRepositoryDisableAfterAuthFailureUpdatesProviderAndRuntimeStatus(t *testing.T) {
+func TestSupplierProviderRepositoryMarkReauthRequiredUpdatesProviderWithoutDisabling(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
 
 	repo := NewSupplierProviderRepository(db)
-	syncedAt := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	message := "供应商登录失败，已自动停用。"
+	markedAt := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
+	message := "上游登录会话已失效；请手动刷新 Token 或重新登录"
 
-	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta(`
 UPDATE supplier_providers
-SET enabled=FALSE, disabled_reason=$2, disabled_at=$3::timestamptz, updated_at=NOW()
+SET reauth_required=TRUE, reauth_reason=$2, reauth_required_at=$3::timestamptz, updated_at=NOW()
 WHERE id=$1 AND deleted_at IS NULL`)).
-		WithArgs(int64(42), message, syncedAt).
+		WithArgs(int64(42), message, markedAt).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(regexp.QuoteMeta(`
-INSERT INTO supplier_provider_runtime_stats (
-  provider_id, sync_status, sync_message, last_sync_at, updated_at
-) VALUES ($1,$2,$3,$4,$4)
-ON CONFLICT (provider_id) DO UPDATE SET
-  sync_status=EXCLUDED.sync_status,
-  sync_message=EXCLUDED.sync_message,
-  last_sync_at=EXCLUDED.last_sync_at,
-  updated_at=EXCLUDED.updated_at`)).
-		WithArgs(int64(42), service.SupplierSyncStatusFailed, message, syncedAt).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
 
-	err = repo.DisableAfterAuthFailure(context.Background(), 42, message, syncedAt)
+	err = repo.MarkReauthRequired(context.Background(), 42, message, markedAt)
 
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -113,23 +100,40 @@ INSERT INTO supplier_provider_runtime_stats (provider_id) VALUES ($1)`)).
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestSupplierProviderRepositoryDisableAfterAuthFailureReturnsNotFound(t *testing.T) {
+func TestSupplierProviderRepositoryClearReauthRequiredClearsState(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
 
 	repo := NewSupplierProviderRepository(db)
-	syncedAt := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta(`
 UPDATE supplier_providers
-SET enabled=FALSE, disabled_reason=$2, disabled_at=$3::timestamptz, updated_at=NOW()
+SET reauth_required=FALSE, reauth_reason='', reauth_required_at=NULL, updated_at=NOW()
 WHERE id=$1 AND deleted_at IS NULL`)).
-		WithArgs(int64(404), "登录失败", syncedAt).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectRollback()
+		WithArgs(int64(42)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err = repo.DisableAfterAuthFailure(context.Background(), 404, "登录失败", syncedAt)
+	err = repo.ClearReauthRequired(context.Background(), 42)
+
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSupplierProviderRepositoryMarkReauthRequiredReturnsNotFound(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	repo := NewSupplierProviderRepository(db)
+	markedAt := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
+	mock.ExpectExec(regexp.QuoteMeta(`
+UPDATE supplier_providers
+SET reauth_required=TRUE, reauth_reason=$2, reauth_required_at=$3::timestamptz, updated_at=NOW()
+WHERE id=$1 AND deleted_at IS NULL`)).
+		WithArgs(int64(404), "登录失败", markedAt).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err = repo.MarkReauthRequired(context.Background(), 404, "登录失败", markedAt)
 
 	require.ErrorIs(t, err, service.ErrSupplierProviderNotFound)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -175,12 +179,13 @@ UPDATE supplier_providers SET
   api_keys_url=$8, groups_url=$9, available_groups_url=$10, balance_url=$11,
   usage_cost_url=$12, group_cost_url=$13, recharge_url=$14, monitor_url=$15, account_name_prefix=$16, temp_disable_minutes=$17,
   account_rate_multiplier_scale=$18, sort_order=$19, enabled=$20,
-  turnstile_enabled=$21, is_default=$22, disabled_reason=$23, disabled_at=$24, updated_at=NOW()
+  turnstile_enabled=$21, is_default=$22, disabled_reason=$23, disabled_at=$24,
+  reauth_required=$25, reauth_reason=$26, reauth_required_at=$27, updated_at=NOW()
 WHERE id=$1 AND deleted_at IS NULL`)).
 		WithArgs(
 			int64(42), "beikun", "备坤", "newapi", "auto", "https://supplier.example.com", "/api/login",
 			"/api/keys", "/api/groups", "/api/groups/available", "/api/balance", "/api/cost", "", "/api/recharge",
-			"/api/monitor", "bk-", 15, 1.25, 7, true, false, false, "", nil,
+			"/api/monitor", "bk-", 15, 1.25, 7, true, false, false, "", nil, false, "", nil,
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta(`

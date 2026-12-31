@@ -16,12 +16,18 @@ import (
 // 逐组请求并换算金额、空分组不算 0、任一组失败整体失败。
 func TestSupplierNewAPIClientFetchGroupCostsPerGroup(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken: "group-cost-token",
+		TokenType:   "Bearer",
+		ExpiresAt:   time.Now().Add(30 * time.Minute),
+		UserID:      42,
+	})
 	requestedGroups := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/user/login":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"group-cost-token","access_expires_at":4102444800,"user":{"id":42}}}`))
+			t.Fatal("unexpected login when cached session is available")
 		case "/api/group/":
 			_, _ = w.Write([]byte(`{"success":true,"message":"","data":{
 				"default":{"ratio":1},
@@ -69,11 +75,17 @@ func TestSupplierNewAPIClientFetchGroupCostsPerGroup(t *testing.T) {
 
 func TestSupplierNewAPIClientFetchGroupCostsEmptyGroups(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken: "empty-token",
+		TokenType:   "Bearer",
+		ExpiresAt:   time.Now().Add(30 * time.Minute),
+		UserID:      42,
+	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/user/login":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"empty-token","access_expires_at":4102444800,"user":{"id":42}}}`))
+			t.Fatal("unexpected login when cached session is available")
 		case "/api/group/":
 			_, _ = w.Write([]byte(`{"success":true,"message":"","data":{}}`))
 		default:
@@ -92,11 +104,17 @@ func TestSupplierNewAPIClientFetchGroupCostsEmptyGroups(t *testing.T) {
 
 func TestSupplierNewAPIClientFetchGroupCostsFailsWholeCallOnGroupError(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken: "partial-token",
+		TokenType:   "Bearer",
+		ExpiresAt:   time.Now().Add(30 * time.Minute),
+		UserID:      42,
+	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/user/login":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"partial-token","access_expires_at":4102444800,"user":{"id":42}}}`))
+			t.Fatal("unexpected login when cached session is available")
 		case "/api/group/":
 			_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"good":{"ratio":1},"broken":{"ratio":1}}}`))
 		case "/api/log/self/stat":
@@ -123,11 +141,17 @@ func TestSupplierNewAPIClientFetchGroupCostsFailsWholeCallOnGroupError(t *testin
 // 归一化要吃掉大小写/空格差异（账号 group_key 是小写，上游分组名是原始大小写）。
 func TestSupplierNewAPIClientFetchAccountCostsByGroupMatchesNormalizedName(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken: "by-group-token",
+		TokenType:   "Bearer",
+		ExpiresAt:   time.Now().Add(30 * time.Minute),
+		UserID:      42,
+	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/user/login":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"by-group-token","access_expires_at":4102444800,"user":{"id":42}}}`))
+			t.Fatal("unexpected login when cached session is available")
 		case "/api/group/":
 			_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"CodeX_plus":{"ratio":1},"claude":{"ratio":1}}}`))
 		case "/api/log/self/stat":

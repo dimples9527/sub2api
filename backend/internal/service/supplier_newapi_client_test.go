@@ -18,9 +18,10 @@ import (
 
 func TestSupplierNewAPIClientStopsWhenRedisIsUnavailable(t *testing.T) {
 	tests := []struct {
-		name               string
-		configure          func(*supplierSub2APIFakeTokenCache)
-		expectedLoginCalls int32
+		name                 string
+		preloadRefreshToken  bool
+		configure            func(*supplierSub2APIFakeTokenCache)
+		expectedRefreshCalls int32
 	}{
 		{
 			name: "get failure",
@@ -29,33 +30,48 @@ func TestSupplierNewAPIClientStopsWhenRedisIsUnavailable(t *testing.T) {
 			},
 		},
 		{
-			name: "lock failure",
+			name:                "lock failure",
+			preloadRefreshToken: true,
 			configure: func(cache *supplierSub2APIFakeTokenCache) {
 				cache.lockErr = errors.New("redis lock unavailable")
 			},
 		},
 		{
-			name: "set failure",
+			name:                "set failure",
+			preloadRefreshToken: true,
 			configure: func(cache *supplierSub2APIFakeTokenCache) {
 				cache.setErr = errors.New("redis set unavailable")
 			},
-			expectedLoginCalls: 1,
+			expectedRefreshCalls: 1,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cache := newSupplierSub2APIFakeTokenCache()
+			if tt.preloadRefreshToken {
+				cache.preload(42, SupplierProviderAuthToken{
+					AccessToken:  "old-access-token",
+					RefreshToken: "old-refresh-token",
+					TokenType:    "Bearer",
+					ExpiresAt:    time.Now().Add(time.Minute),
+					UserID:       42,
+				})
+			}
 			tt.configure(cache)
-			var loginCalls atomic.Int32
+			var loginCalls, refreshCalls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				if r.URL.Path == "/api/user/login" {
+				switch r.URL.Path {
+				case "/api/user/login":
 					loginCalls.Add(1)
 					_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"newapi-token","access_expires_at":4102444800,"user":{"id":42}}}`))
-					return
+				case "/api/user/auth/refresh":
+					refreshCalls.Add(1)
+					_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"newapi-token","access_expires_at":4102444800,"user":{"id":42}}}`))
+				default:
+					_, _ = w.Write([]byte(`{"success":true,"data":{"quota":500000}}`))
 				}
-				_, _ = w.Write([]byte(`{"success":true,"data":{"quota":500000}}`))
 			}))
 			defer server.Close()
 
@@ -64,7 +80,8 @@ func TestSupplierNewAPIClientStopsWhenRedisIsUnavailable(t *testing.T) {
 			require.Error(t, err)
 			require.False(t, IsSupplierProviderAuthFailure(err))
 			require.True(t, IsSupplierProviderSessionFailure(err))
-			require.Equal(t, tt.expectedLoginCalls, loginCalls.Load())
+			require.Equal(t, tt.expectedRefreshCalls, refreshCalls.Load())
+			require.Zero(t, loginCalls.Load())
 		})
 	}
 }
@@ -88,8 +105,13 @@ func TestSupplierNewAPIClientRecordsCacheMissAndLoginSuccess(t *testing.T) {
 	client := NewSupplierNewAPIClient(server.Client(), cache, nil)
 	client.SetAuthAuditor(auditor)
 	_, err := client.FetchBalance(context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret")
-	require.NoError(t, err)
+	require.Error(t, err)
+	require.True(t, IsSupplierProviderReauthRequired(err))
 	require.Contains(t, auditor.eventTypes(), SupplierProviderAuthEventCacheMiss)
+	require.NotContains(t, auditor.eventTypes(), SupplierProviderAuthEventLoginSuccess)
+
+	_, err = client.Reauthenticate(context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret")
+	require.NoError(t, err)
 	require.Contains(t, auditor.eventTypes(), SupplierProviderAuthEventLoginSuccess)
 }
 
@@ -163,11 +185,15 @@ func TestSupplierNewAPIClientRecordsRefreshAuditWithoutRefreshToken(t *testing.T
 
 func TestSupplierNewAPIClientFetchRechargeAmountParsesRechargeLogs(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken: "recharge-token",
+		TokenType:   "Bearer",
+		ExpiresAt:   time.Now().Add(30 * time.Minute),
+		UserID:      42,
+	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/api/user/login":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"recharge-token","access_expires_at":4102444800,"user":{"id":42}}}`))
 		case "/api/log/self":
 			require.Equal(t, "1", r.URL.Query().Get("p"))
 			require.Equal(t, "100", r.URL.Query().Get("page_size"))
@@ -200,12 +226,16 @@ func TestSupplierNewAPIClientFetchRechargeAmountParsesRechargeLogs(t *testing.T)
 
 func TestSupplierNewAPIClientFetchRechargeAmountLoadsAllPages(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken: "recharge-token",
+		TokenType:   "Bearer",
+		ExpiresAt:   time.Now().Add(30 * time.Minute),
+		UserID:      42,
+	})
 	requestedPages := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/api/user/login":
-			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"recharge-token","access_expires_at":4102444800,"user":{"id":42}}}`))
 		case "/api/log/self":
 			page := r.URL.Query().Get("p")
 			requestedPages = append(requestedPages, page)
@@ -397,6 +427,8 @@ func TestSupplierNewAPIClientReusesSessionFromSharedTokenCache(t *testing.T) {
 	defer server.Close()
 
 	provider := supplierNewAPICacheTestProvider(server.URL)
+	_, err := NewSupplierNewAPIClient(server.Client(), cache, nil).Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
 	firstRegistry := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil)
 	secondRegistry := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil)
 
@@ -417,7 +449,7 @@ func TestSupplierNewAPIClientReusesSessionFromSharedTokenCache(t *testing.T) {
 	require.Equal(t, int64(42), cachedToken.UserID)
 	require.Equal(t, "session=cached-session", cachedToken.CookieHeader)
 	require.Equal(t, time.Unix(4102444800, 0), cachedToken.ExpiresAt)
-	require.Equal(t, []time.Duration{0}, setTTLs)
+	require.Len(t, setTTLs, 1)
 }
 
 func TestSupplierNewAPIClientUsesCookieOnlyLoginSession(t *testing.T) {
@@ -443,9 +475,11 @@ func TestSupplierNewAPIClientUsesCookieOnlyLoginSession(t *testing.T) {
 	}))
 	defer server.Close()
 
-	balance, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(
-		context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret",
-	)
+	provider := supplierNewAPICacheTestProvider(server.URL)
+	client := NewSupplierNewAPIClient(server.Client(), cache, nil)
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
+	balance, err := client.FetchBalance(context.Background(), provider, "secret")
 
 	require.NoError(t, err)
 	require.Equal(t, float64(1), balance)
@@ -487,9 +521,10 @@ func TestSupplierNewAPIClientDeduplicatesLoginCookiesLikeBrowser(t *testing.T) {
 
 	provider := supplierNewAPICacheTestProvider(server.URL)
 	provider.NewAPIAuthMode = SupplierNewAPIAuthModeCookieSession
-	balance, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(
-		context.Background(), provider, "secret",
-	)
+	client := NewSupplierNewAPIClient(server.Client(), cache, nil)
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
+	balance, err := client.FetchBalance(context.Background(), provider, "secret")
 
 	require.NoError(t, err)
 	require.Equal(t, float64(1), balance)
@@ -594,7 +629,7 @@ func TestSupplierNewAPIClientRefreshesNearExpiredCachedSession(t *testing.T) {
 	require.Equal(t, 1, setCalls)
 }
 
-func TestSupplierNewAPIClientFallsBackToLoginWhenRefreshFails(t *testing.T) {
+func TestSupplierNewAPIClientMarksReauthRequiredWhenRefreshFailsWithoutLogin(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
 	cache.preload(42, SupplierProviderAuthToken{
 		AccessToken:  "old-access-token",
@@ -615,11 +650,8 @@ func TestSupplierNewAPIClientFallsBackToLoginWhenRefreshFails(t *testing.T) {
 			_, _ = w.Write([]byte(`{"success":false,"message":"refresh token expired"}`))
 		case "/api/user/login":
 			loginCalls.Add(1)
-			http.SetCookie(w, &http.Cookie{Name: "new_api_refresh", Value: "login-refresh-token"})
 			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"login-access-token","access_expires_at":4102444800,"user":{"id":42}}}`))
 		case "/api/user/self":
-			require.Equal(t, "Bearer login-access-token", r.Header.Get("Authorization"))
-			require.Empty(t, r.Header.Get("Cookie"))
 			_, _ = w.Write([]byte(`{"success":true,"data":{"quota":500000}}`))
 		default:
 			t.Fatalf("unexpected path %s", r.URL.Path)
@@ -627,19 +659,21 @@ func TestSupplierNewAPIClientFallsBackToLoginWhenRefreshFails(t *testing.T) {
 	}))
 	defer server.Close()
 
-	balance, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(
+	_, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(
 		context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret",
 	)
 
-	require.NoError(t, err)
-	require.Equal(t, float64(1), balance)
+	require.Error(t, err)
+	require.True(t, IsSupplierProviderReauthRequired(err))
 	require.Equal(t, int32(1), refreshCalls.Load())
-	require.Equal(t, int32(1), loginCalls.Load())
+	require.Zero(t, loginCalls.Load())
 	cache.mu.Lock()
 	cachedToken := cache.tokens[42]
+	deleteCalls := cache.deleteCalls
 	cache.mu.Unlock()
-	require.Equal(t, "login-access-token", cachedToken.AccessToken)
-	require.Equal(t, "login-refresh-token", cachedToken.RefreshToken)
+	require.Equal(t, "old-access-token", cachedToken.AccessToken)
+	require.Equal(t, "expired-refresh-token", cachedToken.RefreshToken)
+	require.Zero(t, deleteCalls)
 }
 
 func TestSupplierNewAPIClientRefreshesAfterAuthFailureBeforeLogin(t *testing.T) {
@@ -748,7 +782,7 @@ func TestSupplierNewAPIClientRefreshesGroupsAfterAuthFailureBeforeLogin(t *testi
 	require.Equal(t, int32(0), loginCalls.Load())
 	require.Equal(t, int32(2), groupCalls.Load())
 }
-func TestSupplierNewAPIClientDeletesInvalidSessionAndRetriesLogin(t *testing.T) {
+func TestSupplierNewAPIClientMarksReauthRequiredWithoutDeletingSessionAfterUnauthorized(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
 	cache.preload(42, SupplierProviderAuthToken{
 		AccessToken: "cached-token",
@@ -765,31 +799,30 @@ func TestSupplierNewAPIClientDeletesInvalidSessionAndRetriesLogin(t *testing.T) 
 			loginCalls.Add(1)
 			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"refreshed-token","access_expires_at":4102444800,"user":{"id":42}}}`))
 		case "/api/user/self":
-			if balanceCalls.Add(1) == 1 {
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"success":false,"message":"unauthorized"}`))
-				return
-			}
-			require.Equal(t, "Bearer refreshed-token", r.Header.Get("Authorization"))
-			_, _ = w.Write([]byte(`{"success":true,"data":{"quota":500000}}`))
+			balanceCalls.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"success":false,"message":"unauthorized"}`))
 		default:
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
 	}))
 	defer server.Close()
 
-	balance, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(
+	_, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(
 		context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret",
 	)
 
-	require.NoError(t, err)
-	require.Equal(t, float64(1), balance)
-	require.Equal(t, int32(1), loginCalls.Load())
-	require.Equal(t, int32(2), balanceCalls.Load())
+	require.Error(t, err)
+	require.True(t, IsSupplierProviderReauthRequired(err))
+	require.Zero(t, loginCalls.Load())
+	require.Equal(t, int32(1), balanceCalls.Load())
 	cache.mu.Lock()
 	deleteCalls := cache.deleteCalls
+	cachedToken, found := cache.tokens[42]
 	cache.mu.Unlock()
-	require.Equal(t, 1, deleteCalls)
+	require.Zero(t, deleteCalls)
+	require.True(t, found)
+	require.Equal(t, "cached-token", cachedToken.AccessToken)
 }
 
 func TestSupplierNewAPIClientKeepsSessionWhenUpstreamRejectsWithInsufficientPrivilege(t *testing.T) {
@@ -836,24 +869,18 @@ func supplierNewAPITestAccessToken(sessionID string) string {
 	return "header." + payload + ".signature"
 }
 
-func TestSupplierNewAPIClientRevokesUpstreamSessionBeforeAbandoningIt(t *testing.T) {
+func TestSupplierNewAPIClientReauthenticateRevokesPreviousUpstreamSession(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
-	var loginCalls, balanceCalls atomic.Int32
+	cache.preload(42, supplierNewAPITestStoredToken("sess-1"))
+	var loginCalls atomic.Int32
 	var revoked []string
 	var mu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/api/user/login":
-			sessionID := "sess-" + strconv.Itoa(int(loginCalls.Add(1)))
+			sessionID := "sess-" + strconv.Itoa(int(loginCalls.Add(1))+1)
 			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"` + supplierNewAPITestAccessToken(sessionID) + `","access_expires_at":4102444800,"user":{"id":42}}}`))
-		case r.URL.Path == "/api/user/self":
-			if balanceCalls.Add(1) == 1 {
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"success":false,"message":"unauthorized"}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"success":true,"data":{"quota":500000}}`))
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/user/sessions/"):
 			mu.Lock()
 			revoked = append(revoked, strings.TrimPrefix(r.URL.Path, "/api/user/sessions/"))
@@ -865,22 +892,26 @@ func TestSupplierNewAPIClientRevokesUpstreamSessionBeforeAbandoningIt(t *testing
 	}))
 	defer server.Close()
 
-	balance, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(
+	_, err := NewSupplierNewAPIClient(server.Client(), cache, nil).Reauthenticate(
 		context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret",
 	)
 
 	require.NoError(t, err)
-	require.Equal(t, float64(1), balance)
-	require.Equal(t, int32(2), loginCalls.Load())
+	require.Equal(t, int32(1), loginCalls.Load())
 	mu.Lock()
 	defer mu.Unlock()
 	require.Equal(t, []string{"sess-1"}, revoked)
 	require.Equal(t, "sess-2", mustSupplierProviderCachedToken(t, cache, 42).SessionID)
 }
 
-func TestSupplierNewAPIClientRevokesUpstreamSessionInCookieSessionMode(t *testing.T) {
+func TestSupplierNewAPIClientReauthenticateRevokesPreviousUpstreamSessionInCookieSessionMode(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
-	var loginCalls, balanceCalls atomic.Int32
+	cache.preload(42, SupplierProviderAuthToken{
+		UserID:       42,
+		SessionID:    "cookie-sess-1",
+		CookieHeader: "session=cookie-sess-1",
+	})
+	var loginCalls atomic.Int32
 	var revoked []string
 	var revokedAuth []string
 	var mu sync.Mutex
@@ -888,16 +919,9 @@ func TestSupplierNewAPIClientRevokesUpstreamSessionInCookieSessionMode(t *testin
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/api/user/login":
-			sessionID := "cookie-sess-" + strconv.Itoa(int(loginCalls.Add(1)))
+			sessionID := "cookie-sess-" + strconv.Itoa(int(loginCalls.Add(1))+1)
 			http.SetCookie(w, &http.Cookie{Name: "session", Value: sessionID})
 			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"` + supplierNewAPITestAccessToken(sessionID) + `","access_expires_at":4102444800,"user":{"id":42}}}`))
-		case r.URL.Path == "/api/user/self":
-			if balanceCalls.Add(1) == 1 {
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"success":false,"message":"unauthorized"}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"success":true,"data":{"quota":500000}}`))
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/user/sessions/"):
 			mu.Lock()
 			revoked = append(revoked, strings.TrimPrefix(r.URL.Path, "/api/user/sessions/"))
@@ -912,11 +936,10 @@ func TestSupplierNewAPIClientRevokesUpstreamSessionInCookieSessionMode(t *testin
 
 	provider := supplierNewAPICacheTestProvider(server.URL)
 	provider.NewAPIAuthMode = SupplierNewAPIAuthModeCookieSession
-	balance, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(context.Background(), provider, "secret")
+	_, err := NewSupplierNewAPIClient(server.Client(), cache, nil).Reauthenticate(context.Background(), provider, "secret")
 
 	require.NoError(t, err)
-	require.Equal(t, float64(1), balance)
-	require.Equal(t, int32(2), loginCalls.Load())
+	require.Equal(t, int32(1), loginCalls.Load())
 	mu.Lock()
 	defer mu.Unlock()
 	require.Equal(t, []string{"cookie-sess-1"}, revoked)
@@ -926,7 +949,7 @@ func TestSupplierNewAPIClientRevokesUpstreamSessionInCookieSessionMode(t *testin
 	require.Empty(t, cached.AccessToken)
 }
 
-func TestSupplierNewAPIClientMarksFinalUnauthorizedAsAuthFailure(t *testing.T) {
+func TestSupplierNewAPIClientMarksFinalUnauthorizedAsReauthRequired(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
 	cache.preload(42, SupplierProviderAuthToken{
 		AccessToken: "cached-token",
@@ -957,12 +980,13 @@ func TestSupplierNewAPIClientMarksFinalUnauthorizedAsAuthFailure(t *testing.T) {
 	)
 
 	require.Error(t, err)
-	require.True(t, IsSupplierProviderAuthFailure(err))
-	require.Equal(t, int32(1), loginCalls.Load())
-	require.Equal(t, int32(2), balanceCalls.Load())
+	require.True(t, IsSupplierProviderReauthRequired(err))
+	require.False(t, IsSupplierProviderAuthFailure(err))
+	require.Zero(t, loginCalls.Load())
+	require.Equal(t, int32(1), balanceCalls.Load())
 }
 
-func TestSupplierNewAPIClientClearsSessionAndMarksFinalUnauthorizedForAccountsAndGroups(t *testing.T) {
+func TestSupplierNewAPIClientKeepsSessionAndMarksReauthRequiredForAccountsAndGroups(t *testing.T) {
 	tests := []struct {
 		name  string
 		path  string
@@ -1021,13 +1045,16 @@ func TestSupplierNewAPIClientClearsSessionAndMarksFinalUnauthorizedForAccountsAn
 			err := tt.fetch(NewSupplierNewAPIClient(server.Client(), cache, nil), context.Background(), provider)
 
 			require.Error(t, err)
-			require.True(t, IsSupplierProviderAuthFailure(err))
+			require.True(t, IsSupplierProviderReauthRequired(err))
 			require.Equal(t, int32(1), refreshCalls.Load())
 			require.Equal(t, int32(2), requestCalls.Load())
 			cache.mu.Lock()
 			deleteCalls := cache.deleteCalls
+			cachedToken, found := cache.tokens[42]
 			cache.mu.Unlock()
-			require.Equal(t, 1, deleteCalls)
+			require.Zero(t, deleteCalls)
+			require.True(t, found)
+			require.Equal(t, "fresh-token", cachedToken.AccessToken)
 		})
 	}
 }
@@ -1046,12 +1073,58 @@ func TestSupplierNewAPIClientMarksLoginCredentialFailureAsAuthFailure(t *testing
 	}))
 	defer server.Close()
 
-	_, err := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil).FetchBalance(
+	_, err := NewSupplierNewAPIClient(server.Client(), cache, nil).Reauthenticate(
 		context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret",
 	)
 
 	require.Error(t, err)
 	require.True(t, IsSupplierProviderAuthFailure(err))
+}
+
+func TestSupplierNewAPIClientTreatsSessionIssuanceLimitAsNonAuthFailure(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/user/login" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"code":"AUTH_SESSION_ISSUANCE_LIMIT","message":"Too Many Requests","success":false}`))
+			return
+		}
+		t.Fatalf("unexpected path %s", r.URL.Path)
+	}))
+	defer server.Close()
+
+	_, err := NewSupplierNewAPIClient(server.Client(), cache, nil).Reauthenticate(
+		context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret",
+	)
+
+	require.Error(t, err)
+	require.False(t, IsSupplierProviderAuthFailure(err))
+	require.False(t, IsSupplierProviderReauthRequired(err))
+	require.Contains(t, err.Error(), "AUTH_SESSION_ISSUANCE_LIMIT")
+	require.Contains(t, err.Error(), "登录会话签发次数")
+	require.NotContains(t, err.Error(), "supplier sub2api")
+}
+
+func TestSupplierNewAPIClientDoesNotTreatNonAuthLoginHTTPFailureAsAuthFailure(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/user/login" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"success":false,"message":"Turnstile token is empty"}`))
+			return
+		}
+		t.Fatalf("unexpected path %s", r.URL.Path)
+	}))
+	defer server.Close()
+
+	_, err := NewSupplierNewAPIClient(server.Client(), cache, nil).Reauthenticate(
+		context.Background(), supplierNewAPICacheTestProvider(server.URL), "secret",
+	)
+
+	require.Error(t, err)
+	require.False(t, IsSupplierProviderAuthFailure(err))
 }
 
 func TestSupplierNewAPIClientUsesSharedLoginLockForRefresh(t *testing.T) {
@@ -1127,7 +1200,7 @@ func TestSupplierNewAPIClientUsesSharedLoginLockForRefresh(t *testing.T) {
 	require.Equal(t, int32(1), refreshCalls.Load())
 	require.Equal(t, int32(0), loginCalls.Load())
 }
-func TestSupplierNewAPIClientUsesSharedLoginLock(t *testing.T) {
+func TestSupplierNewAPIClientReauthenticateUsesSharedLoginLock(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
 	var loginCalls atomic.Int32
 	loginStarted := make(chan struct{}, 2)
@@ -1140,9 +1213,6 @@ func TestSupplierNewAPIClientUsesSharedLoginLock(t *testing.T) {
 			loginStarted <- struct{}{}
 			<-releaseLogin
 			_, _ = w.Write([]byte(`{"success":true,"data":{"access_token":"lock-token","access_expires_at":4102444800,"user":{"id":42}}}`))
-		case "/api/user/self":
-			require.Equal(t, "Bearer lock-token", r.Header.Get("Authorization"))
-			_, _ = w.Write([]byte(`{"success":true,"data":{"quota":500000}}`))
 		default:
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
@@ -1150,40 +1220,31 @@ func TestSupplierNewAPIClientUsesSharedLoginLock(t *testing.T) {
 	defer server.Close()
 
 	provider := supplierNewAPICacheTestProvider(server.URL)
-	firstRegistry := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil)
-	secondRegistry := NewSupplierProviderRemoteRegistry(server.Client(), cache, nil)
-	results := make(chan error, 2)
-	var waitGroup sync.WaitGroup
-	waitGroup.Add(2)
+	first := NewSupplierNewAPIClient(server.Client(), cache, nil)
+	second := NewSupplierNewAPIClient(server.Client(), cache, nil)
+	firstErr := make(chan error, 1)
 	go func() {
-		defer waitGroup.Done()
-		_, err := firstRegistry.FetchBalance(context.Background(), provider, "secret")
-		results <- err
+		_, err := first.Reauthenticate(context.Background(), provider, "secret")
+		firstErr <- err
 	}()
 	select {
 	case <-loginStarted:
 	case <-time.After(time.Second):
 		t.Fatal("first NewAPI login did not start")
 	}
-	go func() {
-		defer waitGroup.Done()
-		_, err := secondRegistry.FetchBalance(context.Background(), provider, "secret")
-		results <- err
-	}()
 
-	secondLoginStarted := false
+	_, secondErr := second.Reauthenticate(context.Background(), provider, "secret")
+	require.Error(t, secondErr)
+	require.Contains(t, secondErr.Error(), "already running")
 	select {
 	case <-loginStarted:
-		secondLoginStarted = true
-	case <-time.After(500 * time.Millisecond):
+		t.Fatal("second NewAPI login must not start while the lock is held")
+	default:
 	}
+	require.Equal(t, int32(1), loginCalls.Load())
+
 	close(releaseLogin)
-	waitGroup.Wait()
-	close(results)
-	for err := range results {
-		require.NoError(t, err)
-	}
-	require.False(t, secondLoginStarted)
+	require.NoError(t, <-firstErr)
 	require.Equal(t, int32(1), loginCalls.Load())
 }
 
@@ -1251,7 +1312,9 @@ func TestSupplierNewAPIClientFetchesAndParsesProviderData(t *testing.T) {
 		Username:          "root",
 		AccountNamePrefix: "ignored-prefix",
 	}
-	client := NewSupplierNewAPIClient(server.Client(), nil, nil)
+	client := NewSupplierNewAPIClient(server.Client(), newSupplierSub2APIFakeTokenCache(), nil)
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
 
 	accounts, err := client.FetchAccounts(context.Background(), provider, "secret")
 	require.NoError(t, err)
@@ -1337,7 +1400,9 @@ func TestSupplierNewAPIClientAddsDefaultPaginationToAccountsURL(t *testing.T) {
 		Username:       "root",
 		NewAPIAuthMode: SupplierNewAPIAuthModeCookieSession,
 	}
-	client := NewSupplierNewAPIClient(server.Client(), nil, nil)
+	client := NewSupplierNewAPIClient(server.Client(), newSupplierSub2APIFakeTokenCache(), nil)
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
 
 	accounts, err := client.FetchAccounts(context.Background(), provider, "secret")
 
@@ -1384,7 +1449,9 @@ func TestSupplierNewAPIClientKeepsAccountsWithUnmatchedGroups(t *testing.T) {
 		Username:       "root",
 		NewAPIAuthMode: SupplierNewAPIAuthModeCookieSession,
 	}
-	client := NewSupplierNewAPIClient(server.Client(), nil, nil)
+	client := NewSupplierNewAPIClient(server.Client(), newSupplierSub2APIFakeTokenCache(), nil)
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
 
 	accounts, err := client.FetchAccounts(context.Background(), provider, "secret")
 	require.NoError(t, err)
@@ -1515,7 +1582,9 @@ func TestSupplierNewAPIClientTestEndpointCountsAccountsWithoutGroupsPayload(t *t
 		APIKeysURL:   "/api/token/",
 		Username:     "root",
 	}
-	client := NewSupplierNewAPIClient(server.Client(), nil, nil)
+	client := NewSupplierNewAPIClient(server.Client(), newSupplierSub2APIFakeTokenCache(), nil)
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
 
 	result, err := client.TestEndpoint(context.Background(), provider, "secret", SupplierSyncScopeAccounts)
 
@@ -1558,8 +1627,9 @@ func TestSupplierNewAPIClientAcceptsNestedUserIDFromTurnstileLogin(t *testing.T)
 		Username:         "root",
 		TurnstileEnabled: true,
 	}
-	client := NewSupplierNewAPIClient(server.Client(), nil, supplierTurnstileSolverStub{token: "turnstile-token"})
-
+	client := NewSupplierNewAPIClient(server.Client(), newSupplierSub2APIFakeTokenCache(), supplierTurnstileSolverStub{token: "turnstile-token"})
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
 	balance, err := client.FetchBalance(context.Background(), provider, "secret")
 
 	require.NoError(t, err)
@@ -1597,7 +1667,9 @@ func TestSupplierNewAPIClientUsesAccessTokenFromTurnstileLogin(t *testing.T) {
 		Username:         "root",
 		TurnstileEnabled: true,
 	}
-	client := NewSupplierNewAPIClient(server.Client(), nil, supplierTurnstileSolverStub{token: "turnstile-token"})
+	client := NewSupplierNewAPIClient(server.Client(), newSupplierSub2APIFakeTokenCache(), supplierTurnstileSolverStub{token: "turnstile-token"})
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
 
 	firstBalance, err := client.FetchBalance(context.Background(), provider, "secret")
 	require.NoError(t, err)

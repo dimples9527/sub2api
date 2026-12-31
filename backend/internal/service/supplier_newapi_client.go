@@ -75,11 +75,11 @@ func (c *SupplierNewAPIClient) RefreshToken(ctx context.Context, provider *Suppl
 		return SupplierProviderAuthToken{}, fmt.Errorf("get supplier provider token: %w", err)
 	}
 	if !found {
-		return SupplierProviderAuthToken{}, errors.New("supplier newapi refresh failed: missing cached token")
+		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请重新登录"))
 	}
 	session, ok := supplierNewAPISessionFromToken(token)
 	if !ok || strings.TrimSpace(session.RefreshToken) == "" {
-		return SupplierProviderAuthToken{}, errors.New("supplier newapi refresh failed: missing refresh token")
+		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的 Refresh Token，请重新登录"))
 	}
 
 	owner := uuid.NewString()
@@ -99,7 +99,7 @@ func (c *SupplierNewAPIClient) RefreshToken(ctx context.Context, provider *Suppl
 	ctx = WithSupplierProviderAuthSource(ctx, SupplierProviderAuthSourceManual)
 	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePrepare, "缓存凭据校验通过，已获取操作锁")
 	SupplierSyncProgress(ctx, SupplierSyncProgressStageSession, "正在用 Refresh Token 续期上游会话", nil)
-	refreshed, err := c.refreshSessionWithAudit(ctx, provider, session)
+	refreshed, err := c.refreshSessionForSync(ctx, provider, session)
 	if err != nil {
 		SupplierSyncProgressFail(ctx, SupplierSyncProgressStageSession, err)
 		return SupplierProviderAuthToken{}, err
@@ -142,9 +142,9 @@ func (c *SupplierNewAPIClient) Reauthenticate(ctx context.Context, provider *Sup
 
 	ctx = WithSupplierProviderAuthSource(ctx, SupplierProviderAuthSourceManual)
 	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePrepare, "供应商校验通过，已获取登录锁")
-	SupplierSyncProgress(ctx, SupplierSyncProgressStageSession, "正在清理旧会话并吊销上游残留会话", nil)
-	c.clearSession(ctx, provider)
-	SupplierSyncProgressOK(ctx, SupplierSyncProgressStageSession, "旧会话已清理")
+	// 重新登录失败时保留原有缓存凭据，只在登录成功后覆盖并尝试吊销旧会话。
+	previousSession, hasPreviousSession := c.resolveStoredSession(ctx, provider)
+	SupplierSyncProgress(ctx, SupplierSyncProgressStageSession, "正在使用账号密码重新登录上游", nil)
 	session, err := c.loginWithAudit(ctx, provider, password)
 	if err != nil {
 		logger.LegacyPrintf("supplier_newapi_client", "manual reauthenticate login failed provider_id=%d provider_code=%s auth_mode=%s err=%v", provider.ID, provider.Code, supplierNewAPIAuthMode(provider), err)
@@ -163,6 +163,10 @@ func (c *SupplierNewAPIClient) Reauthenticate(ctx context.Context, provider *Sup
 		return SupplierProviderAuthToken{}, fmt.Errorf("store supplier provider token: %w", err)
 	}
 	c.storeSession(provider, session)
+	if hasPreviousSession && !supplierNewAPISessionAuthEqual(previousSession, session) {
+		// 新会话已写入缓存后再吊销旧会话，避免中途失败导致本地无凭据可用。
+		c.revokeUpstreamSession(ctx, provider, previousSession)
+	}
 	SupplierSyncProgressOK(ctx, SupplierSyncProgressStagePersist, "新的登录凭据已写入缓存")
 	logger.LegacyPrintf("supplier_newapi_client", "manual reauthenticate success provider_id=%d provider_code=%s auth_mode=%s session=%s", provider.ID, provider.Code, supplierNewAPIAuthMode(provider), supplierNewAPISessionDebugSummary(session))
 	return token, nil
@@ -259,8 +263,7 @@ func (c *SupplierNewAPIClient) FetchAccounts(ctx context.Context, provider *Supp
 				continue
 			}
 			if supplierNewAPIAuthFailure(status, keysRaw, err) {
-				c.clearSession(ctx, provider)
-				return nil, wrapSupplierProviderAuthFailure(fmt.Errorf("supplier newapi accounts failed after auth retry: %w", err))
+				return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi accounts failed after auth retry: %w", err))
 			}
 			return nil, err
 		}
@@ -274,8 +277,7 @@ func (c *SupplierNewAPIClient) FetchAccounts(ctx context.Context, provider *Supp
 				continue
 			}
 			if supplierNewAPIAuthFailure(groupStatus, groupsRaw, err) {
-				c.clearSession(ctx, provider)
-				return nil, wrapSupplierProviderAuthFailure(fmt.Errorf("supplier newapi accounts failed after auth retry: %w", err))
+				return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi accounts failed after auth retry: %w", err))
 			}
 			return nil, err
 		}
@@ -284,8 +286,7 @@ func (c *SupplierNewAPIClient) FetchAccounts(ctx context.Context, provider *Supp
 		return accounts, parseErr
 	}
 	if supplierNewAPIAuthFailure(0, nil, lastErr) {
-		c.clearSession(ctx, provider)
-		return nil, wrapSupplierProviderAuthFailure(fmt.Errorf("supplier newapi accounts failed after auth retry: %w", lastErr))
+		return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi accounts failed after auth retry: %w", lastErr))
 	}
 	return nil, fmt.Errorf("supplier newapi accounts failed after auth retry: %w", lastErr)
 }
@@ -308,8 +309,7 @@ func (c *SupplierNewAPIClient) FetchGroups(ctx context.Context, provider *Suppli
 				continue
 			}
 			if supplierNewAPIAuthFailure(status, raw, err) {
-				c.clearSession(ctx, provider)
-				return nil, wrapSupplierProviderAuthFailure(fmt.Errorf("supplier newapi groups failed after auth retry: %w", err))
+				return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi groups failed after auth retry: %w", err))
 			}
 			return nil, err
 		}
@@ -331,8 +331,7 @@ func (c *SupplierNewAPIClient) FetchGroups(ctx context.Context, provider *Suppli
 		return groups, parseErr
 	}
 	if supplierNewAPIAuthFailure(0, nil, lastErr) {
-		c.clearSession(ctx, provider)
-		return nil, wrapSupplierProviderAuthFailure(fmt.Errorf("supplier newapi groups failed after auth retry: %w", lastErr))
+		return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi groups failed after auth retry: %w", lastErr))
 	}
 	return nil, fmt.Errorf("supplier newapi groups failed after auth retry: %w", lastErr)
 }
@@ -544,8 +543,7 @@ func (c *SupplierNewAPIClient) TestEndpoint(ctx context.Context, provider *Suppl
 				continue
 			}
 			if supplierNewAPIAuthFailure(status, raw, requestErr) {
-				c.clearSession(ctx, provider)
-				requestErr = wrapSupplierProviderAuthFailure(fmt.Errorf("supplier newapi %s failed after auth retry: %w", scope, requestErr))
+				requestErr = wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi %s failed after auth retry: %w", scope, requestErr))
 			}
 			break
 		}
@@ -602,13 +600,12 @@ func (c *SupplierNewAPIClient) fetchJSONWithRetry(ctx context.Context, provider 
 			continue
 		}
 		if supplierNewAPIAuthFailure(status, raw, err) {
-			c.clearSession(ctx, provider)
-			return nil, wrapSupplierProviderAuthFailure(fmt.Errorf("supplier newapi %s failed after auth retry: %w", label, err))
+			return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi %s failed after auth retry: %w", label, err))
 		}
 		return nil, err
 	}
 	if supplierNewAPIAuthFailure(0, nil, lastErr) {
-		return nil, wrapSupplierProviderAuthFailure(fmt.Errorf("supplier newapi %s failed after auth retry: %w", label, lastErr))
+		return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi %s failed after auth retry: %w", label, lastErr))
 	}
 	return nil, fmt.Errorf("supplier newapi %s failed after auth retry: %w", label, lastErr)
 }
@@ -667,23 +664,26 @@ func (c *SupplierNewAPIClient) ensureSession(ctx context.Context, provider *Supp
 	return c.ensureSessionFromCache(ctx, provider, password)
 }
 
+// ensureSessionWithoutCache 在 Redis 不可用时只复用进程内会话并尝试 Refresh Token 续期，
+// 不会用密码自动登录；没有可用会话时返回需人工恢复的错误。
 func (c *SupplierNewAPIClient) ensureSessionWithoutCache(ctx context.Context, provider *SupplierProvider, password string) (supplierNewAPISession, error) {
 	if session, ok := c.cachedSession(provider); ok {
 		token := supplierNewAPISessionToken(session)
 		c.recordAuthEvent(ctx, provider, SupplierProviderAuthEventInput{EventType: SupplierProviderAuthEventCacheHit, Token: &token})
-		if !supplierNewAPIUsesCookieSession(provider) {
-			if refreshed, err := c.refreshSessionWithAudit(ctx, provider, session); err == nil {
+		if !supplierNewAPISessionNeedsRefresh(provider, session, time.Now()) {
+			return session, nil
+		}
+		if !supplierNewAPIUsesCookieSession(provider) && strings.TrimSpace(session.RefreshToken) != "" {
+			refreshed, err := c.refreshSessionForSync(ctx, provider, session)
+			if err == nil {
 				c.storeSession(provider, refreshed)
 				return refreshed, nil
-			} else {
-				logger.LegacyPrintf("supplier_newapi_client", "supplier newapi refresh failed provider_id=%d provider_code=%s, fallback to login: %v", provider.ID, provider.Code, err)
-				c.clearSession(ctx, provider)
 			}
-		} else {
-			c.clearSession(ctx, provider)
+			logger.LegacyPrintf("supplier_newapi_client", "supplier newapi refresh failed provider_id=%d provider_code=%s err=%v", provider.ID, provider.Code, err)
+			return supplierNewAPISession{}, err
 		}
 	}
-	return c.loginAndStore(ctx, provider, password)
+	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请手动刷新 Token 或重新登录"))
 }
 
 func (c *SupplierNewAPIClient) ensureSessionFromCache(ctx context.Context, provider *SupplierProvider, password string) (supplierNewAPISession, error) {
@@ -697,10 +697,22 @@ func (c *SupplierNewAPIClient) ensureSessionFromCache(ctx context.Context, provi
 			if !supplierNewAPISessionNeedsRefresh(provider, session, time.Now()) {
 				return session, nil
 			}
+			return c.acquireSessionLock(ctx, provider, password)
 		}
 	}
 	c.recordAuthEvent(ctx, provider, SupplierProviderAuthEventInput{EventType: SupplierProviderAuthEventCacheMiss})
-	return c.acquireSessionLock(ctx, provider, password)
+	// 缓存中没有会话时不再自动用密码登录，避免消耗上游登录会话签发额度。
+	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请手动刷新 Token 或重新登录"))
+}
+
+// refreshSessionForSync 仅使用已缓存的 Refresh Token 续期，不会回退到密码登录。
+// 凭据失效时返回需重新登录错误；网络、限流或上游临时故障原样返回并保留缓存凭据。
+func (c *SupplierNewAPIClient) refreshSessionForSync(ctx context.Context, provider *SupplierProvider, session supplierNewAPISession) (supplierNewAPISession, error) {
+	refreshed, err := c.refreshSessionWithAudit(ctx, provider, session)
+	if err != nil {
+		return supplierNewAPISession{}, supplierProviderRefreshFailure(err)
+	}
+	return refreshed, nil
 }
 
 func (c *SupplierNewAPIClient) acquireSessionLock(ctx context.Context, provider *SupplierProvider, password string) (supplierNewAPISession, error) {
@@ -710,18 +722,15 @@ func (c *SupplierNewAPIClient) acquireSessionLock(ctx context.Context, provider 
 func (c *SupplierNewAPIClient) recoverSessionAfterAuthFailure(ctx context.Context, provider *SupplierProvider, password string, failedSession supplierNewAPISession) error {
 	logger.LegacyPrintf("supplier_newapi_client", "recover session after auth failure provider_id=%d provider_code=%s auth_mode=%s failed_session=%s", provider.ID, provider.Code, supplierNewAPIAuthMode(provider), supplierNewAPISessionDebugSummary(failedSession))
 	if supplierNewAPIUsesCookieSession(provider) || strings.TrimSpace(failedSession.RefreshToken) == "" {
-		c.clearSession(ctx, provider)
-		return nil
+		return wrapSupplierProviderReauthRequired(errors.New("上游登录会话已失效，且没有可用的 Refresh Token"))
 	}
 	if c.tokenCache == nil {
-		if refreshed, err := c.refreshSessionWithAudit(ctx, provider, failedSession); err == nil {
-			c.storeSession(provider, refreshed)
-			return nil
-		} else {
-			logger.LegacyPrintf("supplier_newapi_client", "supplier newapi refresh after auth failure failed provider_id=%d provider_code=%s, fallback to login: %v", provider.ID, provider.Code, err)
-			c.clearSession(ctx, provider)
-			return nil
+		refreshed, err := c.refreshSessionForSync(ctx, provider, failedSession)
+		if err != nil {
+			return err
 		}
+		c.storeSession(provider, refreshed)
+		return nil
 	}
 	_, err := c.acquireSessionLockMode(ctx, provider, password, true, failedSession)
 	return err
@@ -734,7 +743,7 @@ func (c *SupplierNewAPIClient) acquireSessionLockMode(ctx context.Context, provi
 		return supplierNewAPISession{}, c.cacheFailure(ctx, provider, "acquire login lock", err)
 	}
 	if acquired {
-		return c.refreshOrLoginAndCache(ctx, provider, password, owner, forceRefresh, fallbackSession)
+		return c.refreshAndCache(ctx, provider, owner, forceRefresh, fallbackSession)
 	}
 
 	waitCtx, cancel := context.WithTimeout(ctx, supplierSub2APILoginLockWait)
@@ -766,7 +775,7 @@ func (c *SupplierNewAPIClient) acquireSessionLockMode(ctx context.Context, provi
 				return supplierNewAPISession{}, c.cacheFailure(ctx, provider, "retry login lock", err)
 			}
 			if acquired {
-				return c.refreshOrLoginAndCache(ctx, provider, password, owner, forceRefresh, fallbackSession)
+				return c.refreshAndCache(ctx, provider, owner, forceRefresh, fallbackSession)
 			}
 		}
 	}
@@ -1038,7 +1047,8 @@ func (c *SupplierNewAPIClient) loginAndStore(ctx context.Context, provider *Supp
 	return session, nil
 }
 
-func (c *SupplierNewAPIClient) refreshOrLoginAndCache(ctx context.Context, provider *SupplierProvider, password, owner string, forceRefresh bool, fallbackSession supplierNewAPISession) (supplierNewAPISession, error) {
+// refreshAndCache 只使用 Refresh Token 续期并写回缓存，不再回退到密码登录。
+func (c *SupplierNewAPIClient) refreshAndCache(ctx context.Context, provider *SupplierProvider, owner string, forceRefresh bool, fallbackSession supplierNewAPISession) (supplierNewAPISession, error) {
 	defer func() {
 		if err := c.tokenCache.ReleaseLoginLock(context.Background(), provider.ID, owner); err != nil {
 			c.logCacheError(provider, "release login lock", err)
@@ -1073,34 +1083,26 @@ func (c *SupplierNewAPIClient) refreshOrLoginAndCache(ctx context.Context, provi
 		if forceRefresh && supplierNewAPISessionAuthEqual(candidate, fallbackSession) {
 			shouldRefresh = true
 		}
-		if shouldRefresh && strings.TrimSpace(candidate.RefreshToken) != "" {
-			if refreshed, refreshErr := c.refreshSessionWithAudit(ctx, provider, candidate); refreshErr == nil {
-				refreshedToken := supplierNewAPISessionToken(refreshed)
-				if err := c.tokenCache.Set(ctx, provider.ID, refreshedToken, supplierNewAPISessionTTL(refreshed)); err != nil {
-					return supplierNewAPISession{}, c.cacheFailure(ctx, provider, "set refreshed token", err)
-				}
-				c.storeSession(provider, refreshed)
-				return refreshed, nil
-			} else {
-				logger.LegacyPrintf("supplier_newapi_client", "supplier newapi refresh failed provider_id=%d provider_code=%s, fallback to login: %v", provider.ID, provider.Code, refreshErr)
-				c.clearSession(ctx, provider)
-			}
+		if strings.TrimSpace(candidate.RefreshToken) == "" || supplierNewAPIUsesCookieSession(provider) {
+			return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("上游登录会话已失效，且没有可用的 Refresh Token"))
 		}
+		if shouldRefresh {
+			refreshed, refreshErr := c.refreshSessionForSync(ctx, provider, candidate)
+			if refreshErr != nil {
+				// 保留缓存里的 Refresh Token，不清理会话；下次同步或手动刷新仍可继续尝试。
+				logger.LegacyPrintf("supplier_newapi_client", "supplier newapi refresh failed provider_id=%d provider_code=%s err=%v", provider.ID, provider.Code, refreshErr)
+				return supplierNewAPISession{}, refreshErr
+			}
+			if err := c.tokenCache.Set(ctx, provider.ID, supplierNewAPISessionToken(refreshed), supplierNewAPISessionTTL(refreshed)); err != nil {
+				return supplierNewAPISession{}, c.cacheFailure(ctx, provider, "set refreshed token", err)
+			}
+			c.storeSession(provider, refreshed)
+			return refreshed, nil
+		}
+		c.storeSession(provider, candidate)
+		return candidate, nil
 	}
-
-	session, err := c.loginWithAudit(ctx, provider, password)
-	if err != nil {
-		return supplierNewAPISession{}, err
-	}
-	session, err = c.refreshLoginSessionIfNeeded(ctx, provider, session)
-	if err != nil {
-		return supplierNewAPISession{}, err
-	}
-	if err := c.tokenCache.Set(ctx, provider.ID, supplierNewAPISessionToken(session), supplierNewAPISessionTTL(session)); err != nil {
-		return supplierNewAPISession{}, c.cacheFailure(ctx, provider, "set", err)
-	}
-	c.storeSession(provider, session)
-	return session, nil
+	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请手动刷新 Token 或重新登录"))
 }
 
 func (c *SupplierNewAPIClient) refreshLoginSessionIfNeeded(ctx context.Context, provider *SupplierProvider, session supplierNewAPISession) (supplierNewAPISession, error) {
@@ -1901,7 +1903,7 @@ func supplierNewAPIEnvelopeOK(raw []byte) error {
 }
 
 func supplierNewAPIAuthFailure(status int, raw []byte, err error) bool {
-	if supplierNewAPIInsufficientPrivilege(raw) {
+	if supplierNewAPIInsufficientPrivilege(raw) || supplierProviderAuthRateLimited(status, raw) {
 		return false
 	}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
@@ -1911,13 +1913,13 @@ func supplierNewAPIAuthFailure(status int, raw []byte, err error) bool {
 		return true
 	}
 	if err != nil {
-		return supplierNewAPIAuthPhrase(strings.ToLower(err.Error()))
+		return supplierNewAPIAuthPhrase(strings.ToLower(stripSupplierProviderErrorPrefixes(err.Error())))
 	}
 	return false
 }
 
 func supplierNewAPILoginAuthFailure(status int, raw []byte, err error) bool {
-	if supplierNewAPIInsufficientPrivilege(raw) {
+	if supplierNewAPIInsufficientPrivilege(raw) || supplierProviderAuthRateLimited(status, raw) {
 		return false
 	}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
@@ -1945,7 +1947,7 @@ func supplierNewAPIAuthPhraseFromError(err error) bool {
 	if err == nil {
 		return false
 	}
-	return supplierNewAPIAuthPhrase(strings.ToLower(err.Error()))
+	return supplierNewAPIAuthPhrase(strings.ToLower(stripSupplierProviderErrorPrefixes(err.Error())))
 }
 
 func supplierNewAPIBusinessAuthFailure(raw []byte) bool {

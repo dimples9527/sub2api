@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,27 @@ func TestSupplierProviderAuthFailureReasonPutsConcreteErrorFirst(t *testing.T) {
 	require.True(t, strings.HasPrefix(message, "上游返回 HTTP 401：未登录或会话已过期；"), message)
 	require.Contains(t, message, supplierProviderAuthFailureDisableMessage)
 	require.NotContains(t, message, "failed after auth retry")
+}
+
+func TestSupplierProviderAuthFailureReasonSimplifiesMultiWordLabel(t *testing.T) {
+	err := wrapSupplierProviderAuthFailure(errors.New(
+		`supplier sub2api newapi login failed with HTTP 401: {"code":"AUTH_INVALID_TOKEN","message":"unauthorized"}`,
+	))
+
+	message := supplierProviderAuthFailureReason(err)
+
+	require.True(t, strings.HasPrefix(message, `上游返回 HTTP 401：{"code":"AUTH_INVALID_TOKEN"`), message)
+	require.NotContains(t, message, "supplier sub2api")
+}
+
+func TestSupplierProviderAuthPhraseIgnoresWrapperPrefix(t *testing.T) {
+	raw := []byte(`{"code":"AUTH_SESSION_ISSUANCE_LIMIT","message":"Too Many Requests","success":false}`)
+	err := errors.New("supplier sub2api newapi login failed with HTTP 429: " + string(raw))
+
+	require.Equal(t, string(raw), stripSupplierProviderErrorPrefixes(err.Error()))
+	require.False(t, supplierNewAPILoginAuthFailure(http.StatusTooManyRequests, raw, err))
+	require.False(t, supplierSub2APILoginAuthFailure(http.StatusTooManyRequests, raw, err))
+	require.True(t, supplierProviderAuthRateLimited(http.StatusTooManyRequests, raw))
 }
 
 func TestSupplierProviderAuthFailureReasonFallsBackToDisableMessage(t *testing.T) {

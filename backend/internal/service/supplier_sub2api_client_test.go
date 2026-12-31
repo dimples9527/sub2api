@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -222,7 +221,10 @@ func TestSupplierSub2APIClientLoginUsesEmailAndCachesToken(t *testing.T) {
 	defer server.Close()
 
 	client := NewSupplierSub2APIClient(nil, cache, nil)
-	_, err := client.FetchAccounts(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
+	provider := supplierSub2APITestProvider(server.URL)
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
+	_, err = client.FetchAccounts(context.Background(), provider, "secret")
 
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{
@@ -328,7 +330,7 @@ func TestSupplierSub2APIClientMonitorProbeBlockedIsNotAuthFailure(t *testing.T) 
 	require.Equal(t, 0, cache.deleteCalls)
 }
 
-func TestSupplierSub2APIClientForbiddenInvalidTokenIsAuthFailure(t *testing.T) {
+func TestSupplierSub2APIClientForbiddenInvalidTokenMarksReauthRequired(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
 	cache.preload(42, SupplierProviderAuthToken{AccessToken: "cached-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +344,8 @@ func TestSupplierSub2APIClientForbiddenInvalidTokenIsAuthFailure(t *testing.T) {
 	_, err := client.FetchAccounts(context.Background(), provider, "secret")
 
 	require.Error(t, err)
-	require.True(t, IsSupplierProviderAuthFailure(err))
+	require.True(t, IsSupplierProviderReauthRequired(err))
+	require.False(t, IsSupplierProviderAuthFailure(err))
 }
 
 func TestSupplierSub2APIProbeBlockedClassifier(t *testing.T) {
@@ -359,19 +362,19 @@ func TestSupplierSub2APIClientExtractsSupportedLoginTokenShapes(t *testing.T) {
 	}{
 		{
 			name:              "nested access token and expiry",
-			loginResponse:     `{"code":0,"data":{"access_token":"nested-access","token_type":"Token","expires_in":100}}`,
+			loginResponse:     `{"code":0,"data":{"access_token":"nested-access","token_type":"Token","expires_in":86400}}`,
 			wantAuthorization: "Token nested-access",
 			wantTTL:           0,
 		},
 		{
 			name:              "nested token",
-			loginResponse:     `{"code":0,"data":{"token":"nested-token"},"expires_in":120}`,
+			loginResponse:     `{"code":0,"data":{"token":"nested-token"},"expires_in":86400}`,
 			wantAuthorization: "Bearer nested-token",
 			wantTTL:           0,
 		},
 		{
 			name:              "top level access token",
-			loginResponse:     `{"code":0,"access_token":"top-access","token_type":"JWT","expires_in":121}`,
+			loginResponse:     `{"code":0,"access_token":"top-access","token_type":"JWT","expires_in":86400}`,
 			wantAuthorization: "JWT top-access",
 			wantTTL:           0,
 		},
@@ -402,6 +405,8 @@ func TestSupplierSub2APIClientExtractsSupportedLoginTokenShapes(t *testing.T) {
 			provider := supplierSub2APITestProvider(server.URL)
 			provider.LoginURL = "/login"
 			client := NewSupplierSub2APIClient(nil, cache, nil)
+			_, err := client.Reauthenticate(context.Background(), provider, "secret")
+			require.NoError(t, err)
 			balance, err := client.FetchBalance(context.Background(), provider, "secret")
 
 			require.NoError(t, err)
@@ -443,17 +448,23 @@ func TestSupplierSub2APIClientReusesCachedToken(t *testing.T) {
 	require.Equal(t, 0, cache.setCalls)
 }
 
-func TestSupplierSub2APIClientConcurrentRequestsLoginOnce(t *testing.T) {
+func TestSupplierSub2APIClientConcurrentRequestsRefreshOnce(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
-	var loginCalls atomic.Int32
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken:  "stale-token",
+		RefreshToken: "old-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(time.Minute),
+	})
+	var refreshCalls atomic.Int32
 	var accountCalls atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v1/auth/login":
-			loginCalls.Add(1)
+		case "/api/v1/auth/refresh":
+			refreshCalls.Add(1)
 			time.Sleep(150 * time.Millisecond)
-			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"shared-token"},"expires_in":3600}`)
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"shared-token","refresh_token":"rotated-refresh","expires_in":3600}}`)
 		case "/accounts":
 			accountCalls.Add(1)
 			if r.Header.Get("Authorization") != "Bearer shared-token" {
@@ -484,18 +495,24 @@ func TestSupplierSub2APIClientConcurrentRequestsLoginOnce(t *testing.T) {
 	for range requestCount {
 		require.NoError(t, <-errs)
 	}
-	require.Equal(t, int32(1), loginCalls.Load())
+	require.Equal(t, int32(1), refreshCalls.Load())
 	require.Equal(t, int32(requestCount), accountCalls.Load())
 }
 
-func TestSupplierSub2APIClientDoesNotLoginWhileAnotherOwnerHoldsLock(t *testing.T) {
+func TestSupplierSub2APIClientDoesNotRefreshWhileAnotherOwnerHoldsLock(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken:  "stale-token",
+		RefreshToken: "old-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(time.Minute),
+	})
 	cache.holdLock(42, "other-owner")
-	var loginCalls atomic.Int32
+	var refreshCalls atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/auth/login" {
-			loginCalls.Add(1)
+		if r.URL.Path == "/api/v1/auth/refresh" {
+			refreshCalls.Add(1)
 		}
 		supplierSub2APIWriteJSON(w, http.StatusInternalServerError, `{"message":"unexpected request"}`)
 	}))
@@ -508,19 +525,25 @@ func TestSupplierSub2APIClientDoesNotLoginWhileAnotherOwnerHoldsLock(t *testing.
 	_, err := client.FetchBalance(ctx, supplierSub2APITestProvider(server.URL), "secret")
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.Equal(t, int32(0), loginCalls.Load())
+	require.Equal(t, int32(0), refreshCalls.Load())
 }
 
-func TestSupplierSub2APIClientRetriesOnceAfterUnauthorized(t *testing.T) {
+func TestSupplierSub2APIClientRetriesOnceAfterUnauthorizedViaRefresh(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
-	var loginCalls atomic.Int32
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken:  "token-1",
+		RefreshToken: "refresh-1",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(time.Hour),
+	})
+	var refreshCalls atomic.Int32
 	var accountCalls atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v1/auth/login":
-			loginNumber := loginCalls.Add(1)
-			supplierSub2APIWriteJSON(w, http.StatusOK, fmt.Sprintf(`{"code":0,"data":{"access_token":"token-%d"}}`, loginNumber))
+		case "/api/v1/auth/refresh":
+			refreshCalls.Add(1)
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"token-2","refresh_token":"refresh-2","expires_in":3600}}`)
 		case "/accounts":
 			accountNumber := accountCalls.Add(1)
 			if accountNumber == 1 {
@@ -540,15 +563,17 @@ func TestSupplierSub2APIClientRetriesOnceAfterUnauthorized(t *testing.T) {
 	_, err := client.FetchAccounts(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
 
 	require.NoError(t, err)
-	require.Equal(t, int32(2), loginCalls.Load())
+	require.Equal(t, int32(1), refreshCalls.Load())
 	require.Equal(t, int32(2), accountCalls.Load())
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	require.Equal(t, 1, cache.deleteCalls)
+	require.Zero(t, cache.deleteCalls)
+	require.Equal(t, "token-2", cache.tokens[42].AccessToken)
 }
 
 func TestSupplierSub2APIClientFallsBackWhenConfiguredAccountsEndpoint404s(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "fallback-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 	var paths []string
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -586,14 +611,20 @@ func TestSupplierSub2APIClientFallsBackWhenConfiguredAccountsEndpoint404s(t *tes
 
 func TestSupplierSub2APIClientStopsAfterSecondUnauthorized(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
-	var loginCalls atomic.Int32
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken:  "token-1",
+		RefreshToken: "refresh-1",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(time.Hour),
+	})
+	var refreshCalls atomic.Int32
 	var accountCalls atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v1/auth/login":
-			loginNumber := loginCalls.Add(1)
-			supplierSub2APIWriteJSON(w, http.StatusOK, fmt.Sprintf(`{"code":0,"data":{"access_token":"token-%d"}}`, loginNumber))
+		case "/api/v1/auth/refresh":
+			refreshCalls.Add(1)
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"token-2","refresh_token":"refresh-2","expires_in":3600}}`)
 		case "/accounts":
 			accountCalls.Add(1)
 			supplierSub2APIWriteJSON(w, http.StatusUnauthorized, `{"message":"unauthorized"}`)
@@ -607,26 +638,32 @@ func TestSupplierSub2APIClientStopsAfterSecondUnauthorized(t *testing.T) {
 	_, err := client.FetchAccounts(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
 
 	require.Error(t, err)
-	require.True(t, IsSupplierProviderAuthFailure(err))
-	require.Equal(t, int32(2), loginCalls.Load())
+	require.True(t, IsSupplierProviderReauthRequired(err))
+	require.Equal(t, int32(1), refreshCalls.Load())
 	require.Equal(t, int32(2), accountCalls.Load())
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	require.Equal(t, 2, cache.deleteCalls)
+	require.Zero(t, cache.deleteCalls)
 	_, tokenRemains := cache.tokens[42]
-	require.False(t, tokenRemains)
+	require.True(t, tokenRemains)
 }
 
-func TestSupplierSub2APIClientRetriesBusinessTokenFailure(t *testing.T) {
+func TestSupplierSub2APIClientRetriesBusinessTokenFailureViaRefresh(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
-	var loginCalls atomic.Int32
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken:  "token-1",
+		RefreshToken: "refresh-1",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(time.Hour),
+	})
+	var refreshCalls atomic.Int32
 	var groupCalls atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v1/auth/login":
-			loginNumber := loginCalls.Add(1)
-			supplierSub2APIWriteJSON(w, http.StatusOK, fmt.Sprintf(`{"code":0,"data":{"access_token":"token-%d"}}`, loginNumber))
+		case "/api/v1/auth/refresh":
+			refreshCalls.Add(1)
+			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"token-2","refresh_token":"refresh-2","expires_in":3600}}`)
 		case "/groups":
 			if groupCalls.Add(1) == 1 {
 				supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":"AUTH_FAILED","message":"Session Expired","data":[]}`)
@@ -649,50 +686,59 @@ func TestSupplierSub2APIClientRetriesBusinessTokenFailure(t *testing.T) {
 		RateMultiplier: 2.5,
 		Platform:       "anthropic",
 	}}, groups)
-	require.Equal(t, int32(2), loginCalls.Load())
+	require.Equal(t, int32(1), refreshCalls.Load())
 	require.Equal(t, int32(2), groupCalls.Load())
 }
 
 func TestSupplierSub2APIClientStopsWhenRedisIsUnavailable(t *testing.T) {
 	tests := []struct {
-		name               string
-		configure          func(*supplierSub2APIFakeTokenCache)
-		expectedLoginCalls int32
+		name                 string
+		preloadRefreshToken  bool
+		configure            func(*supplierSub2APIFakeTokenCache)
+		expectedRefreshCalls int32
 	}{
 		{
 			name: "get failure",
 			configure: func(cache *supplierSub2APIFakeTokenCache) {
 				cache.getErr = errors.New("redis get unavailable")
 			},
-			expectedLoginCalls: 0,
 		},
 		{
-			name: "lock failure",
+			name:                "lock failure",
+			preloadRefreshToken: true,
 			configure: func(cache *supplierSub2APIFakeTokenCache) {
 				cache.lockErr = errors.New("redis lock unavailable")
 			},
-			expectedLoginCalls: 0,
 		},
 		{
-			name: "set failure",
+			name:                "set failure",
+			preloadRefreshToken: true,
 			configure: func(cache *supplierSub2APIFakeTokenCache) {
 				cache.setErr = errors.New("redis set unavailable")
 			},
-			expectedLoginCalls: 1,
+			expectedRefreshCalls: 1,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cache := newSupplierSub2APIFakeTokenCache()
+			if tt.preloadRefreshToken {
+				cache.preload(42, SupplierProviderAuthToken{
+					AccessToken:  "stale-access",
+					RefreshToken: "old-refresh",
+					TokenType:    "Bearer",
+					ExpiresAt:    time.Now().Add(time.Minute),
+				})
+			}
 			tt.configure(cache)
-			var loginCalls atomic.Int32
+			var refreshCalls atomic.Int32
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/api/v1/auth/login":
-					loginCalls.Add(1)
-					supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"degraded-token"}}`)
+				case "/api/v1/auth/refresh":
+					refreshCalls.Add(1)
+					supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"degraded-token","expires_in":3600}}`)
 				case "/balance":
 					require.Equal(t, "Bearer degraded-token", r.Header.Get("Authorization"))
 					supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"balance":88.75}}`)
@@ -708,7 +754,7 @@ func TestSupplierSub2APIClientStopsWhenRedisIsUnavailable(t *testing.T) {
 			require.Error(t, err)
 			require.False(t, IsSupplierProviderAuthFailure(err))
 			require.True(t, IsSupplierProviderSessionFailure(err))
-			require.Equal(t, tt.expectedLoginCalls, loginCalls.Load())
+			require.Equal(t, tt.expectedRefreshCalls, refreshCalls.Load())
 		})
 	}
 }
@@ -726,10 +772,32 @@ func TestSupplierSub2APIClientMarksLoginCredentialFailureAsAuthFailure(t *testin
 	defer server.Close()
 
 	client := NewSupplierSub2APIClient(nil, cache, nil)
-	_, err := client.FetchBalance(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
+	_, err := client.Reauthenticate(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
 
 	require.Error(t, err)
 	require.True(t, IsSupplierProviderAuthFailure(err))
+}
+
+func TestSupplierSub2APIClientTreatsSessionIssuanceLimitAsNonAuthFailure(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			supplierSub2APIWriteJSON(w, http.StatusTooManyRequests, `{"code":"AUTH_SESSION_ISSUANCE_LIMIT","message":"Too Many Requests","success":false}`)
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	client := NewSupplierSub2APIClient(nil, cache, nil)
+	_, err := client.Reauthenticate(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
+
+	require.Error(t, err)
+	require.False(t, IsSupplierProviderAuthFailure(err))
+	require.False(t, IsSupplierProviderReauthRequired(err))
+	require.Contains(t, err.Error(), "AUTH_SESSION_ISSUANCE_LIMIT")
+	require.NotContains(t, err.Error(), "supplier sub2api")
 }
 
 func TestSupplierSub2APIClientRecordsCacheMissAndLoginSuccess(t *testing.T) {
@@ -750,13 +818,19 @@ func TestSupplierSub2APIClientRecordsCacheMissAndLoginSuccess(t *testing.T) {
 	client := NewSupplierSub2APIClient(server.Client(), cache, nil)
 	client.SetAuthAuditor(auditor)
 	_, err := client.FetchBalance(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
-	require.NoError(t, err)
+	require.Error(t, err)
+	require.True(t, IsSupplierProviderReauthRequired(err))
 	require.Contains(t, auditor.eventTypes(), SupplierProviderAuthEventCacheMiss)
+	require.NotContains(t, auditor.eventTypes(), SupplierProviderAuthEventLoginSuccess)
+
+	_, err = client.Reauthenticate(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
+	require.NoError(t, err)
 	require.Contains(t, auditor.eventTypes(), SupplierProviderAuthEventLoginSuccess)
 }
 
 func TestSupplierSub2APIClientParsesAccountsGroupsBalanceAndCost(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "parser-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 	var loginCalls atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -858,11 +932,12 @@ func TestSupplierSub2APIClientParsesAccountsGroupsBalanceAndCost(t *testing.T) {
 	cost, err := client.FetchCost(context.Background(), provider, "secret", time.Date(2026, 7, 16, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.Equal(t, 45.625, cost)
-	require.Equal(t, int32(1), loginCalls.Load())
+	require.Zero(t, loginCalls.Load())
 }
 
 func TestSupplierSub2APIClientUsesNormalizedNameWhenAccountKeyMissing(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "name-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -896,6 +971,7 @@ func TestSupplierSub2APIClientUsesNormalizedNameWhenAccountKeyMissing(t *testing
 
 func TestSupplierSub2APIClientFetchGroupCostsUsesDefaultSnapshotURL(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "group-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 	var capturedQuery string
 	var authHeader string
 
@@ -945,6 +1021,7 @@ func TestSupplierSub2APIClientFetchGroupCostsUsesDefaultSnapshotURL(t *testing.T
 
 func TestSupplierSub2APIClientFetchGroupCostsEmptyGroupsIsExplicitError(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "group-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -989,6 +1066,7 @@ func TestSupplierSub2APIGroupCostURLInjectsStatDay(t *testing.T) {
 
 func TestSupplierSub2APIClientFetchRechargeAmountFiltersStatDay(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "recharge-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/auth/login":
@@ -1021,6 +1099,7 @@ func TestSupplierSub2APIClientFetchRechargeAmountFiltersStatDay(t *testing.T) {
 
 func TestSupplierSub2APIClientFetchRechargeRecordsFallsBackToCanonicalPathAfterLegacy404(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "recharge-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 	var legacyCalls atomic.Int32
 	var canonicalCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1067,6 +1146,7 @@ func TestSupplierSub2APIClientFetchRechargeRecordsFallsBackToCanonicalPathAfterL
 
 func TestSupplierSub2APIClientRejectsMalformedEnvelope(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "malformed-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -1088,6 +1168,7 @@ func TestSupplierSub2APIClientRejectsMalformedEnvelope(t *testing.T) {
 
 func TestSupplierSub2APIClientRejectsOversizedResponse(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "large-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -1111,6 +1192,7 @@ func TestSupplierSub2APIClientRejectsOversizedResponse(t *testing.T) {
 
 func TestSupplierSub2APIClientRejectsCrossHostRedirect(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "redirect-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
 	var redirectedCalls atomic.Int32
 
 	redirectedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1139,7 +1221,9 @@ func TestSupplierSub2APIClientRejectsCrossHostRedirect(t *testing.T) {
 }
 
 func TestSupplierSub2APIClientRejectsUnsupportedURLScheme(t *testing.T) {
-	client := NewSupplierSub2APIClient(nil, newSupplierSub2APIFakeTokenCache(), nil)
+	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "scheme-token", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
+	client := NewSupplierSub2APIClient(nil, cache, nil)
 	provider := supplierSub2APITestProvider("file:///tmp/sub2api")
 
 	_, err := client.FetchBalance(context.Background(), provider, "secret")
@@ -1185,6 +1269,8 @@ func TestSupplierSub2APIClientUsesNetURLComposition(t *testing.T) {
 	provider.BalanceURL = "stats/balance?timezone=Asia%2FShanghai"
 
 	client := NewSupplierSub2APIClient(nil, cache, nil)
+	_, err := client.Reauthenticate(context.Background(), provider, "secret")
+	require.NoError(t, err)
 	balance, err := client.FetchBalance(context.Background(), provider, "secret")
 
 	require.NoError(t, err)
@@ -1359,7 +1445,7 @@ func TestSupplierSub2APIClientKeepsRefreshTokenWhenRefreshDoesNotRotate(t *testi
 	require.Equal(t, "old-refresh", cached.RefreshToken)
 }
 
-func TestSupplierSub2APIClientFallsBackToLoginWhenRefreshFails(t *testing.T) {
+func TestSupplierSub2APIClientMarksReauthRequiredWhenRefreshFailsWithoutLogin(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
 	cache.preload(42, SupplierProviderAuthToken{
 		AccessToken:  "stale-access",
@@ -1379,8 +1465,7 @@ func TestSupplierSub2APIClientFallsBackToLoginWhenRefreshFails(t *testing.T) {
 			loginCalls.Add(1)
 			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"access_token":"login-access","refresh_token":"login-refresh","expires_in":3600}}`)
 		case "/accounts":
-			require.Equal(t, "Bearer login-access", r.Header.Get("Authorization"))
-			supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"items":[]}}`)
+			_, _ = w.Write([]byte(`{"code":0,"data":{"items":[]}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -1390,14 +1475,17 @@ func TestSupplierSub2APIClientFallsBackToLoginWhenRefreshFails(t *testing.T) {
 	client := NewSupplierSub2APIClient(server.Client(), cache, nil)
 	_, err := client.FetchAccounts(context.Background(), supplierSub2APITestProvider(server.URL), "secret")
 
-	require.NoError(t, err)
+	require.Error(t, err)
+	require.True(t, IsSupplierProviderReauthRequired(err))
 	require.Equal(t, int32(1), refreshCalls.Load())
-	require.Equal(t, int32(1), loginCalls.Load())
+	require.Zero(t, loginCalls.Load())
 	cache.mu.Lock()
 	cached := cache.tokens[42]
+	deleteCalls := cache.deleteCalls
 	cache.mu.Unlock()
-	require.Equal(t, "login-access", cached.AccessToken)
-	require.Equal(t, "login-refresh", cached.RefreshToken)
+	require.Equal(t, "stale-access", cached.AccessToken)
+	require.Equal(t, "old-refresh", cached.RefreshToken)
+	require.Zero(t, deleteCalls)
 }
 
 func TestSupplierSub2APIClientRefreshesAfterAuthFailureBeforeLogin(t *testing.T) {

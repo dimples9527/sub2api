@@ -120,13 +120,24 @@ func (r *supplierProviderHandlerRepoStub) Update(_ context.Context, item *servic
 	return service.ErrSupplierProviderNotFound
 }
 
-func (r *supplierProviderHandlerRepoStub) DisableAfterAuthFailure(_ context.Context, providerID int64, message string, syncedAt time.Time) error {
+func (r *supplierProviderHandlerRepoStub) MarkReauthRequired(_ context.Context, providerID int64, reason string, markedAt time.Time) error {
 	for _, item := range r.items {
 		if item.ID == providerID {
-			item.Enabled = false
-			item.SyncStatus = service.SupplierSyncStatusFailed
-			item.SyncMessage = message
-			item.LastSyncAt = &syncedAt
+			item.ReauthRequired = true
+			item.ReauthReason = reason
+			item.ReauthRequiredAt = &markedAt
+			return nil
+		}
+	}
+	return service.ErrSupplierProviderNotFound
+}
+
+func (r *supplierProviderHandlerRepoStub) ClearReauthRequired(_ context.Context, providerID int64) error {
+	for _, item := range r.items {
+		if item.ID == providerID {
+			item.ReauthRequired = false
+			item.ReauthReason = ""
+			item.ReauthRequiredAt = nil
 			return nil
 		}
 	}

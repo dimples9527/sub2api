@@ -22,6 +22,9 @@ type supplierProviderRepoStub struct {
 	costTrendCalls               int
 	disableAfterAuthFailureCalls int
 	disableMessages              []string
+	reauthMarkCalls              int
+	reauthMessages               []string
+	reauthClearCalls             int
 }
 
 type supplierProviderTypeRepoStub struct {
@@ -187,6 +190,35 @@ func (r *supplierProviderRepoStub) DisableAfterAuthFailure(_ context.Context, pr
 	}
 	return ErrSupplierProviderNotFound
 }
+func (r *supplierProviderRepoStub) MarkReauthRequired(_ context.Context, providerID int64, reason string, markedAt time.Time) error {
+	for _, item := range r.items {
+		if item.ID != providerID {
+			continue
+		}
+		item.ReauthRequired = true
+		item.ReauthReason = reason
+		item.ReauthRequiredAt = &markedAt
+		r.reauthMarkCalls++
+		r.reauthMessages = append(r.reauthMessages, reason)
+		return nil
+	}
+	return ErrSupplierProviderNotFound
+}
+
+func (r *supplierProviderRepoStub) ClearReauthRequired(_ context.Context, providerID int64) error {
+	for _, item := range r.items {
+		if item.ID != providerID {
+			continue
+		}
+		item.ReauthRequired = false
+		item.ReauthReason = ""
+		item.ReauthRequiredAt = nil
+		r.reauthClearCalls++
+		return nil
+	}
+	return ErrSupplierProviderNotFound
+}
+
 func (r *supplierProviderRepoStub) Delete(context.Context, int64) error { return nil }
 func (r *supplierProviderRepoStub) SetDefault(ctx context.Context, id int64) (*SupplierProvider, error) {
 	for _, item := range r.items {
