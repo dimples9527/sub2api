@@ -591,6 +591,7 @@ SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.n
          FALSE
        ) AS group_record_delete_eligible,
        a.remark,
+       COALESCE(matched_account.notes, '') AS local_account_notes,
        `+localCostColumn+`,
        `+upstreamCostColumn+`
 FROM supplier_provider_accounts a
@@ -716,7 +717,7 @@ FROM (
     SELECT r.status
     FROM supplier_provider_sync_runs r
     WHERE r.provider_id = g.provider_id
-      AND r.sync_scope = 'accounts'
+      AND r.sync_scope IN ('accounts', 'all')
     ORDER BY r.started_at DESC, r.id DESC
     LIMIT 1
   ) account_sync ON TRUE
@@ -783,7 +784,7 @@ LEFT JOIN LATERAL (
   SELECT r.status
   FROM supplier_provider_sync_runs r
   WHERE r.provider_id = g.provider_id
-    AND r.sync_scope = 'accounts'
+    AND r.sync_scope IN ('accounts', 'all')
   ORDER BY r.started_at DESC, r.id DESC
   LIMIT 1
 ) account_sync ON TRUE
@@ -2700,11 +2701,13 @@ func supplierProviderGroupKeyStatusCondition(status string) string {
     AND key_account.group_key = g.upstream_group_key
     AND key_account.active = TRUE
 )`
+	// 账号同步状态可能来自单阶段 accounts 同步，也可能来自全量 all 同步（其首个阶段即账号同步）。
+	// 两者都纳入，避免只跑全量同步的环境里 key_status=not_created 恒为空。
 	lastAccountSyncStatus := `COALESCE((
   SELECT account_sync.status
   FROM supplier_provider_sync_runs account_sync
   WHERE account_sync.provider_id = g.provider_id
-    AND account_sync.sync_scope = 'accounts'
+    AND account_sync.sync_scope IN ('accounts', 'all')
   ORDER BY account_sync.started_at DESC, account_sync.id DESC
   LIMIT 1
 ), 'never')`
@@ -2995,6 +2998,7 @@ func scanSupplierProviderAccount(scanner supplierProviderAccountScanner) (servic
 		&supplierEstimatedDays,
 		&groupRecordID, &item.GroupRecordDeleteEligible,
 		&item.Remark,
+		&item.LocalAccountNotes,
 		&localCostToday,
 		&upstreamCostToday)
 	if err != nil {

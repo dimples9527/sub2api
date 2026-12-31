@@ -13,21 +13,37 @@ const hoverHandler = script.match(/function openRemarkHover\([\s\S]*?\n\}/)?.[0]
 const closeHandler = script.match(/function scheduleCloseRemarkHover\([\s\S]*?\n\}/)?.[0] || ''
 
 describe('供应商账号页备注悬浮显示', () => {
-  it('本地账号列与本地账号状态列整格 hover 都能触发备注浮层', () => {
+  it('本地账号列整格 hover 触发备注浮层，状态列不再重复挂载', () => {
     expect(template).toContain('class="sp-local-account-hover-zone"')
-    expect(template.match(/@mouseenter="openRemarkHover\(\$event, account\)"/g)?.length).toBe(2)
-    expect(template.match(/@mouseleave="scheduleCloseRemarkHover"/g)?.length).toBe(2)
+    expect(template.match(/@mouseenter="openRemarkHover\(\$event, account\)"/g)?.length).toBe(1)
+    expect(template.match(/@mouseleave="scheduleCloseRemarkHover"/g)?.length).toBe(1)
     const localAccountCell = template.match(/#cell-local_account_name[\s\S]*?#cell-upstream_cost/)?.[0] || ''
     expect(localAccountCell).toContain('class="sp-local-account-hover-zone"')
     const localStatusCell = template.match(/#cell-local_account_status[\s\S]*?#cell-local_account_last_test_status/)?.[0] || ''
-    expect(localStatusCell).toContain('@mouseenter="openRemarkHover($event, account)"')
+    expect(localStatusCell).not.toContain('openRemarkHover')
+    expect(localStatusCell).not.toContain('sp-account-remark')
   })
 
-  it('列内印章仍为两行截断，完整备注通过浮层展示且不再叠加原生 title', () => {
-    const localStatusCell = template.match(/#cell-local_account_status[\s\S]*?#cell-local_account_last_test_status/)?.[0] || ''
-    expect(localStatusCell).toContain('class="sp-account-remark"')
-    expect(localStatusCell).not.toContain(':title="account.remark"')
-    expect(source).toContain('-webkit-line-clamp: 2;')
+  it('备注作为本地账号列第三行单行省略显示，与浮层都取本地账号备注（accounts.notes）', () => {
+    const localAccountCell = template.match(/#cell-local_account_name[\s\S]*?#cell-upstream_cost/)?.[0] || ''
+    const matchedCell = localAccountCell.slice(localAccountCell.lastIndexOf('class="sp-local-account-cell"'))
+    const badgeLine = matchedCell.match(/class="sp-local-account-badge-line"[\s\S]*?<\/div>/)?.[0] || ''
+    expect(badgeLine).toContain('class="sp-match-badge matched"')
+    expect(badgeLine).toContain('v-if="account.name_change_pending"')
+    expect(matchedCell.indexOf('class="sp-local-account-badge-line"')).toBeLessThan(
+      matchedCell.indexOf('<strong>')
+    )
+    expect(matchedCell.indexOf('<strong>')).toBeLessThan(
+      matchedCell.indexOf('class="sp-account-remark sp-local-account-remark-line"')
+    )
+    expect(matchedCell).toContain('v-if="account.local_account_notes"')
+    expect(matchedCell).toContain('>{{ account.local_account_notes }}</span>')
+    expect(matchedCell).not.toContain(':title="account.local_account_notes"')
+    const remarkStyle = source.match(/\.sp-account-remark \{[\s\S]*?\n\}/)?.[0] || ''
+    expect(remarkStyle).toContain('text-overflow: ellipsis;')
+    expect(remarkStyle).toContain('white-space: nowrap;')
+    expect(remarkStyle).not.toContain('-webkit-line-clamp: 2;')
+    expect(hoverHandler).toContain("(account.local_account_notes || '').trim()")
     expect(template).toContain('{{ remarkHover.text }}')
     expect(template).not.toContain('sp-remark-hover-popover-label')
   })

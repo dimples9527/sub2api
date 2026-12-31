@@ -447,7 +447,8 @@
           </template>
 
           <template #cell-local_account_name="{ row: account }">
-            <!-- 整格 hover 浮出完整备注；不修改通用浮层组件，触发区与浮层都在页面层组合。 -->
+            <!-- 整格 hover 浮出完整备注；不修改通用浮层组件，触发区与浮层都在页面层组合。
+                 备注同时以单行省略形式常驻在第三行。 -->
             <div
               class="sp-local-account-hover-zone"
               @mouseenter="openRemarkHover($event, account)"
@@ -485,15 +486,23 @@
                 v-else-if="account.local_account_match_status === 'matched'"
                 class="sp-local-account-cell"
               >
-                <span class="sp-match-badge matched">已匹配</span>
+                <div class="sp-local-account-badge-line">
+                  <span class="sp-match-badge matched">已匹配</span>
+                  <!-- 绑定是持久化的，上游改名不会把这一行打散；这里只提示本地名还是旧的，
+                       点「快捷改名」对齐后标记自动消失。 -->
+                  <span
+                    v-if="account.name_change_pending"
+                    class="sp-account-upstream-group-warn"
+                    :title="UPSTREAM_NAME_CHANGED_HINT"
+                  >上游已改名</span>
+                </div>
                 <strong>{{ displayValue(account.local_account_name) }}</strong>
-                <!-- 绑定是持久化的，上游改名不会把这一行打散；这里只提示本地名还是旧的，
-                     点「快捷改名」对齐后标记自动消失。 -->
+                <!-- 第三行直接显示匹配到的本地账号备注（accounts.notes）：单行省略，
+                     显示不全的部分鼠标移入整格时由悬浮标签展示完整内容。 -->
                 <span
-                  v-if="account.name_change_pending"
-                  class="sp-account-upstream-group-warn"
-                  :title="UPSTREAM_NAME_CHANGED_HINT"
-                >上游已改名</span>
+                  v-if="account.local_account_notes"
+                  class="sp-account-remark sp-local-account-remark-line"
+                >{{ account.local_account_notes }}</span>
               </div>
               <span v-else class="sp-account-muted">—</span>
             </div>
@@ -609,11 +618,7 @@
           </template>
 
           <template #cell-local_account_status="{ row: account }">
-            <div
-              class="sp-local-status-cell"
-              @mouseenter="openRemarkHover($event, account)"
-              @mouseleave="scheduleCloseRemarkHover"
-            >
+            <div class="sp-local-status-cell">
               <span
                 v-if="isMatchedLocalAccount(account)"
                 :class="['sp-local-status', localAccountStatusTone(account.local_account_status)]"
@@ -621,12 +626,6 @@
                 {{ localAccountStatusLabel(account.local_account_status) }}
               </span>
               <span v-else class="sp-account-muted">—</span>
-              <!-- 备注是行级信息，未匹配到本地账号的行同样会有，所以不跟着状态一起隐藏。
-                   两行截断，完整内容走整格 hover 浮层，不再叠加浏览器原生 title。 -->
-              <span
-                v-if="account.remark"
-                class="sp-account-remark"
-              >{{ account.remark }}</span>
             </div>
           </template>
 
@@ -2363,7 +2362,7 @@
       </div>
     </BaseDialog>
   </SupplierModuleLayout>
-  <!-- 备注悬浮卡挂载到 body，避开表格 overflow 裁切；整格 hover 时显示完整备注。 -->
+  <!-- 备注悬浮标签挂载到 body，避开表格 overflow 裁切；本地账号列整格 hover 时显示完整备注。 -->
   <Teleport to="body">
     <div
       v-if="remarkHover.visible"
@@ -2623,7 +2622,7 @@ const creatingLocalAccountID = ref<number | null>(null)
 const localCreatePlatformAccount = ref<SupplierProviderAccount | null>(null)
 const localCreatePlatformDraft = ref('')
 
-// 本地账号列 / 本地账号状态列整格 hover 时浮出完整备注（列内印章只显示两行）。
+// 本地账号列整格 hover 时浮出本地账号的完整备注（accounts.notes，列内第三行单行省略）。
 const remarkHover = reactive({
   visible: false,
   accountId: 0,
@@ -2648,7 +2647,7 @@ function closeRemarkHoverImmediate() {
 
 function openRemarkHover(event: MouseEvent, account: SupplierProviderAccount) {
   clearRemarkHoverTimer()
-  const text = (account.remark || '').trim()
+  const text = (account.local_account_notes || '').trim()
   if (!text) {
     closeRemarkHoverImmediate()
     return
@@ -7013,6 +7012,15 @@ function formatTime(value?: string): string {
   gap: 0.25rem;
 }
 
+/* 第一行把「已匹配」与「上游已改名」提示放在同一行，第二行账号名，第三行备注。 */
+.sp-local-account-badge-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+}
+
 .sp-local-account-cell strong {
   max-width: 11rem;
   overflow: hidden;
@@ -7092,23 +7100,20 @@ function formatTime(value?: string): string {
   color: var(--sp-muted);
 }
 
-/* 本地账号状态列 = 状态徽标 + 行备注（最多两行）。备注做成印章：
-   方角 + 实边 + 淡底 + 加粗微字距，与同列圆角的状态徽标拉开形态差异。
-   色值取比页面主橙（--sp-orange = #ea580c）更深一档的橙，让它在一列状态徽标里
-   一眼跳出来；不能直接改 --sp-orange —— 那是页面级变量，状态徽标和工具栏按钮共用。
-   超过两行截断，完整内容走 title，避免长备注把整行撑高。 */
+/* 本地账号状态列只放状态徽标；备注已移到本地账号列第三行。 */
 .sp-local-status-cell {
   display: grid;
   justify-items: start;
   gap: 0.3rem;
 }
 
+/* 本地账号列第三行的备注印章：方角 + 实边 + 淡底 + 加粗微字距，与悬浮标签同形态。
+   色值取比页面主橙（--sp-orange = #ea580c）更深一档的橙，不能直接改 --sp-orange ——
+   那是页面级变量，状态徽标和工具栏按钮共用。
+   单行显示，超出用省略号收尾，完整内容由整格 hover 的悬浮标签展示，不撑高表格行。 */
 .sp-account-remark {
-  display: -webkit-box;
+  display: block;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
   max-width: 100%;
   border: 1px solid #c2410c;
   border-radius: 0.125rem;
@@ -7119,6 +7124,12 @@ function formatTime(value?: string): string {
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-local-account-remark-line {
+  max-width: min(11rem, 100%);
 }
 
 /* 暗色下深橙会糊进深色面板（--sp-panel = #1f2937），换成亮橙才谈得上「明显」。 */

@@ -382,7 +382,7 @@ var supplierProviderAccountListColumns = []string{
 	"local_account_recent_health_sample_count", "local_account_recent_health_success_count", "local_account_recent_health_avg_latency_ms",
 	"binding_groups",
 	"supplier_current_balance", "supplier_today_cost", "supplier_estimated_days", "group_record_id", "group_record_delete_eligible",
-	"remark",
+	"remark", "local_account_notes",
 }
 
 // supplierProviderAccountListQueryContractPattern 约束列表查询的字段顺序与匹配关联，不能替代真实 PostgreSQL 行为测试。
@@ -493,7 +493,8 @@ SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.n
          AND inactive_group_record.rate_guard_selected = FALSE,
          FALSE
        ) AS group_record_delete_eligible,
-       a.remark
+       a.remark,
+       COALESCE(matched_account.notes, '') AS local_account_notes
 FROM supplier_provider_accounts a
 JOIN supplier_providers p ON p.id = a.provider_id
 LEFT JOIN supplier_provider_runtime_stats runtime ON runtime.provider_id = p.id
@@ -1017,7 +1018,7 @@ func TestSupplierProviderDataRepositoryListAccountsPaginates(t *testing.T) {
 			6, 5, int64(280),
 			`[{"id":202,"name":"Claude 订阅","platform":"anthropic","rate_multiplier":2,"subscription_type":"subscription"},{"id":201,"name":"OpenAI 专线","platform":"openai","rate_multiplier":1.5,"subscription_type":"standard"}]`,
 			12.5, 3.25, 1.5, nil, false,
-			"重点观察",
+			"重点观察", "本地账号备注内容",
 		))
 
 	result, err := repo.ListAccounts(context.Background(), service.SupplierProviderDataListParams{
@@ -1084,7 +1085,7 @@ func TestSupplierProviderDataRepositoryListAccountsExposesInactiveGroupDeleteMet
 			2.5, "active", true, now, nil,
 			"unmatched", 0, "unmatched", "", false, nil, "", nil, "", "", "", "", "", nil, "", nil, "", "", "", int64(0), "", 0, 0, 0, 0, int64(0), `[]`, 12.5, 3.25, nil,
 			int64(88), true,
-			"",
+			"", "",
 		))
 
 	result, err := repo.ListAccounts(context.Background(), service.SupplierProviderDataListParams{
@@ -1124,11 +1125,11 @@ func TestSupplierProviderDataRepositoryListAccountsSQLContractMapsUnmatchedAndCo
 		WillReturnRows(sqlmock.NewRows(supplierProviderAccountListColumns).
 			AddRow(
 				int64(7), int64(42), "Supplier A", "missing-key", "Missing", "active", "group-1", "VIP", "openai", "active", 2.5, "active", true, now, nil,
-				"unmatched", 0, "unmatched", "", false, nil, "", nil, "", "", "", "", "", nil, "", nil, "", "", "", int64(0), "", 0, 0, 0, 0, int64(0), `[]`, 12.5, 3.25, nil, nil, false, "",
+				"unmatched", 0, "unmatched", "", false, nil, "", nil, "", "", "", "", "", nil, "", nil, "", "", "", int64(0), "", 0, 0, 0, 0, int64(0), `[]`, 12.5, 3.25, nil, nil, false, "", "",
 			).
 			AddRow(
 				int64(8), int64(42), "Supplier A", "duplicate-key", "Duplicate", "active", "group-2", "Standard", "openai", "active", 1.5, "active", true, now, nil,
-				"conflict", 2, "unmatched", "", false, nil, "", nil, "", "", "", "", "", nil, "", nil, "", "", "", int64(0), "", 0, 0, 0, 0, int64(0), `[]`, 12.5, 3.25, nil, nil, false, "",
+				"conflict", 2, "unmatched", "", false, nil, "", nil, "", "", "", "", "", nil, "", nil, "", "", "", int64(0), "", 0, 0, 0, 0, int64(0), `[]`, 12.5, 3.25, nil, nil, false, "", "",
 			))
 
 	result, err := repo.ListAccounts(context.Background(), service.SupplierProviderDataListParams{
@@ -1230,7 +1231,7 @@ func TestSupplierProviderDataRepositoryListAccountsUsesBusinessPlatformOverride(
 		WithArgs(int64(42), "grok", 20, 0).
 		WillReturnRows(sqlmock.NewRows(columns).AddRow(
 			int64(7), int64(42), "Supplier A", "upstream-key", "Primary", "active", "group-1", "VIP", "openai", "active", 1.5, "active", true, now, nil,
-			"matched", 1, "manual", "Primary", true, nil, "", int64(101), "local-account", "openai", "apikey", "grok", "grok", 80, "active", true, "success", "2026-07-27T11:30:00Z", "", int64(0), "", 0, 0, 0, 0, int64(0), `[]`, 12.5, 3.25, nil, nil, false, "",
+			"matched", 1, "manual", "Primary", true, nil, "", int64(101), "local-account", "openai", "apikey", "grok", "grok", 80, "active", true, "success", "2026-07-27T11:30:00Z", "", int64(0), "", 0, 0, 0, 0, int64(0), `[]`, 12.5, 3.25, nil, nil, false, "", "",
 		))
 
 	result, err := repo.ListAccounts(context.Background(), service.SupplierProviderDataListParams{
@@ -1331,7 +1332,7 @@ func TestSupplierProviderDataRepositoryListGroupsReturnsKeyStatus(t *testing.T) 
 			"group_count", "account_count", "linked_group_count", "unlinked_group_count", "rate_risk_count",
 			"active_group_count", "removed_group_count", "created_key_group_count", "attention_group_count",
 		}).AddRow(int64(3), int64(2), int64(0), int64(3), int64(0), int64(3), int64(0), int64(1), int64(0)))
-	mock.ExpectQuery(`(?s)SELECT g\.id, g\.provider_id.*LEFT JOIN LATERAL.*sync_scope = 'accounts'.*ORDER BY`).
+	mock.ExpectQuery(`(?s)SELECT g\.id, g\.provider_id.*LEFT JOIN LATERAL.*sync_scope IN \('accounts', 'all'\).*ORDER BY`).
 		WithArgs(int64(42), 20, 0).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "provider_id", "provider_name", "upstream_group_key", "name", "upstream_platform",
@@ -1711,7 +1712,7 @@ func TestSupplierProviderGroupListWhereFiltersKeyStatusOnServer(t *testing.T) {
 				"NOT EXISTS (",
 				"supplier_provider_accounts key_account",
 				"COALESCE((",
-				"sync_scope = 'accounts'",
+				"sync_scope IN ('accounts', 'all')",
 				"IN ('success', 'partial')",
 			},
 		},
@@ -1722,7 +1723,7 @@ func TestSupplierProviderGroupListWhereFiltersKeyStatusOnServer(t *testing.T) {
 				"NOT EXISTS (",
 				"supplier_provider_accounts key_account",
 				"COALESCE((",
-				"sync_scope = 'accounts'",
+				"sync_scope IN ('accounts', 'all')",
 				"NOT IN ('success', 'partial')",
 			},
 		},

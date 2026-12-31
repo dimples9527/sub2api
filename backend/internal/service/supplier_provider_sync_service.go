@@ -66,6 +66,7 @@ type SupplierProviderAccount struct {
 	EffectivePlatform                    string     `json:"effective_platform,omitempty"`
 	LocalAccountPriority                 *int       `json:"local_account_priority,omitempty"`
 	LocalAccountStatus                   string     `json:"local_account_status,omitempty"`
+	LocalAccountNotes                    string     `json:"local_account_notes,omitempty"`
 	LocalAccountSchedulable              *bool      `json:"local_account_schedulable,omitempty"`
 	LocalAccountLastTestStatus           string     `json:"local_account_last_test_status,omitempty"`
 	LocalAccountLastTestedAt             string     `json:"local_account_last_tested_at,omitempty"`

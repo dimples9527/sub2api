@@ -128,6 +128,8 @@ export interface SupplierProviderAccount {
   effective_platform?: string
   local_account_priority?: number
   local_account_status?: string
+  /** 匹配到的本地账号备注（accounts.notes），与上游账号行的行级 remark 不同。 */
+  local_account_notes?: string
   local_account_schedulable?: boolean
   local_account_last_test_status?: string
   local_account_last_tested_at?: string
