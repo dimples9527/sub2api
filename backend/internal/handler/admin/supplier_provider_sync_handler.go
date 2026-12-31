@@ -37,6 +37,8 @@ type SupplierProviderSyncServicePort interface {
 	SyncAll(ctx context.Context, providerID int64, trigger string) (service.SupplierProviderSyncResult, error)
 	TestEndpoint(ctx context.Context, providerID int64, scope string) (service.SupplierProviderEndpointTestResult, error)
 	RefreshToken(ctx context.Context, providerID int64) (service.SupplierProviderAuthToken, error)
+	Reauthenticate(ctx context.Context, providerID int64) (service.SupplierProviderAuthToken, error)
+	ListSyncRuns(ctx context.Context, providerID int64, page, pageSize int) (service.SupplierProviderSyncRunListResult, error)
 	GetUpstreamSessions(ctx context.Context, providerID int64) (service.SupplierProviderUpstreamSessionsResult, error)
 	GetUpstreamSessionDetails(ctx context.Context, providerID int64, allowLogin bool) (service.SupplierProviderUpstreamSessionDetailResult, error)
 	RevokeUpstreamSessions(ctx context.Context, providerID int64) (service.SupplierProviderUpstreamSessionRevokeResult, error)
@@ -1456,6 +1458,39 @@ func (h *SupplierProviderSyncHandler) RefreshToken(c *gin.Context) {
 		"expires_at":  token.ExpiresAt,
 		"message":     message,
 	})
+}
+
+func (h *SupplierProviderSyncHandler) Reauthenticate(c *gin.Context) {
+	id, ok := parseSupplierProviderID(c)
+	if !ok {
+		return
+	}
+	token, err := h.syncService.Reauthenticate(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{
+		"provider_id": id,
+		"expires_at":  token.ExpiresAt,
+		"message":     "重新登录成功",
+	})
+}
+
+// ListSyncRuns 返回单个供应商的分页同步运行记录，包含每个阶段的错误详情。
+func (h *SupplierProviderSyncHandler) ListSyncRuns(c *gin.Context) {
+	id, ok := parseSupplierProviderID(c)
+	if !ok {
+		return
+	}
+	page, _ := strconv.Atoi(c.Query("page"))
+	pageSize, _ := strconv.Atoi(c.Query("page_size"))
+	result, err := h.syncService.ListSyncRuns(c.Request.Context(), id, page, pageSize)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 // GetUpstreamSessions 返回上游当前持有的登录会话数量，用于发现未被吊销的残留会话。

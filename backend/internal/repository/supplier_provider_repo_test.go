@@ -24,9 +24,9 @@ func TestSupplierProviderRepositoryDisableAfterAuthFailureUpdatesProviderAndRunt
 	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta(`
 UPDATE supplier_providers
-SET enabled=FALSE, updated_at=NOW()
+SET enabled=FALSE, disabled_reason=$2, disabled_at=$3::timestamptz, updated_at=NOW()
 WHERE id=$1 AND deleted_at IS NULL`)).
-		WithArgs(int64(42)).
+		WithArgs(int64(42), message, syncedAt).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta(`
 INSERT INTO supplier_provider_runtime_stats (
@@ -119,16 +119,17 @@ func TestSupplierProviderRepositoryDisableAfterAuthFailureReturnsNotFound(t *tes
 	defer db.Close()
 
 	repo := NewSupplierProviderRepository(db)
+	syncedAt := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta(`
 UPDATE supplier_providers
-SET enabled=FALSE, updated_at=NOW()
+SET enabled=FALSE, disabled_reason=$2, disabled_at=$3::timestamptz, updated_at=NOW()
 WHERE id=$1 AND deleted_at IS NULL`)).
-		WithArgs(int64(404)).
+		WithArgs(int64(404), "登录失败", syncedAt).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
 
-	err = repo.DisableAfterAuthFailure(context.Background(), 404, "登录失败", time.Now())
+	err = repo.DisableAfterAuthFailure(context.Background(), 404, "登录失败", syncedAt)
 
 	require.ErrorIs(t, err, service.ErrSupplierProviderNotFound)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -172,14 +173,14 @@ func TestSupplierProviderRepositoryUpdateUsesDistinctArgumentsForProviderFields(
 UPDATE supplier_providers SET
   code=$2, name=$3, provider_type=$4, newapi_auth_mode=$5, base_url=$6, login_url=$7,
   api_keys_url=$8, groups_url=$9, available_groups_url=$10, balance_url=$11,
-  usage_cost_url=$12, recharge_url=$13, monitor_url=$14, account_name_prefix=$15, temp_disable_minutes=$16,
-  account_rate_multiplier_scale=$17, sort_order=$18, enabled=$19,
-  turnstile_enabled=$20, is_default=$21, updated_at=NOW()
+  usage_cost_url=$12, group_cost_url=$13, recharge_url=$14, monitor_url=$15, account_name_prefix=$16, temp_disable_minutes=$17,
+  account_rate_multiplier_scale=$18, sort_order=$19, enabled=$20,
+  turnstile_enabled=$21, is_default=$22, disabled_reason=$23, disabled_at=$24, updated_at=NOW()
 WHERE id=$1 AND deleted_at IS NULL`)).
 		WithArgs(
 			int64(42), "beikun", "备坤", "newapi", "auto", "https://supplier.example.com", "/api/login",
-			"/api/keys", "/api/groups", "/api/groups/available", "/api/balance", "/api/cost", "/api/recharge",
-			"/api/monitor", "bk-", 15, 1.25, 7, true, false, false,
+			"/api/keys", "/api/groups", "/api/groups/available", "/api/balance", "/api/cost", "", "/api/recharge",
+			"/api/monitor", "bk-", 15, 1.25, 7, true, false, false, "", nil,
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta(`

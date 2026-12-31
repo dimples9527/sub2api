@@ -82,3 +82,12 @@ func supplierProviderSessionFailureWithFinishError(sessionErr, finishErr error) 
 }
 
 const supplierProviderAuthFailureDisableMessage = "供应商登录失败，已自动停用。请检查账号、密码和打码配置，处理完成后手动重新启用。"
+
+// supplierProviderAuthFailureReason 在自动停用提示后附带脱敏后的底层认证错误，
+// 便于在列表的同步原因与供应商停用原因中直接看到具体失败点。
+func supplierProviderAuthFailureReason(err error) string {
+	if detail := sanitizeSupplierProviderAuthError(err); detail != "" {
+		return supplierProviderAuthFailureDisableMessage + "；" + detail
+	}
+	return supplierProviderAuthFailureDisableMessage
+}

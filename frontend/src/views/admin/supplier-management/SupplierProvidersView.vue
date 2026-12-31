@@ -332,7 +332,7 @@
                 @click.stop
                 @update:model-value="updateProviderEnabled(provider, $event)"
               />
-              <span class="sp-status" :class="statusTone(provider)">{{ statusText(provider) }}</span>
+              <span class="sp-status" :class="statusTone(provider)" :title="statusReasonText(provider) || undefined">{{ statusText(provider) }}</span>
             </div>
           </template>
           <template #cell-account_counts="{ row: provider }">
@@ -347,7 +347,7 @@
             </span>
           </template>
           <template #cell-last_sync_at="{ row: provider }">
-            {{ syncText(provider) }}
+            <span :title="provider.sync_status === 'failed' ? (provider.sync_message || undefined) : undefined">{{ syncText(provider) }}</span>
           </template>
           <template #cell-actions="{ row: provider }">
             <div class="sp-inline sp-provider-row-actions" @click.stop>
@@ -495,6 +495,14 @@
           <div class="sp-detail-cell"><span>当前余额</span><b>{{ currency(selectedProvider.current_balance) }}</b></div>
           <div class="sp-detail-cell"><span>预计可用</span><b :class="{ 'sp-up': isLowBalance(selectedProvider) }">{{ balanceText(selectedProvider) }}</b></div>
           <div class="sp-detail-cell"><span>最近同步</span><b>{{ syncText(selectedProvider) }}</b></div>
+        </div>
+        <div
+          v-if="selectedProvider.disabled_reason || (selectedProvider.sync_status === 'failed' && selectedProvider.sync_message && selectedProvider.sync_message !== selectedProvider.disabled_reason)"
+          class="sp-alert"
+          data-test="supplier-provider-detail-reason"
+        >
+          <div v-if="selectedProvider.disabled_reason">停用原因：{{ selectedProvider.disabled_reason }}</div>
+          <div v-if="selectedProvider.sync_status === 'failed' && selectedProvider.sync_message && selectedProvider.sync_message !== selectedProvider.disabled_reason">最近同步失败原因：{{ selectedProvider.sync_message }}</div>
         </div>
         <div class="sp-drawer-actions">
           <button class="sp-button primary" type="button" @click="openEdit(selectedProvider)">编辑配置</button>
@@ -893,6 +901,37 @@
         </div>
       </template>
       <template #footer><button class="sp-button primary" type="button" @click="closeAuthHistory">关闭</button></template>
+    </BaseDialog>
+
+    <BaseDialog
+      :show="syncRunsDialog.visible"
+      :title="`同步记录 · ${syncRunsDialog.providerName || ''}`"
+      width="wide"
+      @close="closeSyncRunsDialog"
+    >
+      <div class="sp-auth-panel">
+        <div v-if="syncRunsDialog.loading" class="sp-alert">正在读取同步记录…</div>
+        <template v-else>
+          <DataTable :columns="syncRunColumns" :data="syncRunsDialog.items" :loading="syncRunsDialog.loading" row-key="id">
+            <template #cell-started_at="{ row }">
+              <span class="sp-auth-time">{{ formatAuthTime(row.started_at) }}</span>
+            </template>
+            <template #cell-status="{ row }">
+              <span class="sp-status" :class="syncRunTone(row.status)">{{ syncRunStatusLabel(row.status) }}</span>
+            </template>
+            <template #cell-error_message="{ row }">
+              <span class="sp-auth-error" :class="{ 'has-error': !!row.error_message }">{{ row.error_message || '—' }}</span>
+            </template>
+            <template #empty>暂无同步记录</template>
+          </DataTable>
+          <div class="sp-inline sp-auth-pager">
+            <button class="sp-button small" type="button" data-test="supplier-sync-runs-prev" :disabled="syncRunsDialog.page <= 1 || syncRunsDialog.loading" @click="changeSyncRunsPage(-1)">上一页</button>
+            <span>第 {{ syncRunsDialog.page }} 页 · 共 {{ syncRunsDialog.total }} 条</span>
+            <button class="sp-button small" type="button" data-test="supplier-sync-runs-next" :disabled="syncRunsDialog.page * syncRunsDialog.pageSize >= syncRunsDialog.total || syncRunsDialog.loading" @click="changeSyncRunsPage(1)">下一页</button>
+          </div>
+        </template>
+      </div>
+      <template #footer><button class="sp-button primary" type="button" @click="closeSyncRunsDialog">关闭</button></template>
     </BaseDialog>
 
     <BaseDialog
@@ -1336,6 +1375,27 @@
           <button
             type="button"
             class="sp-provider-action-item"
+            :data-test="`supplier-provider-sync-runs-${provider.id}`"
+            @click="runProviderActionMenuAction(provider => { void openSyncRuns(provider) })"
+          >
+            <Icon name="refresh" size="sm" />
+            <span>同步记录</span>
+          </button>
+          <button
+            v-if="provider.provider_type === 'newapi'"
+            type="button"
+            class="sp-provider-action-item"
+            :data-test="`supplier-provider-relogin-${provider.id}`"
+            :disabled="!provider.enabled || isRefreshingToken(provider)"
+            title="用密码重新登录并刷新会话，不同步数据"
+            @click="runProviderActionMenuAction(reloginProvider)"
+          >
+            <Icon name="login" size="sm" />
+            <span>{{ isRefreshingToken(provider) ? '登录中' : '重新登录' }}</span>
+          </button>
+          <button
+            type="button"
+            class="sp-provider-action-item"
             :data-test="`supplier-provider-default-${provider.id}`"
             :disabled="provider.is_default"
             @click="runProviderActionMenuAction(provider => { void makeDefault(provider) })"
@@ -1415,7 +1475,7 @@ import Icon from '@/components/icons/Icon.vue'
 import Input from '@/components/common/Input.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
-import supplierProvidersAPI, { type SupplierProvider, type SupplierProviderSummary, type SupplierProviderUpsertPayload, type SupplierProviderCostTrendPoint, type SupplierProviderCostBreakdown, type SupplierProviderCostBackfillResult, type SupplierProviderAuthStatusResult, type SupplierProviderAuthHistoryResult, type SupplierProviderAuthEventType, type SupplierProviderBalanceSummary, type SupplierProviderUpstreamSession } from '@/api/admin/supplierProviders'
+import supplierProvidersAPI, { type SupplierProvider, type SupplierProviderSummary, type SupplierProviderUpsertPayload, type SupplierProviderCostTrendPoint, type SupplierProviderCostBreakdown, type SupplierProviderCostBackfillResult, type SupplierProviderAuthStatusResult, type SupplierProviderAuthHistoryResult, type SupplierProviderAuthEventType, type SupplierProviderBalanceSummary, type SupplierProviderUpstreamSession, type SupplierProviderSyncRunItem } from '@/api/admin/supplierProviders'
 import supplierProviderTypesAPI, { type SupplierProviderType, type SupplierProviderTypeUpsertPayload } from '@/api/admin/supplierProviderTypes'
 import { streamSupplierProviderSync, testProviderEndpoint, type SupplierProviderEndpointTestResult, type SupplierSyncProgressEvent, type SupplierSyncProgressStage, type SupplierSyncScope } from '@/api/admin/supplierProviderData'
 import { listAccountCostAttribution, type SupplierAccountCostAttributionRow, type SupplierAccountCostAttributionSummary } from '@/api/admin/supplierAccountCost'
@@ -1613,7 +1673,7 @@ const providerActionMenuTargets = computed(() =>
 
 function openProviderActionMenu(provider: SupplierProvider, event: MouseEvent) {
   const menuWidth = 200
-  const menuHeight = 220
+  const menuHeight = 300
   const viewportPadding = 8
   providerActionMenu.open = true
   providerActionMenu.provider = provider
@@ -2159,6 +2219,16 @@ const authStatus = ref<SupplierProviderAuthStatusResult | null>(null)
 const authHistory = ref<SupplierProviderAuthHistoryResult>({ items: [], total: 0, page: 1, page_size: 20 })
 const authEventFilter = ref<SupplierProviderAuthEventType | ''>('')
 const authLoading = ref(false)
+const syncRunsDialog = reactive({
+  visible: false,
+  providerID: 0,
+  providerName: '',
+  page: 1,
+  pageSize: 10,
+  total: 0,
+  loading: false,
+  items: [] as SupplierProviderSyncRunItem[],
+})
 const editingProvider = ref<SupplierProvider | null>(null)
 const editingProviderType = ref<SupplierProviderType | null>(null)
 const modalVisible = ref(false)
@@ -2219,6 +2289,14 @@ const authHistoryColumns: Column[] = [
   { key: 'duration_ms', label: '耗时' },
   { key: 'http_status', label: 'HTTP' },
   { key: 'error_message', label: '错误摘要', class: 'min-w-[220px]' },
+]
+
+const syncRunColumns: Column[] = [
+  { key: 'started_at', label: '开始时间', class: 'min-w-[150px]' },
+  { key: 'sync_scope', label: '同步阶段' },
+  { key: 'trigger_source', label: '触发方式' },
+  { key: 'status', label: '结果' },
+  { key: 'error_message', label: '失败原因', class: 'min-w-[240px]' },
 ]
 
 const authEventOptions: SelectOption[] = [
@@ -3240,6 +3318,58 @@ function closeAuthHistory() {
   authHistory.value = { items: [], total: 0, page: 1, page_size: 20 }
 }
 
+async function openSyncRuns(provider: SupplierProvider) {
+  syncRunsDialog.providerID = provider.id
+  syncRunsDialog.providerName = provider.name
+  syncRunsDialog.page = 1
+  syncRunsDialog.total = 0
+  syncRunsDialog.items = []
+  syncRunsDialog.visible = true
+  await loadSyncRuns()
+}
+
+function closeSyncRunsDialog() {
+  syncRunsDialog.visible = false
+  syncRunsDialog.providerID = 0
+  syncRunsDialog.providerName = ''
+  syncRunsDialog.items = []
+}
+
+async function loadSyncRuns() {
+  if (!syncRunsDialog.providerID) return
+  syncRunsDialog.loading = true
+  try {
+    const result = await supplierProvidersAPI.listSyncRuns(syncRunsDialog.providerID, {
+      page: syncRunsDialog.page,
+      page_size: syncRunsDialog.pageSize,
+    })
+    syncRunsDialog.items = result.items || []
+    syncRunsDialog.total = result.total || 0
+  } catch (err) {
+    appStore.showError(errorMessage(err, '加载供应商同步记录失败'))
+  } finally {
+    syncRunsDialog.loading = false
+  }
+}
+
+function changeSyncRunsPage(delta: number) {
+  const next = syncRunsDialog.page + delta
+  if (next < 1 || next * syncRunsDialog.pageSize > syncRunsDialog.total) return
+  syncRunsDialog.page = next
+  void loadSyncRuns()
+}
+
+function syncRunStatusLabel(value: string): string {
+  return ({ success: '成功', failed: '失败', partial: '部分成功', running: '进行中', skipped: '已跳过' } as Record<string, string>)[value] || value || '—'
+}
+
+function syncRunTone(value: string): Tone {
+  if (value === 'success') return 'good'
+  if (value === 'failed') return 'bad'
+  if (value === 'partial') return 'warn'
+  return 'info'
+}
+
 async function reloadAuthData() {
   if (!authProvider.value) return
   authLoading.value = true
@@ -3820,6 +3950,24 @@ async function refreshProviderToken(provider: SupplierProvider) {
     refreshingTokenIDs.value = next
   }
 }
+
+// reloginProvider 强制用密码重新登录 New API 供应商，只刷新本地会话凭据，不执行同步。
+async function reloginProvider(provider: SupplierProvider) {
+  if (provider.provider_type !== 'newapi' || refreshingTokenIDs.value.has(provider.id)) return
+  refreshingTokenIDs.value = new Set(refreshingTokenIDs.value).add(provider.id)
+  try {
+    const result = await supplierProvidersAPI.relogin(provider.id)
+    appStore.showSuccess(result?.message || '重新登录成功')
+    await loadProviders()
+  } catch (err) {
+    appStore.showError(errorMessage(err, '重新登录失败'))
+  } finally {
+    const next = new Set(refreshingTokenIDs.value)
+    next.delete(provider.id)
+    refreshingTokenIDs.value = next
+  }
+}
+
 function isTesting(provider: SupplierProvider, scope: SupplierDiagnosticScope): boolean {
   return testingKeys.value.has(`${provider.id}:${scope}`)
 }
@@ -4027,7 +4175,7 @@ function statusTone(provider: SupplierProvider): Tone {
 }
 
 function statusText(provider: SupplierProvider): string {
-  if (!provider.enabled) return '已停用'
+  if (!provider.enabled) return provider.disabled_reason ? '已停用（登录失败）' : '已停用'
   if (provider.risk_level === 'critical') return '严重风险'
   if (provider.risk_level === 'high') return '高风险'
   if (provider.risk_level === 'medium') return '需关注'
@@ -4048,8 +4196,26 @@ function isBalanceWarning(provider: SupplierProvider): boolean {
   return numericValue(provider.current_balance) < 10
 }
 
+function statusReasonText(provider: SupplierProvider): string {
+  if (!provider.enabled) {
+    return provider.disabled_reason || (provider.disabled_at ? '手动停用' : '')
+  }
+  if (provider.sync_status === 'failed' && provider.sync_message) return provider.sync_message
+  return ''
+}
+
+function truncateText(value: string, limit: number): string {
+  return value.length > limit ? `${value.slice(0, limit)}…` : value
+}
+
 function syncText(provider: SupplierProvider): string {
-  if (provider.sync_status === 'failed') return '同步失败'
+  if (provider.sync_status === 'failed') {
+    const message = (provider.sync_message || '').replace(/\s+/g, ' ').trim()
+    if (!message) return '同步失败'
+    // 自动停用会带上固定引导文案，列表优先展示末尾脱敏后的具体失败点，完整信息见悬浮提示与同步记录。
+    const detail = message.includes('已自动停用') ? (message.split('；').pop() || message).trim() : message
+    return `同步失败：${truncateText(detail || message, 60)}`
+  }
   if (!provider.last_sync_at) return '未同步'
   const timestamp = new Date(provider.last_sync_at).getTime()
   if (Number.isNaN(timestamp)) return '时间异常'

@@ -2395,6 +2395,43 @@ WHERE id=$1`, run.ID, run.Status, run.Counts.CheckedCount, run.Counts.CreatedCou
 	return err
 }
 
+func (r *supplierProviderDataRepository) ListSyncRuns(ctx context.Context, providerID int64, page, pageSize int) ([]service.SupplierProviderSyncRunItem, int64, error) {
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM supplier_provider_sync_runs WHERE provider_id=$1`, providerID).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count supplier provider sync runs: %w", err)
+	}
+	rows, err := r.db.QueryContext(ctx, `
+SELECT id, COALESCE(sync_scope, ''), COALESCE(trigger_source, ''), status,
+       checked_count, created_count, updated_count, skipped_count,
+       COALESCE(error_message, ''), started_at, finished_at
+FROM supplier_provider_sync_runs
+WHERE provider_id=$1
+ORDER BY started_at DESC, id DESC
+LIMIT $2 OFFSET $3`, providerID, pageSize, (page-1)*pageSize)
+	if err != nil {
+		return nil, 0, fmt.Errorf("query supplier provider sync runs: %w", err)
+	}
+	defer rows.Close()
+	items := make([]service.SupplierProviderSyncRunItem, 0)
+	for rows.Next() {
+		var item service.SupplierProviderSyncRunItem
+		var finishedAt sql.NullTime
+		if err := rows.Scan(&item.ID, &item.SyncScope, &item.TriggerSource, &item.Status,
+			&item.Counts.CheckedCount, &item.Counts.CreatedCount, &item.Counts.UpdatedCount,
+			&item.Counts.SkippedCount, &item.ErrorMessage, &item.StartedAt, &finishedAt); err != nil {
+			return nil, 0, fmt.Errorf("scan supplier provider sync run: %w", err)
+		}
+		if finishedAt.Valid {
+			item.FinishedAt = &finishedAt.Time
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate supplier provider sync runs: %w", err)
+	}
+	return items, total, nil
+}
+
 func (r *supplierProviderDataRepository) UpdateSyncStatus(ctx context.Context, providerID int64, status, message string, syncedAt time.Time) error {
 	_, err := r.db.ExecContext(ctx, `
 UPDATE supplier_provider_runtime_stats

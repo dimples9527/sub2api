@@ -35,7 +35,7 @@ SELECT p.id, p.code, p.name, p.provider_type, p.newapi_auth_mode, p.base_url, p.
        p.api_keys_url, p.groups_url, p.available_groups_url, p.balance_url,
        p.usage_cost_url, p.group_cost_url, p.recharge_url, p.monitor_url, p.account_name_prefix, p.temp_disable_minutes,
        p.account_rate_multiplier_scale, p.sort_order, p.enabled, p.turnstile_enabled, p.is_default,
-       p.created_at, p.updated_at,
+       COALESCE(p.disabled_reason, ''), p.disabled_at, p.created_at, p.updated_at,
        COALESCE(c.email, ''), COALESCE(c.username, ''), COALESCE(c.password_encrypted, ''),
        COALESCE(s.status, 'unknown'), COALESCE(s.risk_level, 'normal'),
        COALESCE(s.valid_account_count, 0), COALESCE(s.schedulable_account_count, 0),
@@ -589,13 +589,13 @@ UPDATE supplier_providers SET
   api_keys_url=$8, groups_url=$9, available_groups_url=$10, balance_url=$11,
   usage_cost_url=$12, group_cost_url=$13, recharge_url=$14, monitor_url=$15, account_name_prefix=$16, temp_disable_minutes=$17,
   account_rate_multiplier_scale=$18, sort_order=$19, enabled=$20,
-  turnstile_enabled=$21, is_default=$22, updated_at=NOW()
+  turnstile_enabled=$21, is_default=$22, disabled_reason=$23, disabled_at=$24, updated_at=NOW()
 WHERE id=$1 AND deleted_at IS NULL`, provider.ID, provider.Code, provider.Name,
 		provider.ProviderType, provider.NewAPIAuthMode, provider.BaseURL, provider.LoginURL, provider.APIKeysURL,
 		provider.GroupsURL, provider.AvailableGroupsURL, provider.BalanceURL,
 		provider.UsageCostURL, provider.GroupCostURL, provider.RechargeURL, provider.MonitorURL, provider.AccountNamePrefix, provider.TempDisableMinutes,
 		provider.AccountRateMultiplierScale, provider.SortOrder, provider.Enabled,
-		provider.TurnstileEnabled, provider.IsDefault)
+		provider.TurnstileEnabled, provider.IsDefault, provider.DisabledReason, provider.DisabledAt)
 	if err != nil {
 		return mapSupplierProviderError(err)
 	}
@@ -625,8 +625,8 @@ func (r *supplierProviderRepository) DisableAfterAuthFailure(ctx context.Context
 
 	result, err := tx.ExecContext(ctx, `
 UPDATE supplier_providers
-SET enabled=FALSE, updated_at=NOW()
-WHERE id=$1 AND deleted_at IS NULL`, providerID)
+SET enabled=FALSE, disabled_reason=$2, disabled_at=$3::timestamptz, updated_at=NOW()
+WHERE id=$1 AND deleted_at IS NULL`, providerID, message, syncedAt)
 	if err != nil {
 		return fmt.Errorf("disable supplier provider after auth failure: %w", err)
 	}
@@ -710,12 +710,14 @@ func scanSupplierProvider(scanner supplierProviderScanner) (*service.SupplierPro
 	var authLastLoginAt sql.NullTime
 	var authLastCacheHitAt sql.NullTime
 	var authLastTokenExpiresAt sql.NullTime
+	var disabledAt sql.NullTime
 	err := scanner.Scan(&provider.ID, &provider.Code, &provider.Name, &provider.ProviderType, &provider.NewAPIAuthMode,
 		&provider.BaseURL, &provider.LoginURL, &provider.APIKeysURL, &provider.GroupsURL,
 		&provider.AvailableGroupsURL, &provider.BalanceURL, &provider.UsageCostURL, &provider.GroupCostURL, &provider.RechargeURL, &provider.MonitorURL,
 		&provider.AccountNamePrefix, &provider.TempDisableMinutes,
 		&provider.AccountRateMultiplierScale, &provider.SortOrder, &provider.Enabled,
-		&provider.TurnstileEnabled, &provider.IsDefault, &provider.CreatedAt, &provider.UpdatedAt, &provider.Email,
+		&provider.TurnstileEnabled, &provider.IsDefault, &provider.DisabledReason, &disabledAt,
+		&provider.CreatedAt, &provider.UpdatedAt, &provider.Email,
 		&provider.Username, &provider.PasswordEncrypted, &provider.Status, &provider.RiskLevel,
 		&provider.ValidAccountCount, &provider.SchedulableAccountCount, &provider.RequestCount,
 		&provider.SuccessRate, &provider.PeriodCost, &provider.CurrentBalance, &provider.TodayCost,
@@ -743,6 +745,9 @@ func scanSupplierProvider(scanner supplierProviderScanner) (*service.SupplierPro
 	}
 	if authLastTokenExpiresAt.Valid {
 		provider.AuthSummary.LastTokenExpiresAt = &authLastTokenExpiresAt.Time
+	}
+	if disabledAt.Valid {
+		provider.DisabledAt = &disabledAt.Time
 	}
 	provider.CredentialConfigured = provider.PasswordEncrypted != ""
 	return provider, nil

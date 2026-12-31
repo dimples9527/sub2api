@@ -26,6 +26,7 @@ type supplierProviderDataRepoStub struct {
 	balanceDeltaErr    error
 	createdRuns        []SupplierProviderSyncRun
 	finishedRuns       []SupplierProviderSyncRun
+	syncRunItems       []SupplierProviderSyncRunItem
 	statusUpdates      []string
 	groupStatusUpdates []string
 	groupChanges       SupplierProviderGroupChangeSummary
@@ -236,6 +237,9 @@ func (r *supplierProviderDataRepoStub) CreateSyncRun(_ context.Context, run *Sup
 func (r *supplierProviderDataRepoStub) FinishSyncRun(_ context.Context, run *SupplierProviderSyncRun) error {
 	r.finishedRuns = append(r.finishedRuns, *run)
 	return r.finishErr
+}
+func (r *supplierProviderDataRepoStub) ListSyncRuns(_ context.Context, providerID int64, page, pageSize int) ([]SupplierProviderSyncRunItem, int64, error) {
+	return r.syncRunItems, int64(len(r.syncRunItems)), nil
 }
 func (r *supplierProviderDataRepoStub) UpdateSyncStatus(_ context.Context, _ int64, status, _ string, _ time.Time) error {
 	r.statusUpdates = append(r.statusUpdates, status)
@@ -603,6 +607,73 @@ func TestSupplierProviderSyncServiceReauthenticatesCookieSessionNewAPI(t *testin
 	require.Equal(t, []SupplierProviderAuthSource{SupplierProviderAuthSourceManual}, remote.authSources)
 }
 
+func TestSupplierProviderSyncServiceReauthenticateNewAPIIgnoresAuthMode(t *testing.T) {
+	providerRepo := &supplierProviderRepoStub{items: []*SupplierProvider{{
+		ID:                42,
+		ProviderType:      SupplierProviderTypeNewAPI,
+		NewAPIAuthMode:    SupplierNewAPIAuthModeAccessTokenRefresh,
+		Enabled:           true,
+		PasswordEncrypted: "secret",
+	}}}
+	dataRepo := &supplierProviderDataRepoStub{}
+	remote := &supplierRemoteClientStub{reauthToken: SupplierProviderAuthToken{AccessToken: "access-renewed", RefreshToken: "refresh-renewed"}}
+	service := NewSupplierProviderSyncService(providerRepo, dataRepo, remote, supplierEncryptorStub{}, &supplierSyncLockStub{acquired: true})
+
+	result, err := service.Reauthenticate(context.Background(), 42)
+
+	require.NoError(t, err)
+	require.Equal(t, "access-renewed", result.AccessToken)
+	require.Equal(t, 1, remote.reauthCalls)
+	require.Equal(t, []string{"secret"}, remote.passwords)
+	require.Equal(t, []SupplierProviderAuthSource{SupplierProviderAuthSourceManual}, remote.authSources)
+	require.Zero(t, dataRepo.accountsCalls)
+	require.Zero(t, dataRepo.groupsCalls)
+	require.Zero(t, dataRepo.balanceCalls)
+	require.Zero(t, dataRepo.costCalls)
+	require.Empty(t, dataRepo.createdRuns)
+}
+
+func TestSupplierProviderSyncServiceReauthenticateRejectsSub2API(t *testing.T) {
+	providerRepo := &supplierProviderRepoStub{items: []*SupplierProvider{{
+		ID:                42,
+		ProviderType:      SupplierProviderTypeSub2API,
+		Enabled:           true,
+		PasswordEncrypted: "secret",
+	}}}
+	remote := &supplierRemoteClientStub{}
+	service := NewSupplierProviderSyncService(providerRepo, &supplierProviderDataRepoStub{}, remote, supplierEncryptorStub{}, &supplierSyncLockStub{acquired: true})
+
+	_, err := service.Reauthenticate(context.Background(), 42)
+
+	require.Error(t, err)
+	require.Zero(t, remote.reauthCalls)
+}
+
+func TestSupplierProviderSyncServiceListSyncRunsReturnsErrorDetails(t *testing.T) {
+	dataRepo := &supplierProviderDataRepoStub{syncRunItems: []SupplierProviderSyncRunItem{{
+		ID:           9,
+		SyncScope:    SupplierSyncScopeAccounts,
+		Status:       SupplierSyncStatusFailed,
+		ErrorMessage: "供应商登录失败，已自动停用；密码错误",
+	}}}
+	service := NewSupplierProviderSyncService(&supplierProviderRepoStub{}, dataRepo, &supplierRemoteClientStub{}, supplierEncryptorStub{}, &supplierSyncLockStub{acquired: true})
+
+	result, err := service.ListSyncRuns(context.Background(), 42, 0, 0)
+
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Contains(t, result.Items[0].ErrorMessage, "密码错误")
+}
+
+func TestSupplierProviderSyncServiceListSyncRunsRejectsInvalidProviderID(t *testing.T) {
+	service := NewSupplierProviderSyncService(&supplierProviderRepoStub{}, &supplierProviderDataRepoStub{}, &supplierRemoteClientStub{}, supplierEncryptorStub{}, &supplierSyncLockStub{acquired: true})
+
+	_, err := service.ListSyncRuns(context.Background(), 0, 1, 20)
+
+	require.Error(t, err)
+}
+
 func TestSupplierProviderSyncServiceSyncAllReturnsPartialWhenOneStageFails(t *testing.T) {
 	providerRepo := &supplierProviderRepoStub{items: []*SupplierProvider{{ID: 42, ProviderType: "sub2api", Enabled: true, PasswordEncrypted: "secret"}}}
 	dataRepo := &supplierProviderDataRepoStub{}
@@ -891,9 +962,13 @@ func TestSupplierProviderSyncServiceTestEndpointDisablesProviderAfterUnauthorize
 
 	require.Error(t, err)
 	require.True(t, IsSupplierProviderAuthFailure(err))
-	require.Equal(t, supplierProviderAuthFailureDisableMessage, result.Error)
+	require.Contains(t, result.Error, supplierProviderAuthFailureDisableMessage)
+	require.Contains(t, result.Error, "HTTP 401")
 	require.False(t, providerRepo.items[0].Enabled)
 	require.Equal(t, 1, providerRepo.disableAfterAuthFailureCalls)
+	require.Contains(t, providerRepo.disableMessages[0], "HTTP 401")
+	require.Contains(t, providerRepo.items[0].DisabledReason, "HTTP 401")
+	require.NotNil(t, providerRepo.items[0].DisabledAt)
 }
 
 func TestSupplierProviderSyncServiceBackfillCostsNewAPIPullsEachDay(t *testing.T) {

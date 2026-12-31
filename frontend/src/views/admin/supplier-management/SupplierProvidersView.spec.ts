@@ -15,6 +15,8 @@ const providerViewMocks = vi.hoisted(() => ({
   listProviderTypes: vi.fn(),
   updateProvider: vi.fn(),
   refreshToken: vi.fn(),
+  relogin: vi.fn(),
+  listSyncRuns: vi.fn(),
   getUpstreamSessions: vi.fn(),
   getUpstreamSessionDetails: vi.fn(),
   revokeUpstreamSessions: vi.fn(),
@@ -53,6 +55,8 @@ vi.mock('@/api/admin/supplierProviders', () => ({
     getBalanceSummary: providerViewMocks.getBalanceSummary,
     update: providerViewMocks.updateProvider,
     refreshToken: providerViewMocks.refreshToken,
+    relogin: providerViewMocks.relogin,
+    listSyncRuns: providerViewMocks.listSyncRuns,
     getUpstreamSessions: providerViewMocks.getUpstreamSessions,
     getUpstreamSessionDetails: providerViewMocks.getUpstreamSessionDetails,
     revokeUpstreamSessions: providerViewMocks.revokeUpstreamSessions,
@@ -116,6 +120,7 @@ function createProviderRow(id: number, name: string, todayCost: number, balance:
     provider_type: 'sub2api',
     base_url: `https://${name.toLowerCase()}.example.com`,
     enabled: true,
+    disabled_reason: '',
     is_default: false,
     credential_configured: true,
     status: 'ready',
@@ -240,6 +245,7 @@ describe('SupplierProvidersView payload normalization', () => {
     providerRows = createProviderRows()
     providerViewMocks.listProviderTypes.mockResolvedValue([])
     providerViewMocks.updateProvider.mockResolvedValue({})
+    providerViewMocks.listSyncRuns.mockResolvedValue({ items: [], total: 0 })
     providerViewMocks.getUpstreamSessionSettings.mockResolvedValue({ threshold: 5 })
     providerViewMocks.updateUpstreamSessionSettings.mockImplementation(async (threshold: number) => ({ threshold }))
     providerViewMocks.getAuthStatus.mockResolvedValue({
@@ -474,6 +480,77 @@ describe('SupplierProvidersView payload normalization', () => {
     resolveRefresh({ message: '登录会话已更新' })
     await flushPromises()
     expect(providerViewMocks.showSuccess).toHaveBeenCalledWith('登录会话已更新')
+  })
+
+  it('exposes forced relogin in the more menu for any NewAPI auth mode without syncing', async () => {
+    providerRows.splice(0, providerRows.length, ...[
+      { ...createProviderRow(1, 'NewAPI', 30, 100, 1), provider_type: 'newapi', newapi_auth_mode: 'access_token_refresh' },
+      createProviderRow(2, 'Sub2API', 10, 20, 2),
+    ])
+    providerViewMocks.relogin.mockResolvedValue({
+      provider_id: 1,
+      expires_at: '2026-08-08T08:30:00Z',
+      message: '重新登录成功',
+    })
+
+    const wrapper = await mountSupplierProviders()
+    await wrapper.get('[data-test="supplier-provider-more-1"]').trigger('click')
+    const reloginButton = document.body.querySelector<HTMLButtonElement>('[data-test="supplier-provider-relogin-1"]')
+    expect(reloginButton).not.toBeNull()
+    expect(reloginButton!.textContent).toContain('重新登录')
+    reloginButton!.click()
+    await flushPromises()
+
+    expect(providerViewMocks.relogin).toHaveBeenCalledWith(1)
+    expect(providerViewMocks.showSuccess).toHaveBeenCalledWith('重新登录成功')
+    expect(providerViewMocks.refreshToken).not.toHaveBeenCalled()
+    expect(providerViewMocks.syncProvider).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-test="supplier-provider-more-2"]').trigger('click')
+    expect(document.body.querySelector('[data-test="supplier-provider-relogin-2"]')).toBeNull()
+  })
+
+  it('shows sync failure details and auto-disable reason in the provider row', async () => {
+    const reason = '供应商登录失败，已自动停用。请检查账号、密码和打码配置，处理完成后手动重新启用。；密码错误'
+    providerRows.splice(0, providerRows.length, {
+      ...createProviderRow(1, 'Alpha', 30, 100, 1),
+      enabled: false,
+      disabled_reason: reason,
+      sync_status: 'failed',
+      sync_message: reason,
+    })
+    const wrapper = await mountSupplierProviders()
+    await wrapper.get('[data-test="supplier-provider-filter-all"]').trigger('click')
+
+    expect(wrapper.text()).toContain('已停用（登录失败）')
+    expect(wrapper.text()).toContain('同步失败：密码错误')
+    expect(wrapper.html()).toContain(reason)
+  })
+
+  it('opens sync runs dialog from the more menu and displays per-run failure reasons', async () => {
+    providerViewMocks.listSyncRuns.mockResolvedValue({
+      total: 1,
+      items: [{
+        id: 9,
+        sync_scope: 'accounts',
+        trigger_source: 'manual',
+        status: 'failed',
+        counts: { checked_count: 0, created_count: 0, updated_count: 0, skipped_count: 0 },
+        error_message: '上游返回 401：密码错误',
+        started_at: '2026-08-05T08:00:00Z',
+      }],
+    })
+    const wrapper = await mountSupplierProviders()
+    const providerRow = wrapper.get('tbody tr[data-row-id="1"]')
+    await providerRow.get('[data-test="supplier-provider-more-1"]').trigger('click')
+    const syncRunsButton = document.body.querySelector<HTMLButtonElement>('[data-test="supplier-provider-sync-runs-1"]')
+    expect(syncRunsButton).not.toBeNull()
+    syncRunsButton!.click()
+    await flushPromises()
+
+    expect(providerViewMocks.listSyncRuns).toHaveBeenCalledWith(1, { page: 1, page_size: 10 })
+    expect(wrapper.text()).toContain('上游返回 401：密码错误')
+    expect(wrapper.text()).toContain('同步记录 · Alpha')
   })
 
   it('declares refresh event filters and API types for login history', () => {

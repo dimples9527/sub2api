@@ -25,6 +25,8 @@ export interface SupplierProvider {
   account_rate_multiplier_scale: number
   sort_order: number
   enabled: boolean
+  disabled_reason: string
+  disabled_at?: string
   turnstile_enabled: boolean
   is_default: boolean
   email: string
@@ -92,6 +94,27 @@ export interface SupplierProviderTokenRefreshResult {
   provider_id: number
   expires_at?: string
   message: string
+}
+
+export interface SupplierProviderSyncRunItem {
+  id: number
+  sync_scope: string
+  trigger_source: string
+  status: string
+  counts: {
+    checked_count: number
+    created_count: number
+    updated_count: number
+    skipped_count: number
+  }
+  error_message: string
+  started_at: string
+  finished_at?: string
+}
+
+export interface SupplierProviderSyncRunListResult {
+  items: SupplierProviderSyncRunItem[]
+  total: number
 }
 
 /** 上游登录会话快照。上游列表包含当前会话，因此 count 大于 1 即表示存在残留会话。 */
@@ -511,6 +534,26 @@ export async function refreshToken(id: number): Promise<SupplierProviderTokenRef
   return data
 }
 
+/** 强制重新登录 New API 供应商，只刷新登录凭据，不触发数据同步。 */
+export async function relogin(id: number): Promise<SupplierProviderTokenRefreshResult> {
+  const { data } = await apiClient.post<SupplierProviderTokenRefreshResult>(
+    `/admin/supplier-management/providers/${id}/relogin`
+  )
+  return data
+}
+
+/** 查询单个供应商的同步运行历史与各阶段错误原因。 */
+export async function listSyncRuns(
+  id: number,
+  params: { page?: number; page_size?: number } = {}
+): Promise<SupplierProviderSyncRunListResult> {
+  const { data } = await apiClient.get<SupplierProviderSyncRunListResult>(
+    `/admin/supplier-management/providers/${id}/sync-runs`,
+    { params }
+  )
+  return data
+}
+
 /** 查询上游当前持有的登录会话数量。 */
 export async function getUpstreamSessions(id: number): Promise<SupplierProviderUpstreamSessionsResult> {
   const { data } = await apiClient.get<SupplierProviderUpstreamSessionsResult>(
@@ -613,6 +656,8 @@ export const supplierProvidersAPI = {
   delete: deleteProvider,
   setDefault,
   refreshToken,
+  relogin,
+  listSyncRuns,
   getUpstreamSessions,
   getUpstreamSessionDetails,
   revokeUpstreamSessions,

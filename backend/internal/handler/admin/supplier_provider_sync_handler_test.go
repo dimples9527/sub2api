@@ -56,6 +56,12 @@ type supplierProviderSyncHandlerSyncStub struct {
 	calledCostDay          time.Time
 	refreshProviderID      int64
 	refreshToken           service.SupplierProviderAuthToken
+	reauthProviderID       int64
+	reauthError            error
+	syncRunsProviderID     int64
+	syncRunsPage           int
+	syncRunsPageSize       int
+	syncRunsResult         service.SupplierProviderSyncRunListResult
 	testScope              string
 	streamError            error
 	streamFailureMessage   string
@@ -144,6 +150,23 @@ func (s *supplierProviderSyncHandlerSyncStub) RefreshToken(_ context.Context, pr
 		return s.refreshToken, nil
 	}
 	return service.SupplierProviderAuthToken{ExpiresAt: time.Date(2026, time.August, 8, 0, 0, 0, 0, time.UTC)}, nil
+}
+func (s *supplierProviderSyncHandlerSyncStub) Reauthenticate(_ context.Context, providerID int64) (service.SupplierProviderAuthToken, error) {
+	s.reauthProviderID = providerID
+	if s.reauthError != nil {
+		return service.SupplierProviderAuthToken{}, s.reauthError
+	}
+	return service.SupplierProviderAuthToken{ExpiresAt: time.Date(2026, time.August, 8, 0, 0, 0, 0, time.UTC)}, nil
+}
+func (s *supplierProviderSyncHandlerSyncStub) ListSyncRuns(_ context.Context, providerID int64, page, pageSize int) (service.SupplierProviderSyncRunListResult, error) {
+	s.syncRunsProviderID = providerID
+	s.syncRunsPage = page
+	s.syncRunsPageSize = pageSize
+	result := s.syncRunsResult
+	if result.Items == nil {
+		result.Items = []service.SupplierProviderSyncRunItem{}
+	}
+	return result, nil
 }
 func (s *supplierProviderSyncHandlerSyncStub) GetUpstreamSessions(_ context.Context, providerID int64) (service.SupplierProviderUpstreamSessionsResult, error) {
 	if s.upstreamSessionErr != nil {
@@ -876,6 +899,83 @@ func TestSupplierProviderSyncHandlerRejectsInvalidRefreshTokenProviderID(t *test
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/providers/not-a-number/refresh-token", nil)
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestSupplierProviderSyncHandlerReauthenticatesWithoutSyncingOrReturningCredentials(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	syncStub := &supplierProviderSyncHandlerSyncStub{}
+	handler := NewSupplierProviderSyncHandler(syncStub, &supplierProviderSyncHandlerDataStub{})
+	router := gin.New()
+	router.POST("/providers/:id/relogin", handler.Reauthenticate)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/providers/42/relogin", nil)
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, int64(42), syncStub.reauthProviderID)
+	require.Empty(t, syncStub.calledScope)
+	require.Equal(t, int64(0), syncStub.refreshProviderID)
+	require.Contains(t, rec.Body.String(), `"provider_id":42`)
+	require.Contains(t, rec.Body.String(), `"message":"重新登录成功"`)
+	require.NotContains(t, rec.Body.String(), `"access_token"`)
+	require.NotContains(t, rec.Body.String(), `"refresh_token"`)
+}
+
+func TestSupplierProviderSyncHandlerRejectsInvalidReauthenticateProviderID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewSupplierProviderSyncHandler(&supplierProviderSyncHandlerSyncStub{}, &supplierProviderSyncHandlerDataStub{})
+	router := gin.New()
+	router.POST("/providers/:id/relogin", handler.Reauthenticate)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/providers/not-a-number/relogin", nil)
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestSupplierProviderSyncHandlerListsSyncRunsWithErrorDetails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	syncStub := &supplierProviderSyncHandlerSyncStub{
+		syncRunsResult: service.SupplierProviderSyncRunListResult{
+			Total: 1,
+			Items: []service.SupplierProviderSyncRunItem{{
+				ID:           7,
+				SyncScope:    service.SupplierSyncScopeAccounts,
+				TriggerSource: "manual",
+				Status:       service.SupplierSyncStatusFailed,
+				ErrorMessage: "供应商登录失败：密码错误",
+			}},
+		},
+	}
+	handler := NewSupplierProviderSyncHandler(syncStub, &supplierProviderSyncHandlerDataStub{})
+	router := gin.New()
+	router.GET("/providers/:id/sync-runs", handler.ListSyncRuns)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/providers/42/sync-runs?page=2&page_size=10", nil)
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, int64(42), syncStub.syncRunsProviderID)
+	require.Equal(t, 2, syncStub.syncRunsPage)
+	require.Equal(t, 10, syncStub.syncRunsPageSize)
+	require.Contains(t, rec.Body.String(), `"error_message":"供应商登录失败：密码错误"`)
+	require.Contains(t, rec.Body.String(), `"total":1`)
+}
+
+func TestSupplierProviderSyncHandlerRejectsInvalidSyncRunsProviderID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewSupplierProviderSyncHandler(&supplierProviderSyncHandlerSyncStub{}, &supplierProviderSyncHandlerDataStub{})
+	router := gin.New()
+	router.GET("/providers/:id/sync-runs", handler.ListSyncRuns)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/providers/not-a-number/sync-runs", nil)
 	router.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)

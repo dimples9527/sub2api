@@ -176,6 +176,8 @@ func (r *supplierProviderRepoStub) DisableAfterAuthFailure(_ context.Context, pr
 			continue
 		}
 		item.Enabled = false
+		item.DisabledReason = message
+		item.DisabledAt = &syncedAt
 		item.SyncStatus = SupplierSyncStatusFailed
 		item.SyncMessage = message
 		item.LastSyncAt = &syncedAt

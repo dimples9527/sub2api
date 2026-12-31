@@ -2385,3 +2385,33 @@ func TestSupplierProviderDataRepositoryListGroupSchedulingElectionChangeLogsOrde
 	require.True(t, result.RecentRuns[1].ChangedAt.Equal(recentOlder))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestSupplierProviderDataRepositoryListSyncRunsReturnsFailureDetails(t *testing.T) {
+	repo, mock := newSupplierProviderDataRepoMock(t)
+	startedAt := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
+	finishedAt := startedAt.Add(2 * time.Second)
+
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COUNT(*) FROM supplier_provider_sync_runs WHERE provider_id=$1`)).
+		WithArgs(int64(42)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, COALESCE(sync_scope, ''), COALESCE(trigger_source, ''), status`)).
+		WithArgs(int64(42), 10, 0).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "sync_scope", "trigger_source", "status",
+			"checked_count", "created_count", "updated_count", "skipped_count",
+			"error_message", "started_at", "finished_at",
+		}).AddRow(int64(9), "accounts", "manual", "failed", 0, 0, 0, 0, "密码错误", startedAt, finishedAt))
+
+	items, total, err := repo.ListSyncRuns(context.Background(), 42, 1, 10)
+
+	require.NoError(t, err)
+	require.Equal(t, int64(1), total)
+	require.Len(t, items, 1)
+	require.Equal(t, int64(9), items[0].ID)
+	require.Equal(t, "accounts", items[0].SyncScope)
+	require.Equal(t, "密码错误", items[0].ErrorMessage)
+	require.True(t, items[0].StartedAt.Equal(startedAt))
+	require.NotNil(t, items[0].FinishedAt)
+	require.True(t, items[0].FinishedAt.Equal(finishedAt))
+	require.NoError(t, mock.ExpectationsWereMet())
+}

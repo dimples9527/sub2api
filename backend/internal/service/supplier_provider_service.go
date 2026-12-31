@@ -63,6 +63,8 @@ type SupplierProvider struct {
 	AccountRateMultiplierScale float64                     `json:"account_rate_multiplier_scale"`
 	SortOrder                  int                         `json:"sort_order"`
 	Enabled                    bool                        `json:"enabled"`
+	DisabledReason             string                      `json:"disabled_reason"`
+	DisabledAt                 *time.Time                  `json:"disabled_at,omitempty"`
 	TurnstileEnabled           bool                        `json:"turnstile_enabled"`
 	IsDefault                  bool                        `json:"is_default"`
 	Email                      string                      `json:"email"`
@@ -715,6 +717,21 @@ func (s *SupplierProviderService) Update(ctx context.Context, id int64, params S
 	provider.ID = id
 	provider.CreatedAt = existing.CreatedAt
 	provider.PasswordEncrypted = existing.PasswordEncrypted
+	switch {
+	case provider.Enabled:
+		// 重新启用时清除上一轮停用记录。
+		provider.DisabledReason = ""
+		provider.DisabledAt = nil
+	case !existing.Enabled:
+		// 编辑已停用供应商且仍保持停用：保留自动停用的原因与时间，不被编辑覆盖。
+		provider.DisabledReason = existing.DisabledReason
+		provider.DisabledAt = existing.DisabledAt
+	default:
+		// 从启用改为停用：记录为手动停用。
+		now := time.Now()
+		provider.DisabledReason = ""
+		provider.DisabledAt = &now
+	}
 	if strings.TrimSpace(params.Password) != "" {
 		provider.PasswordEncrypted = strings.TrimSpace(params.Password)
 	}
