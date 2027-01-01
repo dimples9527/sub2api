@@ -144,8 +144,15 @@ type SupplierProviderGroup struct {
 	AccountCount                    int        `json:"account_count"`
 	KeySyncStatus                   string     `json:"key_sync_status"`
 	KeyStatus                       string     `json:"key_status"`
-	LastSeenAt                      time.Time  `json:"last_seen_at"`
-	InactiveAt                      *time.Time `json:"inactive_at,omitempty"`
+	// 本地账号匹配：按供应商账号同一套命名规则，用分组名 / 上游分组 key 去匹配本地 accounts。
+	// matched（唯一命中）/ conflict（命中多个）/ unmatched（未命中）。
+	LocalAccountMatchStatus string     `json:"local_account_match_status"`
+	LocalAccountMatchCount  int        `json:"local_account_match_count"`
+	LocalAccountID          *int64     `json:"local_account_id,omitempty"`
+	LocalAccountName        string     `json:"local_account_name,omitempty"`
+	LocalAccountStatus      string     `json:"local_account_status,omitempty"`
+	LastSeenAt              time.Time  `json:"last_seen_at"`
+	InactiveAt              *time.Time `json:"inactive_at,omitempty"`
 }
 
 // SupplierProviderDataListParams 供应商上游数据列表查询参数。

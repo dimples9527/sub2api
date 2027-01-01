@@ -189,6 +189,12 @@ export interface SupplierProviderGroup {
   account_count: number
   key_sync_status: 'never' | 'running' | 'success' | 'partial' | 'failed' | 'skipped'
   key_status: 'created' | 'not_created' | 'unknown'
+  /** 本地账号匹配：按供应商命名规则用分组名 / 上游分组 key 匹配本地 accounts。 */
+  local_account_match_status: 'unmatched' | 'matched' | 'conflict'
+  local_account_match_count: number
+  local_account_id?: number
+  local_account_name?: string
+  local_account_status?: string
   last_seen_at: string
   inactive_at?: string
 }

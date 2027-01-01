@@ -59,7 +59,7 @@ describe('供应商账号管理 · 未创建密钥分组页签', () => {
   it('聚焦上游分组与同名密钥，不展示本地分组映射', () => {
     for (const column of [
       '上游分组',
-      '推荐上游密钥 / 本地账号',
+      '推荐上游密钥 / 本地账号匹配',
       '上游状态 / 倍率',
       '上游密钥状态',
       '同步信息',
@@ -76,6 +76,37 @@ describe('供应商账号管理 · 未创建密钥分组页签', () => {
     expect(source).toContain('formatRate(group.rate_multiplier)')
     expect(source).toContain('groupSyncLabel(group.group_sync_status)')
     expect(source).toContain('accountSyncLabel(group.key_sync_status)')
+  })
+
+  it('密钥状态区分已创建/未创建/无法确认，不再把已创建误显示为无法确认', () => {
+    expect(source).toContain("if (group.key_status === 'created') return '已创建密钥'")
+    expect(source).toContain("if (group.key_status === 'not_created') return '未创建密钥'")
+    expect(source).toContain("return '无法确认'")
+    expect(source).toContain("if (group.key_status === 'created') return 'good'")
+    expect(source).toContain("if (group.key_status === 'not_created') return 'warn'")
+    expect(source).toContain(':class="keyStatusTone(group)"')
+    expect(source).toContain('{{ keyStatusLabel(group) }}')
+    expect(source).toContain("if (group.key_status === 'created') return '上游已有同名活跃密钥'")
+    expect(source).toContain("if (group.key_status === 'not_created') return '尚无同名活跃密钥'")
+  })
+
+  it('本地账号列按命名规则展示匹配结果，命中时显示实际本地账号名', () => {
+    expect(source).toContain('local_account_match_status')
+    expect(source).toContain('local_account_match_count')
+    expect(source).toContain('local_account_name')
+    expect(source).toContain('localAccountMatchTone(group)')
+    expect(source).toContain('localAccountMatchBadge(group)')
+    expect(source).toContain('localAccountMatchText(group)')
+    expect(source).toContain('localAccountMatchTitle(group)')
+    expect(source).toContain("if (group.local_account_match_status === 'matched') return '本地账号已存在'")
+    expect(source).toContain("return `匹配冲突（${group.local_account_match_count || 0}）`")
+    expect(source).toContain("return '本地未找到'")
+    expect(source).toContain('`本地账号：${name}`')
+    expect(source).toContain('`命中 ${group.local_account_match_count || 0} 个本地账号`')
+    expect(source).toContain('`推荐：${expectedLocalAccountName(group) || \'—\'}`')
+    expect(source).toContain('.sp-match-badge.matched {')
+    expect(source).toContain('.sp-match-badge.unmatched {')
+    expect(source).toContain('.sp-match-badge.conflict {')
   })
 
   it('供应商筛选改为胶囊标签选择，覆盖全部供应商与具体供应商', () => {
@@ -100,9 +131,8 @@ describe('供应商账号管理 · 未创建密钥分组页签', () => {
     expect(source).toContain('mk-section-identity')
   })
 
-  it('明确标注密钥与本地账号为推荐名称，分组名/推荐密钥名/推荐本地账号名跟随平台类型配色', () => {
-    expect(source).toContain('推荐密钥：{{ expectedKeyName(group) || \'—\' }}')
-    expect(source).toContain('推荐本地账号：{{ expectedLocalAccountName(group) || \'—\' }}')
+  it('分组名/推荐密钥名/本地账号匹配文案跟随平台类型配色', () => {
+    expect(source).toContain('{{ localAccountMatchText(group) }}')
     expect(source).toContain('const platform = effectivePlatform(group)')
     expect(source).toContain("'--mk-platform-color': resolvePlatformColor(platform)")
     expect(source).toContain("from '@/utils/customPlatformColors'")

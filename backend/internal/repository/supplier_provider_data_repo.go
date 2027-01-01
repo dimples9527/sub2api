@@ -780,7 +780,16 @@ SELECT g.id, g.provider_id, p.name AS provider_name, g.upstream_group_key, g.nam
 	   COALESCE(guardian_provider.name, '') AS local_group_rate_guard_provider_name,
        COALESCE(COUNT(a.id) FILTER (WHERE a.active = TRUE), 0) AS account_count,
        g.last_seen_at, g.inactive_at,
-       COALESCE(account_sync.status, 'never') AS key_sync_status
+       COALESCE(account_sync.status, 'never') AS key_sync_status,
+       CASE
+         WHEN local_account_match.match_count = 0 THEN 'unmatched'
+         WHEN local_account_match.match_count = 1 THEN 'matched'
+         ELSE 'conflict'
+       END AS local_account_match_status,
+       local_account_match.match_count AS local_account_match_count,
+       group_local_account.id AS local_account_id,
+       COALESCE(group_local_account.name, '') AS local_account_name,
+       COALESCE(group_local_account.status, '') AS local_account_status
 FROM supplier_provider_groups g
 JOIN supplier_providers p ON p.id = g.provider_id
 LEFT JOIN groups lg ON lg.id = g.local_group_id
@@ -794,6 +803,15 @@ LEFT JOIN LATERAL (
   ORDER BY r.started_at DESC, r.id DESC
   LIMIT 1
 ) account_sync ON TRUE
+LEFT JOIN LATERAL (
+  SELECT COUNT(*) AS match_count,
+         MIN(local_account.id) AS local_account_id
+  FROM accounts local_account
+  WHERE local_account.deleted_at IS NULL
+    AND `+supplierProviderGroupLocalAccountMatchCondition("local_account.name")+`
+) local_account_match ON TRUE
+LEFT JOIN accounts group_local_account
+  ON group_local_account.id = CASE WHEN local_account_match.match_count = 1 THEN local_account_match.local_account_id END
 LEFT JOIN (
   SELECT local_group_id,
          COUNT(*) FILTER (WHERE active = TRUE) AS active_mapping_count,
@@ -805,7 +823,7 @@ LEFT JOIN (
 LEFT JOIN supplier_provider_groups guardian_group ON guardian_group.id = guard_state.rate_guard_group_id
 LEFT JOIN supplier_providers guardian_provider ON guardian_provider.id = guardian_group.provider_id
 LEFT JOIN supplier_provider_accounts a ON a.provider_id = g.provider_id AND a.group_key = g.upstream_group_key
-WHERE `+where+fmt.Sprintf(" GROUP BY g.id, p.name, lg.id, group_platform_override.actual_platform, s.group_sync_status, s.last_group_sync_at, account_sync.status, guard_state.active_mapping_count, guard_state.rate_guard_group_id, guardian_group.id, guardian_provider.id ORDER BY %s LIMIT $%d OFFSET $%d", supplierProviderGroupOrderBy(params), len(args)+1, len(args)+2), queryArgs...)
+WHERE `+where+fmt.Sprintf(" GROUP BY g.id, p.name, lg.id, group_platform_override.actual_platform, s.group_sync_status, s.last_group_sync_at, account_sync.status, local_account_match.match_count, group_local_account.id, guard_state.active_mapping_count, guard_state.rate_guard_group_id, guardian_group.id, guardian_provider.id ORDER BY %s LIMIT $%d OFFSET $%d", supplierProviderGroupOrderBy(params), len(args)+1, len(args)+2), queryArgs...)
 	if err != nil {
 		return service.SupplierProviderGroupListResult{}, fmt.Errorf("query supplier provider groups: %w", err)
 	}
@@ -3116,6 +3134,7 @@ func supplierProviderGroupKeyStatus(keySyncStatus string, activeKeyCount int) st
 func scanSupplierProviderGroup(scanner supplierProviderGroupScanner) (service.SupplierProviderGroup, error) {
 	var item service.SupplierProviderGroup
 	var localGroupRateGuardGroupID sql.NullInt64
+	var localAccountID sql.NullInt64
 	var rateGuardLastSnapshotAt, rateGuardLastCheckedAt, lastGroupSyncAt, inactiveAt sql.NullTime
 	err := scanner.Scan(&item.ID, &item.ProviderID, &item.ProviderName, &item.UpstreamKey,
 		&item.Name, &item.UpstreamPlatform, &item.RateMultiplier, &item.RawStatus, &item.Active,
@@ -3130,9 +3149,14 @@ func scanSupplierProviderGroup(scanner supplierProviderGroupScanner) (service.Su
 		&item.LocalGroupActiveMappingCount, &localGroupRateGuardGroupID,
 		&item.LocalGroupRateGuardGroupName, &item.LocalGroupRateGuardProviderName,
 		&item.AccountCount, &item.LastSeenAt, &inactiveAt,
-		&item.KeySyncStatus)
+		&item.KeySyncStatus,
+		&item.LocalAccountMatchStatus, &item.LocalAccountMatchCount,
+		&localAccountID, &item.LocalAccountName, &item.LocalAccountStatus)
 	if err != nil {
 		return service.SupplierProviderGroup{}, err
+	}
+	if localAccountID.Valid {
+		item.LocalAccountID = &localAccountID.Int64
 	}
 	if inactiveAt.Valid {
 		item.InactiveAt = &inactiveAt.Time
@@ -3270,6 +3294,21 @@ func supplierProviderLocalAccountMatchCondition(localAccountNameSQL, upstreamAcc
 		reorderedUpstreamName,
 		normalize("COALESCE(p.name, '') || '-' || "+upstreamAccountNameSQL),
 		providerName, reorderedUpstreamName)
+}
+
+// supplierProviderGroupLocalAccountMatchCondition 判断本地账号名是否符合某个上游分组的命名规则。
+// 规则与「上游账号 → 本地账号」匹配完全同源（supplierProviderLocalAccountMatchCondition）：
+// 同一供应商前缀、供应商名、去符号归一化、前后缀调序都算命中。
+// 上游分组通常以分组名当密钥名，但也可能按上游分组 key 命名本地账号，两个候选名都覆盖。
+func supplierProviderGroupLocalAccountMatchCondition(localAccountNameSQL string) string {
+	groupName := "COALESCE(NULLIF(BTRIM(g.name), ''), COALESCE(BTRIM(g.upstream_group_key), ''))"
+	groupKey := "COALESCE(BTRIM(g.upstream_group_key), '')"
+	return fmt.Sprintf(`(
+  (BTRIM(COALESCE(g.name, '')) <> '' AND %s)
+  OR (BTRIM(COALESCE(g.upstream_group_key, '')) <> '' AND %s)
+)`,
+		supplierProviderLocalAccountMatchCondition(localAccountNameSQL, groupName),
+		supplierProviderLocalAccountMatchCondition(localAccountNameSQL, groupKey))
 }
 
 func supplierProviderLocalAccountNormalizeSQL(value string) string {

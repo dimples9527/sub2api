@@ -1269,11 +1269,12 @@ func TestSupplierProviderDataRepositoryListGroupsIncludesFilteredSummary(t *test
 			"rate_guard_selected", "rate_guard_enabled", "rate_guard_selection_mode", "rate_guard_last_snapshot_at", "rate_guard_last_checked_at",
 			"group_sync_status", "last_group_sync_at", "local_group_active_mapping_count", "local_group_rate_guard_group_id", "local_group_rate_guard_group_name", "local_group_rate_guard_provider_name", "account_count",
 			"last_seen_at", "inactive_at", "key_sync_status",
+			"local_account_match_status", "local_account_match_count", "local_account_id", "local_account_name", "local_account_status",
 		}).AddRow(
 			int64(7), int64(42), "Supplier A", "group-1", "VIP", "anthropic", 2.5, "active", true,
 			int64(12), "VIP 本地", "openai", "grok", "grok", 3.0, "active", false, "manual", "VIP", false,
 			true, false, "manual", now.Add(-time.Minute), now, "success", now.Add(-time.Minute), 2, int64(7), "VIP Guardian", "Supplier B", 5, now, nil,
-			"success",
+			"success", "matched", 1, int64(55), "Supplier A-VIP", "active",
 		))
 
 	result, err := repo.ListGroups(context.Background(), service.SupplierProviderDataListParams{
@@ -1319,6 +1320,12 @@ func TestSupplierProviderDataRepositoryListGroupsIncludesFilteredSummary(t *test
 	require.Equal(t, int64(7), *result.Items[0].LocalGroupRateGuardGroupID)
 	require.Equal(t, "VIP Guardian", result.Items[0].LocalGroupRateGuardGroupName)
 	require.Equal(t, "Supplier B", result.Items[0].LocalGroupRateGuardProviderName)
+	require.Equal(t, "matched", result.Items[0].LocalAccountMatchStatus)
+	require.Equal(t, 1, result.Items[0].LocalAccountMatchCount)
+	require.NotNil(t, result.Items[0].LocalAccountID)
+	require.Equal(t, int64(55), *result.Items[0].LocalAccountID)
+	require.Equal(t, "Supplier A-VIP", result.Items[0].LocalAccountName)
+	require.Equal(t, "active", result.Items[0].LocalAccountStatus)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1342,18 +1349,22 @@ func TestSupplierProviderDataRepositoryListGroupsReturnsKeyStatus(t *testing.T) 
 			"rate_guard_selected", "rate_guard_enabled", "rate_guard_selection_mode", "rate_guard_last_snapshot_at", "rate_guard_last_checked_at",
 			"group_sync_status", "last_group_sync_at", "local_group_active_mapping_count", "local_group_rate_guard_group_id", "local_group_rate_guard_group_name", "local_group_rate_guard_provider_name", "account_count",
 			"last_seen_at", "inactive_at", "key_sync_status",
+			"local_account_match_status", "local_account_match_count", "local_account_id", "local_account_name", "local_account_status",
 		}).AddRow(
 			int64(1), int64(42), "Supplier A", "group-created", "已创建分组", "openai", 1.5, "active", true,
 			nil, "", "", "", "", nil, "", false, "unmatched", "", false,
 			false, false, "", nil, nil, "success", now, 0, nil, "", "", 2, now, nil, "failed",
+			"matched", 1, int64(88), "Supplier A-已创建分组", "active",
 		).AddRow(
 			int64(2), int64(42), "Supplier A", "group-empty", "未创建分组", "", 1.5, "active", true,
 			nil, "", "", "", "", nil, "", false, "unmatched", "", false,
 			false, false, "", nil, nil, "success", now, 0, nil, "", "", 0, now, nil, "success",
+			"unmatched", 0, nil, "", "",
 		).AddRow(
 			int64(3), int64(42), "Supplier A", "group-running", "同步中分组", "anthropic", 1.5, "active", true,
 			nil, "", "", "", "", nil, "", false, "unmatched", "", false,
 			false, false, "", nil, nil, "success", now, 0, nil, "", "", 0, now, nil, "running",
+			"conflict", 2, nil, "", "",
 		))
 
 	result, err := repo.ListGroups(context.Background(), service.SupplierProviderDataListParams{
@@ -1370,7 +1381,25 @@ func TestSupplierProviderDataRepositoryListGroupsReturnsKeyStatus(t *testing.T) 
 	require.Equal(t, "not_created", result.Items[1].KeyStatus)
 	require.Equal(t, "running", result.Items[2].KeySyncStatus)
 	require.Equal(t, "unknown", result.Items[2].KeyStatus)
+	require.Equal(t, "matched", result.Items[0].LocalAccountMatchStatus)
+	require.Equal(t, 1, result.Items[0].LocalAccountMatchCount)
+	require.Equal(t, "Supplier A-已创建分组", result.Items[0].LocalAccountName)
+	require.Equal(t, "unmatched", result.Items[1].LocalAccountMatchStatus)
+	require.Zero(t, result.Items[1].LocalAccountMatchCount)
+	require.Nil(t, result.Items[1].LocalAccountID)
+	require.Equal(t, "conflict", result.Items[2].LocalAccountMatchStatus)
+	require.Equal(t, 2, result.Items[2].LocalAccountMatchCount)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSupplierProviderGroupLocalAccountMatchCondition(t *testing.T) {
+	condition := supplierProviderGroupLocalAccountMatchCondition("local_account.name")
+	require.Contains(t, condition, "p.account_name_prefix")
+	require.Contains(t, condition, "p.name")
+	require.Contains(t, condition, "g.name")
+	require.Contains(t, condition, "g.upstream_group_key")
+	require.Contains(t, condition, "local_account.name")
+	require.Contains(t, condition, "BTRIM")
 }
 
 func TestSupplierProviderGroupKeyStatusPrefersExistingActiveKeys(t *testing.T) {
@@ -1667,10 +1696,12 @@ func TestSupplierProviderDataRepositoryListGroupsKeepsSummaryOutsideStatusFilter
 			"rate_guard_selected", "rate_guard_enabled", "rate_guard_selection_mode", "rate_guard_last_snapshot_at", "rate_guard_last_checked_at",
 			"group_sync_status", "last_group_sync_at", "local_group_active_mapping_count", "local_group_rate_guard_group_id", "local_group_rate_guard_group_name", "local_group_rate_guard_provider_name", "account_count",
 			"last_seen_at", "inactive_at", "key_sync_status",
+			"local_account_match_status", "local_account_match_count", "local_account_id", "local_account_name", "local_account_status",
 		}).AddRow(
 			int64(7), int64(42), "Supplier A", "group-1", "VIP", "openai", 2.5, "active", true,
 			int64(12), "VIP 本地", "openai", "", "openai", 2.6, "active", false, "manual", "VIP", false,
 			false, false, "", nil, nil, "never", nil, 2, nil, "", "", 5, now, nil, "never",
+			"unmatched", 0, nil, "", "",
 		))
 
 	result, err := repo.ListGroups(context.Background(), service.SupplierProviderDataListParams{

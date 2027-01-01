@@ -169,7 +169,7 @@
           <div v-if="!collapsed[section.providerId]" class="mk-table">
             <div class="mk-row mk-row-head">
               <span>上游分组</span>
-              <span>推荐上游密钥 / 本地账号</span>
+              <span>推荐上游密钥 / 本地账号匹配</span>
               <span>上游状态 / 倍率</span>
               <span>上游密钥状态</span>
               <span>同步信息</span>
@@ -209,13 +209,18 @@
                 >
                   推荐密钥：{{ expectedKeyName(group) || '—' }}
                 </span>
-                <span
-                  class="sp-sub mk-platform-text"
-                  :style="platformNameStyle(group)"
-                  :title="`推荐本地账号：${expectedLocalAccountName(group) || '—'}`"
-                >
-                  推荐本地账号：{{ expectedLocalAccountName(group) || '—' }}
-                </span>
+                <div class="mk-local-match">
+                  <span :class="['sp-match-badge', localAccountMatchTone(group)]">
+                    {{ localAccountMatchBadge(group) }}
+                  </span>
+                  <span
+                    class="sp-sub mk-platform-text mk-local-account-name"
+                    :style="platformNameStyle(group)"
+                    :title="localAccountMatchTitle(group)"
+                  >
+                    {{ localAccountMatchText(group) }}
+                  </span>
+                </div>
               </div>
 
               <div class="mk-status-rate-cell">
@@ -226,8 +231,8 @@
               </div>
 
               <div class="mk-key-status-cell">
-                <span class="sp-status" :class="group.key_status === 'not_created' ? 'warn' : 'info'">
-                  <i></i>{{ group.key_status === 'not_created' ? '未创建密钥' : '无法确认' }}
+                <span class="sp-status" :class="keyStatusTone(group)">
+                  <i></i>{{ keyStatusLabel(group) }}
                 </span>
                 <small class="sp-sub">上游活跃密钥 {{ group.account_count || 0 }} 个</small>
                 <small class="sp-sub">{{ keyStatusDetail(group) }}</small>
@@ -492,6 +497,51 @@ function expectedLocalAccountName(group: SupplierProviderGroup): string {
   return providerName ? `${providerName}-${key}` : key
 }
 
+/** 本地账号匹配徽标：优先展示后端按同一套命名规则匹配的结果，未匹配才展示推荐名称。 */
+function localAccountMatchTone(group: SupplierProviderGroup): string {
+  if (group.local_account_match_status === 'matched') return 'matched'
+  if (group.local_account_match_status === 'conflict') return 'conflict'
+  return 'unmatched'
+}
+
+function localAccountMatchBadge(group: SupplierProviderGroup): string {
+  if (group.local_account_match_status === 'matched') return '本地账号已存在'
+  if (group.local_account_match_status === 'conflict') {
+    return `匹配冲突（${group.local_account_match_count || 0}）`
+  }
+  return '本地未找到'
+}
+
+function localAccountMatchText(group: SupplierProviderGroup): string {
+  if (group.local_account_match_status === 'matched') {
+    const name = group.local_account_name || expectedLocalAccountName(group) || '—'
+    const status = localAccountStatusLabel(group.local_account_status)
+    return status && status !== '启用' ? `本地账号：${name}（${status}）` : `本地账号：${name}`
+  }
+  if (group.local_account_match_status === 'conflict') {
+    return `命中 ${group.local_account_match_count || 0} 个本地账号`
+  }
+  return `推荐：${expectedLocalAccountName(group) || '—'}`
+}
+
+function localAccountStatusLabel(status?: string): string {
+  const value = (status || '').trim().toLowerCase()
+  if (!value || value === 'active') return value ? '启用' : ''
+  if (value === 'disabled' || value === 'inactive') return '停用'
+  if (value === 'error') return '异常'
+  return (status || '').trim()
+}
+
+function localAccountMatchTitle(group: SupplierProviderGroup): string {
+  if (group.local_account_match_status === 'matched') {
+    return `按供应商命名规则匹配到本地账号「${group.local_account_name || expectedLocalAccountName(group) || '—'}」`
+  }
+  if (group.local_account_match_status === 'conflict') {
+    return `按供应商命名规则匹配到 ${group.local_account_match_count || 0} 个本地账号，无法唯一确认`
+  }
+  return `按供应商命名规则未找到本地账号，推荐名称：${expectedLocalAccountName(group) || '—'}`
+}
+
 function upstreamStatusLabel(group: SupplierProviderGroup): string {
   if (!group.active) return '上游已移除'
   const rawStatus = group.raw_status?.trim().toLowerCase()
@@ -506,7 +556,20 @@ function statusTone(label: string): string {
   return 'info'
 }
 
+function keyStatusLabel(group: SupplierProviderGroup): string {
+  if (group.key_status === 'created') return '已创建密钥'
+  if (group.key_status === 'not_created') return '未创建密钥'
+  return '无法确认'
+}
+
+function keyStatusTone(group: SupplierProviderGroup): string {
+  if (group.key_status === 'created') return 'good'
+  if (group.key_status === 'not_created') return 'warn'
+  return 'info'
+}
+
 function keyStatusDetail(group: SupplierProviderGroup): string {
+  if (group.key_status === 'created') return '上游已有同名活跃密钥'
   if (group.key_status === 'not_created') return '尚无同名活跃密钥'
   if (group.key_sync_status === 'running') return '密钥同步中'
   if (group.key_sync_status === 'failed') return '最近同步失败'
@@ -975,6 +1038,54 @@ onBeforeUnmount(() => {
 .mk-key-name {
   font-size: 0.8125rem;
   font-weight: 600;
+}
+
+.mk-local-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mk-local-account-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-match-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  border: 1px solid var(--sp-soft);
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+  background: var(--sp-panel-2);
+  color: var(--sp-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.1rem;
+  white-space: nowrap;
+}
+
+.sp-match-badge.matched {
+  border-color: color-mix(in srgb, var(--sp-green) 28%, var(--sp-line));
+  background: color-mix(in srgb, var(--sp-green) 8%, var(--sp-panel));
+  color: var(--sp-green);
+}
+
+.sp-match-badge.unmatched {
+  color: var(--sp-muted);
+}
+
+.sp-match-badge.conflict {
+  border-color: color-mix(in srgb, var(--sp-amber, #d97706) 32%, var(--sp-line));
+  background: color-mix(in srgb, var(--sp-amber, #d97706) 8%, var(--sp-panel));
+  color: var(--sp-amber, #d97706);
 }
 
 .mk-status-rate-cell {
