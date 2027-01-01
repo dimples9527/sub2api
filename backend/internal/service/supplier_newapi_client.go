@@ -75,11 +75,11 @@ func (c *SupplierNewAPIClient) RefreshToken(ctx context.Context, provider *Suppl
 		return SupplierProviderAuthToken{}, fmt.Errorf("get supplier provider token: %w", err)
 	}
 	if !found {
-		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请重新登录"))
+		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请点击「重新登录」"))
 	}
 	session, ok := supplierNewAPISessionFromToken(token)
 	if !ok || strings.TrimSpace(session.RefreshToken) == "" {
-		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的 Refresh Token，请重新登录"))
+		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的 Refresh Token，请点击「重新登录」"))
 	}
 
 	owner := uuid.NewString()
@@ -683,7 +683,7 @@ func (c *SupplierNewAPIClient) ensureSessionWithoutCache(ctx context.Context, pr
 			return supplierNewAPISession{}, err
 		}
 	}
-	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请手动刷新 Token 或重新登录"))
+	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请点击「重新登录」"))
 }
 
 func (c *SupplierNewAPIClient) ensureSessionFromCache(ctx context.Context, provider *SupplierProvider, password string) (supplierNewAPISession, error) {
@@ -702,7 +702,7 @@ func (c *SupplierNewAPIClient) ensureSessionFromCache(ctx context.Context, provi
 	}
 	c.recordAuthEvent(ctx, provider, SupplierProviderAuthEventInput{EventType: SupplierProviderAuthEventCacheMiss})
 	// 缓存中没有会话时不再自动用密码登录，避免消耗上游登录会话签发额度。
-	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请手动刷新 Token 或重新登录"))
+	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请点击「重新登录」"))
 }
 
 // refreshSessionForSync 仅使用已缓存的 Refresh Token 续期，不会回退到密码登录。
@@ -797,32 +797,6 @@ func (c *SupplierNewAPIClient) storeSession(provider *SupplierProvider, session 
 	c.sessionMu.Lock()
 	defer c.sessionMu.Unlock()
 	c.sessions[supplierNewAPISessionKey(provider)] = session
-}
-
-func (c *SupplierNewAPIClient) clearSession(ctx context.Context, provider *SupplierProvider) {
-	if provider == nil {
-		return
-	}
-	c.sessionMu.Lock()
-	abandoned, hasAbandoned := c.sessions[supplierNewAPISessionKey(provider)]
-	delete(c.sessions, supplierNewAPISessionKey(provider))
-	c.sessionMu.Unlock()
-	if c.tokenCache == nil {
-		c.revokeUpstreamSession(ctx, provider, abandoned)
-		return
-	}
-	if !hasAbandoned {
-		// 进程内没有记录时（例如刚重启后手动重新登录），回读缓存才能拿到要吊销的会话。
-		if token, found, err := c.tokenCache.Get(ctx, provider.ID); err == nil && found {
-			abandoned, _ = supplierNewAPISessionFromToken(token)
-		}
-	}
-	c.revokeUpstreamSession(ctx, provider, abandoned)
-	if err := c.tokenCache.Delete(ctx, provider.ID); err != nil {
-		_ = c.cacheFailure(ctx, provider, "delete", err)
-		return
-	}
-	c.recordAuthEvent(ctx, provider, SupplierProviderAuthEventInput{EventType: SupplierProviderAuthEventCacheInvalidated})
 }
 
 // revokeUpstreamSession 主动吊销即将被丢弃的上游会话。New API 没有 logout 接口，
@@ -1102,7 +1076,7 @@ func (c *SupplierNewAPIClient) refreshAndCache(ctx context.Context, provider *Su
 		c.storeSession(provider, candidate)
 		return candidate, nil
 	}
-	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请手动刷新 Token 或重新登录"))
+	return supplierNewAPISession{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请点击「重新登录」"))
 }
 
 func (c *SupplierNewAPIClient) refreshLoginSessionIfNeeded(ctx context.Context, provider *SupplierProvider, session supplierNewAPISession) (supplierNewAPISession, error) {

@@ -175,3 +175,28 @@ func TestSupplierProviderAuthEventInputNormalizesRefreshEvents(t *testing.T) {
 		})
 	}
 }
+
+func TestSupplierProviderReauthRequiredReasonDoesNotDuplicateGuidance(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			name: "local missing session keeps explicit action",
+			err:  wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请点击「重新登录」")),
+			want: "本地没有可用的登录会话，请点击「重新登录」",
+		},
+		{
+			name: "generic failure appends guidance once",
+			err:  wrapSupplierProviderReauthRequired(errors.New("refresh token expired")),
+			want: "refresh token expired；请手动刷新 Token 或重新登录",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, supplierProviderReauthRequiredReason(tt.err))
+		})
+	}
+}

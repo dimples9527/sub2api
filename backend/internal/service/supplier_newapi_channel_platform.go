@@ -42,7 +42,7 @@ func (c *SupplierNewAPIClient) FetchChannelGroupPlatforms(ctx context.Context, p
 			continue
 		}
 		if supplierNewAPIAuthFailure(0, nil, err) {
-			c.clearSession(ctx, provider)
+			return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi channels failed after auth retry: %w", err))
 		}
 		return nil, err
 	}
@@ -272,7 +272,7 @@ func (c *SupplierNewAPIClient) FetchNewAPIGroupDescriptions(ctx context.Context,
 			continue
 		}
 		if supplierNewAPIAuthFailure(status, raw, err) {
-			c.clearSession(ctx, provider)
+			return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier newapi groups_desc failed after auth retry: %w", err))
 		}
 		return nil, err
 	}

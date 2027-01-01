@@ -432,8 +432,13 @@ func (c *SupplierSub2APIClient) postAccountCosts(ctx context.Context, provider *
 			lastErr = supplierSub2APIHTTPError("account_cost", status, raw)
 		}
 		if attempt == 0 && supplierSub2APIAuthFailure(status, raw, lastErr) {
-			c.deleteToken(ctx, provider)
+			if _, recoverErr := c.recoverTokenAfterAuthFailure(ctx, provider, password, token); recoverErr != nil {
+				return nil, recoverErr
+			}
 			continue
+		}
+		if supplierSub2APIAuthFailure(status, raw, lastErr) {
+			return nil, wrapSupplierProviderReauthRequired(fmt.Errorf("supplier sub2api account_cost failed after auth retry: %w", lastErr))
 		}
 		break
 	}
@@ -747,7 +752,7 @@ func (c *SupplierSub2APIClient) ensureToken(ctx context.Context, provider *Suppl
 	}
 	c.recordAuthEvent(ctx, provider, SupplierProviderAuthEventInput{EventType: SupplierProviderAuthEventCacheMiss})
 	// 缓存中没有会话时不再自动用密码登录，避免消耗上游登录会话签发额度。
-	return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请手动刷新 Token 或重新登录"))
+	return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请点击「重新登录」"))
 }
 
 // refreshTokenForSync 仅使用已缓存的 Refresh Token 续期，不会回退到密码登录。
@@ -864,7 +869,7 @@ func (c *SupplierSub2APIClient) refreshAndCacheToken(ctx context.Context, provid
 		}
 		return candidate, nil
 	}
-	return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请手动刷新 Token 或重新登录"))
+	return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请点击「重新登录」"))
 }
 
 // RefreshToken 手动刷新上游 Token：只使用缓存里的 Refresh Token 续期，不触发密码登录。
@@ -880,11 +885,11 @@ func (c *SupplierSub2APIClient) RefreshToken(ctx context.Context, provider *Supp
 		return SupplierProviderAuthToken{}, fmt.Errorf("get supplier provider token: %w", err)
 	}
 	if !found || !supplierSub2APITokenUsable(token) {
-		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请重新登录"))
+		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的登录会话，请点击「重新登录」"))
 	}
 	token = normalizeSupplierSub2APIToken(token)
 	if strings.TrimSpace(token.RefreshToken) == "" {
-		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的 Refresh Token，请重新登录"))
+		return SupplierProviderAuthToken{}, wrapSupplierProviderReauthRequired(errors.New("本地没有可用的 Refresh Token，请点击「重新登录」"))
 	}
 	owner := uuid.NewString()
 	acquired, err := c.tokenCache.TryAcquireLoginLock(ctx, provider.ID, owner, supplierSub2APILoginLockTTL)
@@ -1867,17 +1872,6 @@ func supplierSub2APIDurationSeconds(value any) time.Duration {
 		return 0
 	}
 	return time.Duration(seconds) * time.Second
-}
-
-func (c *SupplierSub2APIClient) deleteToken(ctx context.Context, provider *SupplierProvider) {
-	if c.tokenCache == nil {
-		return
-	}
-	if err := c.tokenCache.Delete(ctx, provider.ID); err != nil {
-		_ = c.cacheFailure(ctx, provider, "delete", err)
-		return
-	}
-	c.recordAuthEvent(ctx, provider, SupplierProviderAuthEventInput{EventType: SupplierProviderAuthEventCacheInvalidated})
 }
 
 func (c *SupplierSub2APIClient) logCacheError(provider *SupplierProvider, action string, err error) {

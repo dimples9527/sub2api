@@ -111,3 +111,44 @@ func TestSupplierNewAPIClientFetchNewAPIGroupDescriptions(t *testing.T) {
 		"codex-Pro":   "不降智，高缓存，高稳定",
 	}, descriptions)
 }
+
+func TestSupplierNewAPIClientFetchChannelGroupPlatformsKeepsCachedSessionAfterAuthFailure(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken:  "cached-token",
+		RefreshToken: "refresh-token",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(30 * time.Minute),
+		UserID:       42,
+	})
+	var loginCalls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/channel/":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"success":false,"message":"forbidden"}`))
+		case "/api/user/auth/refresh":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"success":false,"message":"refresh token expired"}`))
+		case "/api/user/login":
+			loginCalls++
+			t.Fatalf("unexpected login request")
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	provider := supplierNewAPICacheTestProvider(server.URL)
+	client := NewSupplierNewAPIClient(server.Client(), cache, nil)
+	_, err := client.FetchChannelGroupPlatforms(context.Background(), provider, "secret")
+
+	require.Error(t, err)
+	require.True(t, IsSupplierProviderReauthRequired(err))
+	require.Zero(t, loginCalls)
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	require.Zero(t, cache.deleteCalls)
+	require.Contains(t, cache.tokens, int64(42))
+}

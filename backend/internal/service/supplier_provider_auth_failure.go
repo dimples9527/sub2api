@@ -217,6 +217,10 @@ func supplierProviderReauthRequiredReason(err error) string {
 	if detail == "" {
 		detail = "上游登录会话已失效"
 	}
+	// 底层错误已经带明确操作指引时不再追加，避免出现“请重新登录；请手动刷新 Token 或重新登录”这类重复提示。
+	if strings.Contains(detail, "重新登录") || strings.Contains(detail, "刷新 Token") {
+		return detail
+	}
 	return detail + "；请手动刷新 Token 或重新登录"
 }
 

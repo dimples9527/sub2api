@@ -1603,3 +1603,39 @@ func TestParseSupplierSub2APIGroupsPreservesPlatform(t *testing.T) {
 		{Key: "group-3", Name: "无平台分组", RateMultiplier: 1.0, RawStatus: "active", Platform: ""},
 	}, groups)
 }
+
+func TestSupplierSub2APIClientAccountCostsKeepsCachedTokenAfterAuthFailure(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{
+		AccessToken:  "cached-token",
+		RefreshToken: "refresh-token",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(30 * time.Minute),
+	})
+	var loginCalls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case supplierSub2APIAccountCostPath:
+			supplierSub2APIWriteJSON(w, http.StatusUnauthorized, `{"code":401,"message":"unauthorized"}`)
+		case "/api/v1/auth/refresh":
+			supplierSub2APIWriteJSON(w, http.StatusUnauthorized, `{"code":"AUTH_FAILED","message":"refresh expired"}`)
+		case "/api/v1/auth/login":
+			loginCalls++
+			t.Fatalf("unexpected login request")
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	client := NewSupplierSub2APIClient(server.Client(), cache, nil)
+	_, err := client.postAccountCosts(context.Background(), supplierSub2APITestProvider(server.URL), "secret", []byte(`{"api_key_ids":[1]}`))
+
+	require.Error(t, err)
+	require.True(t, IsSupplierProviderReauthRequired(err))
+	require.Zero(t, loginCalls)
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	require.Zero(t, cache.deleteCalls)
+	require.Contains(t, cache.tokens, int64(42))
+}
