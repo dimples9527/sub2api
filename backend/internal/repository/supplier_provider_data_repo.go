@@ -473,9 +473,10 @@ func (r *supplierProviderDataRepository) ListAccounts(ctx context.Context, param
 	// to_regclass 走 pg_class 索引，开销可以忽略。
 	upstreamCostColumn := "NULL::NUMERIC AS upstream_cost_today"
 	// 本地成本列必须排在 SELECT 末尾（紧接 remark 之后）：
-	// Scan 的目标顺序是 …remark、local_cost、upstream_cost，
+	// Scan 的目标顺序是 …remark、local_cost、upstream_cost、subscription_real_cost，
 	// 插在中间会导致列与目标错位（曾把 numeric 扫进 time.Time 直接 500）。
 	localCostColumn := "CASE WHEN matched_account.id IS NULL THEN NULL ELSE COALESCE(local_cost_agg.local_cost, 0) END AS local_cost_today"
+	subscriptionRealCostColumn := "CASE WHEN matched_account.id IS NULL THEN NULL ELSE COALESCE(local_cost_agg.subscription_real_cost, 0) END AS subscription_real_cost_today"
 	accountCostJoin := ""
 	if r.supplierAccountCostTableReady(ctx) {
 		upstreamCostColumn = "acc_cost.upstream_cost AS upstream_cost_today"
@@ -485,6 +486,7 @@ func (r *supplierProviderDataRepository) ListAccounts(ctx context.Context, param
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
+WITH `+supplierSubscriptionCostFactorsCTE+`
 SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.name, a.status,
        a.group_key, a.group_name,
        COALESCE((
@@ -593,7 +595,8 @@ SELECT a.id, a.provider_id, p.name AS provider_name, a.upstream_account_key, a.n
        a.remark,
        COALESCE(matched_account.notes, '') AS local_account_notes,
        `+localCostColumn+`,
-       `+upstreamCostColumn+`
+       `+upstreamCostColumn+`,
+       `+subscriptionRealCostColumn+`
 FROM supplier_provider_accounts a
 JOIN supplier_providers p ON p.id = a.provider_id
 LEFT JOIN supplier_provider_runtime_stats runtime ON runtime.provider_id = p.id
@@ -622,8 +625,11 @@ LEFT JOIN accounts matched_account
 -- page_size=200 时等于上千次分区扫描，列表直接超时。
 -- 这里把时间条件下推到子查询里，分区裁剪照样生效，整体只扫一次。
 LEFT JOIN (
-  SELECT ul.account_id, SUM(ul.actual_cost) AS local_cost
+  SELECT ul.account_id,
+         SUM(`+supplierLocalCostSQL("ul")+`) AS local_cost,
+         SUM(`+supplierSubscriptionRealCostSQL("ul")+`) AS subscription_real_cost
   FROM usage_logs ul
+  LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = ul.subscription_id
   WHERE ul.created_at >= $`+fmt.Sprintf("%d", costStartArg)+` AND ul.created_at < $`+fmt.Sprintf("%d", costEndArg)+`
   GROUP BY ul.account_id
 ) local_cost_agg ON local_cost_agg.account_id = matched_account.id
@@ -2007,8 +2013,8 @@ SELECT
 }
 
 // GetLocalCostForDay 返回指定供应商在指定统计日的本地成本
-// （唯一匹配本地账号的用户扣费之和）。用户扣费带着请求时的分组倍率快照，
-// 而账号成本口径依赖 accounts.rate_multiplier，未配置时会退化成官方原价。
+// （唯一匹配本地账号的用户扣费之和）。订阅套餐按「实付金额 / 套餐额度」折算真实金额（见 supplierLocalCostSQL），
+// 避免套餐倍率放大本地成本；余额扣费保留请求时的分组倍率快照。
 // ok=false 表示当天没有唯一匹配且产生用量的本地账号。
 func (r *supplierProviderDataRepository) GetLocalCostForDay(ctx context.Context, providerID int64, day time.Time) (float64, bool, error) {
 	start := supplierStatDate(day)
@@ -2034,10 +2040,12 @@ unique_account_matches AS (
   FROM provider_account_matches
   GROUP BY local_account_id
   HAVING COUNT(*) = 1
-)
-SELECT COALESCE(SUM(ul.actual_cost), 0) AS local_cost,
+),
+`+supplierSubscriptionCostFactorsCTE+`
+SELECT COALESCE(SUM(`+supplierLocalCostSQL("ul")+`), 0) AS local_cost,
        COUNT(DISTINCT u.local_account_id) AS matched_count
 FROM usage_logs ul
+LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = ul.subscription_id
 JOIN unique_account_matches u ON u.local_account_id = ul.account_id
 WHERE ul.created_at >= $2
   AND ul.created_at < $3`, providerID, start, end).Scan(&localCost, &matchedCount)
@@ -2108,9 +2116,11 @@ unique_account_matches AS (
   FROM provider_account_matches
   GROUP BY local_account_id
   HAVING COUNT(*) = 1
-)
-SELECT ul.group_id, COALESCE(SUM(ul.actual_cost), 0) AS local_cost, COUNT(*) AS local_requests
+),
+`+supplierSubscriptionCostFactorsCTE+`
+SELECT ul.group_id, COALESCE(SUM(`+supplierLocalCostSQL("ul")+`), 0) AS local_cost, COUNT(*) AS local_requests
 FROM usage_logs ul
+LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = ul.subscription_id
 JOIN unique_account_matches u ON u.local_account_id = ul.account_id
 WHERE ul.created_at >= $2
   AND ul.created_at < $3
@@ -3012,6 +3022,7 @@ func scanSupplierProviderAccount(scanner supplierProviderAccountScanner) (servic
 	// 返回 NULL 让前端显示「—」，而不是 0 让人误读成「这个账号今天没花钱」。
 	var localCostToday sql.NullFloat64
 	var upstreamCostToday sql.NullFloat64
+	var subscriptionRealCostToday sql.NullFloat64
 	err := scanner.Scan(&item.ID, &item.ProviderID, &item.ProviderName, &item.UpstreamKey,
 		&item.Name, &item.Status, &item.GroupKey, &item.GroupName, &item.Platform, &item.GroupStatus, &item.RateMultiplier,
 		&item.RawStatus, &item.Active, &item.LastSeenAt, &inactiveAt,
@@ -3037,7 +3048,8 @@ func scanSupplierProviderAccount(scanner supplierProviderAccountScanner) (servic
 		&item.Remark,
 		&item.LocalAccountNotes,
 		&localCostToday,
-		&upstreamCostToday)
+		&upstreamCostToday,
+		&subscriptionRealCostToday)
 	if err != nil {
 		return service.SupplierProviderAccount{}, err
 	}
@@ -3048,6 +3060,10 @@ func scanSupplierProviderAccount(scanner supplierProviderAccountScanner) (servic
 	if upstreamCostToday.Valid {
 		value := upstreamCostToday.Float64
 		item.UpstreamCost = &value
+	}
+	if subscriptionRealCostToday.Valid {
+		value := subscriptionRealCostToday.Float64
+		item.SubscriptionRealCost = &value
 	}
 	if supplierEstimatedDays.Valid {
 		value := supplierEstimatedDays.Float64

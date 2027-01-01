@@ -398,8 +398,8 @@ func TestSupplierDashboardRepositoryTrafficProfitHealthEncodeSharedOpsAndUniqueS
 			"join dashboard_account_matches matches",
 			"usage_logs.created_at >= $1", "usage_logs.created_at < $2",
 			"coalesce(sum(coalesce(usage_logs.account_stats_cost, usage_logs.total_cost) * coalesce(usage_logs.account_rate_multiplier, 1)), 0) as actual_cost",
-			"coalesce(sum(usage_logs.actual_cost), 0) as user_cost",
-			"order by coalesce(sum(usage_logs.actual_cost), 0) - coalesce(sum(coalesce(usage_logs.account_stats_cost, usage_logs.total_cost) * coalesce(usage_logs.account_rate_multiplier, 1)), 0) desc", "limit $5",
+			"coalesce(sum(case when usage_logs.billing_type = 1 then usage_logs.actual_cost * coalesce(scf.cost_factor, 1) else usage_logs.actual_cost end), 0) as user_cost",
+			"order by coalesce(sum(case when usage_logs.billing_type = 1 then usage_logs.actual_cost * coalesce(scf.cost_factor, 1) else usage_logs.actual_cost end), 0) - coalesce(sum(coalesce(usage_logs.account_stats_cost, usage_logs.total_cost) * coalesce(usage_logs.account_rate_multiplier, 1)), 0) desc", "limit $5",
 		}},
 		{"health", supplierDashboardHealthQuery, []string{
 			"dashboard_unique_local_account_ids as materialized",

@@ -151,6 +151,14 @@
               <em>今日总成本</em>
               <b>{{ formatCNY(costTotals.local) }}</b>
             </span>
+            <span
+              class="sp-account-cost-summary-item is-subscription"
+              data-test="supplier-account-subscription-cost"
+              title="筛选范围内各账号今日订阅套餐按实付金额 / 套餐额度折算后的真实成本之和（不含余额扣费）"
+            >
+              <em>今日订阅真实成本</em>
+              <b>{{ formatCNY(costTotals.subscription) }}</b>
+            </span>
             <button
               class="sp-account-cost-summary-item is-upstream sp-cost-summary-trigger"
               type="button"
@@ -511,7 +519,7 @@
           <template #cell-upstream_cost="{ row: account }">
             <div class="sp-account-cost-cell">
               <span class="sp-cost-line" title="当日上游成本，由「供应商账号成本同步」任务写入；尚未同步时显示 —"><em>上游</em>{{ formatCNY(account.upstream_cost) }}</span>
-              <span class="sp-cost-line" title="当日本地该账号的实际扣费；未匹配本地账号时显示 —"><em>本地</em>{{ formatCNY(account.local_cost) }}</span>
+              <span class="sp-cost-line" title="当日本地该账号的本地成本（订阅套餐按实付/额度比例折算）；未匹配本地账号时显示 —"><em>本地</em>{{ formatCNY(account.local_cost) }}</span>
               <span
                 v-if="accountProfit(account) !== null"
                 class="sp-cost-delta"
@@ -5771,7 +5779,8 @@ async function openUpstreamCostDetail() {
 }
 
 // 当前筛选下的今日成本合计，口径与表格「成本对比（上游 / 本地 / 收益）」列完全一致：
-//   今日总成本 = 各账号本地实际扣费（local_cost）之和
+//   今日总成本 = 各账号本地成本（local_cost，订阅套餐按实付/额度比例折算）之和
+//   今日订阅真实成本 = 各账号订阅套餐折算后的真实成本（subscription_real_cost）之和
 //   今日上游总成本 = 各账号上游当日成本（upstream_cost）之和
 //   今日总收益 = 各账号收益（本地 − 上游）之和，只统计同时有两侧数值的账号（与收益列口径一致）
 // 单个字段取不到时是 undefined（不是 0），跳过该账号；一个账号都没有有效值时返回 null，
@@ -5779,15 +5788,21 @@ async function openUpstreamCostDetail() {
 // 基于当前筛选后的全量账号而非当前页，且与表格一样受供应商状态、快捷筛选影响。
 const costTotals = computed(() => {
   let local = 0
+  let subscription = 0
   let upstream = 0
   let profit = 0
   let localCount = 0
+  let subscriptionCount = 0
   let upstreamCount = 0
   let profitCount = 0
   for (const account of filteredAccounts.value) {
     if (typeof account.local_cost === 'number' && Number.isFinite(account.local_cost)) {
       local += account.local_cost
       localCount++
+    }
+    if (typeof account.subscription_real_cost === 'number' && Number.isFinite(account.subscription_real_cost)) {
+      subscription += account.subscription_real_cost
+      subscriptionCount++
     }
     if (typeof account.upstream_cost === 'number' && Number.isFinite(account.upstream_cost)) {
       upstream += account.upstream_cost
@@ -5801,6 +5816,7 @@ const costTotals = computed(() => {
   }
   return {
     local: localCount > 0 ? local : null,
+    subscription: subscriptionCount > 0 ? subscription : null,
     upstream: upstreamCount > 0 ? upstream : null,
     profit: profitCount > 0 ? profit : null,
   }
@@ -6344,6 +6360,10 @@ function formatTime(value?: string): string {
    一眼能把「自己花的」和「上游记的」区分开。 */
 .sp-account-cost-summary-item.is-local b {
   color: var(--sp-cyan);
+}
+
+.sp-account-cost-summary-item.is-subscription b {
+  color: var(--sp-violet, #7c3aed);
 }
 
 .sp-account-cost-summary-item.is-upstream b {

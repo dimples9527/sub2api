@@ -18,6 +18,7 @@ type supplierProviderRepoStub struct {
 	balanceCosts                 []SupplierProviderBalanceCostDay
 	localCostValue               float64
 	localCostOK                  bool
+	subscriptionCostValue        float64
 	localCostDays                []time.Time
 	costTrendCalls               int
 	disableAfterAuthFailureCalls int
@@ -91,9 +92,13 @@ func (r *supplierProviderRepoStub) ListBalanceSummaryDays(_ context.Context) ([]
 	return []SupplierProviderBalanceSummaryDay{}, nil
 }
 
-func (r *supplierProviderRepoStub) ListLocalCostsForDay(_ context.Context, day time.Time) (float64, bool, error) {
+func (r *supplierProviderRepoStub) GetLocalCostSummaryForDay(_ context.Context, day time.Time) (SupplierProviderLocalCostSummary, error) {
 	r.localCostDays = append(r.localCostDays, day)
-	return r.localCostValue, r.localCostOK, nil
+	return SupplierProviderLocalCostSummary{
+		LocalCost:            r.localCostValue,
+		SubscriptionRealCost: r.subscriptionCostValue,
+		HasUsage:             r.localCostOK,
+	}, nil
 }
 
 func (r *supplierProviderRepoStub) ListBalanceCosts(_ context.Context, _, _ time.Time, _ int64) ([]SupplierProviderBalanceCostDay, error) {
@@ -845,8 +850,9 @@ func TestSupplierProviderServiceGetBalanceSummary(t *testing.T) {
 			{Date: "2026-08-02", Balance: 120, EffectiveCost: 12},
 			{Date: "2026-08-03", Balance: 90, EffectiveCost: 15},
 		},
-		localCostValue: 8.5,
-		localCostOK:    true,
+		localCostValue:        8.5,
+		localCostOK:           true,
+		subscriptionCostValue: 3.2,
 	}
 	svc := NewSupplierProviderService(repo, supplierEncryptorStub{})
 
@@ -857,8 +863,10 @@ func TestSupplierProviderServiceGetBalanceSummary(t *testing.T) {
 	require.Equal(t, 90.0, summary.Today.Balance)
 	// 今日总成本取本地成本（当日全站用户扣费），不是 daily_stats.today_cost。
 	require.Equal(t, 8.5, summary.Today.LocalCost)
-	// 历史卡是今日卡的同口径对比，上一统计日同样补本地成本。
+	require.Equal(t, 3.2, summary.Today.SubscriptionRealCost)
+	// 历史卡是今日卡的同口径对比，上一统计日同样补本地成本与订阅真实成本。
 	require.Equal(t, 8.5, summary.Previous.LocalCost)
+	require.Equal(t, 3.2, summary.Previous.SubscriptionRealCost)
 	require.Len(t, repo.localCostDays, 2)
 	require.Equal(t, "2026-08-03", repo.localCostDays[0].Format("2006-01-02"))
 	require.Equal(t, "2026-08-02", repo.localCostDays[1].Format("2006-01-02"))

@@ -904,7 +904,7 @@ func TestSupplierProviderDataRepositoryGetLocalCostForDay(t *testing.T) {
 	repo, mock := newSupplierProviderDataRepoMock(t)
 	day := time.Date(2026, 7, 16, 10, 0, 0, 0, time.UTC)
 
-	mock.ExpectQuery(`(?s)WITH provider_account_matches.*SUM\(ul\.actual_cost\).*COUNT\(DISTINCT u\.local_account_id\).*WHERE ul\.created_at >= \$2.*ul\.created_at < \$3`).
+	mock.ExpectQuery(`(?s)WITH provider_account_matches.*SUM\(CASE WHEN ul\.billing_type = 1 THEN ul\.actual_cost \* COALESCE\(scf\.cost_factor, 1\) ELSE ul\.actual_cost END\).*COUNT\(DISTINCT u\.local_account_id\).*WHERE ul\.created_at >= \$2.*ul\.created_at < \$3`).
 		WithArgs(int64(42), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"local_cost", "matched_count"}).AddRow(15.25, 1))
 
@@ -919,7 +919,7 @@ func TestSupplierProviderDataRepositoryGetLocalCostForDayNoMatch(t *testing.T) {
 	repo, mock := newSupplierProviderDataRepoMock(t)
 	day := time.Date(2026, 7, 16, 10, 0, 0, 0, time.UTC)
 
-	mock.ExpectQuery(`(?s)WITH provider_account_matches.*SUM\(ul\.actual_cost\).*COUNT\(DISTINCT u\.local_account_id\).*WHERE ul\.created_at >= \$2.*ul\.created_at < \$3`).
+	mock.ExpectQuery(`(?s)WITH provider_account_matches.*SUM\(CASE WHEN ul\.billing_type = 1 THEN ul\.actual_cost \* COALESCE\(scf\.cost_factor, 1\) ELSE ul\.actual_cost END\).*COUNT\(DISTINCT u\.local_account_id\).*WHERE ul\.created_at >= \$2.*ul\.created_at < \$3`).
 		WithArgs(int64(42), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"local_cost", "matched_count"}).AddRow(0.0, 0))
 

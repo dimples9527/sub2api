@@ -81,11 +81,15 @@ type SupplierProviderAccount struct {
 	LocalAccountMaxSessions              int        `json:"local_account_max_sessions,omitempty"`
 	LocalAccountActiveSessions           *int       `json:"local_account_active_sessions,omitempty"`
 	// UpstreamCost / LocalCost 是「统计日」口径的成本：
-	// 上游取 key 级用量接口的 today_actual_cost，本地取 usage_logs.actual_cost 累加。
+	// 上游取 key 级用量接口的 today_actual_cost，本地取 usage_logs 本地成本合计
+	// （订阅套餐按「实付金额 / 套餐额度」折算真实金额，避免额度放大倍率虚增本地成本）。
 	// 为 nil 表示取不到（上游 key 标识不是数字 ID、接口未开放等），不要用 0 冒充 ——
 	// 0 会被读成「上游确实没花钱」，把对不上的问题掩盖掉。
-	UpstreamCost                *float64                              `json:"upstream_cost,omitempty"`
-	LocalCost                   *float64                              `json:"local_cost,omitempty"`
+	UpstreamCost *float64 `json:"upstream_cost,omitempty"`
+	LocalCost    *float64 `json:"local_cost,omitempty"`
+	// SubscriptionRealCost 是当日该账号订阅套餐按「实付金额 / 套餐额度」折算后的真实成本，
+	// 仅统计 billing_type=1 的订阅扣费行；未匹配本地账号时为 nil。
+	SubscriptionRealCost        *float64                              `json:"subscription_real_cost,omitempty"`
 	GroupStatus                 string                                `json:"group_status,omitempty"`
 	BindingGroups               []SupplierProviderAccountBindingGroup `json:"binding_groups"`
 	SupplierCurrentBalance      float64                               `json:"supplier_current_balance"`

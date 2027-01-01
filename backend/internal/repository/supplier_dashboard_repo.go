@@ -26,7 +26,8 @@ func newSupplierDashboardRepository(db supplierDashboardQueryer) *supplierDashbo
 }
 
 const supplierDashboardOpsCTE = `
-WITH dashboard_target_providers AS MATERIALIZED (
+WITH ` + supplierSubscriptionCostFactorsCTE + `,
+dashboard_target_providers AS MATERIALIZED (
   SELECT target_provider.id AS provider_id
   FROM supplier_providers target_provider
   WHERE target_provider.deleted_at IS NULL
@@ -125,8 +126,9 @@ dashboard_latest_task_facts AS MATERIALIZED (
 dashboard_usage AS (
   SELECT usage_logs.account_id,
          COUNT(*) AS success_count,
-         COALESCE(SUM(usage_logs.actual_cost), 0) AS period_cost
+         COALESCE(SUM(` + supplierLocalCostUsageLogsSQL + `), 0) AS period_cost
   FROM usage_logs
+  LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = usage_logs.subscription_id
   JOIN dashboard_unique_local_account_ids unique_accounts ON unique_accounts.local_account_id = usage_logs.account_id
   WHERE usage_logs.created_at >= $1
     AND usage_logs.created_at < $2
@@ -312,8 +314,9 @@ SELECT
   COUNT(*) AS requests,
   COALESCE(SUM(usage_logs.input_tokens + usage_logs.output_tokens + usage_logs.cache_creation_tokens + usage_logs.cache_read_tokens), 0) AS tokens,
   COALESCE(SUM(COALESCE(usage_logs.account_stats_cost, usage_logs.total_cost) * COALESCE(usage_logs.account_rate_multiplier, 1)), 0) AS actual_cost,
-  COALESCE(SUM(usage_logs.actual_cost), 0) AS user_cost
+  COALESCE(SUM(` + supplierLocalCostUsageLogsSQL + `), 0) AS user_cost
 FROM usage_logs
+LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = usage_logs.subscription_id
 JOIN dashboard_unique_local_account_ids unique_accounts ON unique_accounts.local_account_id = usage_logs.account_id
 JOIN dashboard_account_matches matches ON matches.local_account_id = usage_logs.account_id
 JOIN supplier_provider_accounts spa ON spa.id = matches.supplier_account_id
@@ -321,7 +324,7 @@ JOIN supplier_providers sp ON sp.id = spa.provider_id AND sp.deleted_at IS NULL
 WHERE usage_logs.created_at >= $1
   AND usage_logs.created_at < $2
 GROUP BY usage_logs.account_id, spa.name, sp.code, sp.name, spa.group_key, spa.group_name
-ORDER BY COALESCE(SUM(usage_logs.actual_cost), 0) - COALESCE(SUM(COALESCE(usage_logs.account_stats_cost, usage_logs.total_cost) * COALESCE(usage_logs.account_rate_multiplier, 1)), 0) DESC, usage_logs.account_id ASC
+ORDER BY COALESCE(SUM(` + supplierLocalCostUsageLogsSQL + `), 0) - COALESCE(SUM(COALESCE(usage_logs.account_stats_cost, usage_logs.total_cost) * COALESCE(usage_logs.account_rate_multiplier, 1)), 0) DESC, usage_logs.account_id ASC
 LIMIT $5`
 
 const supplierDashboardHealthQuery = supplierDashboardOpsCTE + `,

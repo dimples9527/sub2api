@@ -27,7 +27,7 @@
       <article class="sp-metric-card sp-green">
         <div class="sp-metric-label">本地成本合计</div>
         <div class="sp-metric-value">{{ formatCost(summary.local_cost) }}</div>
-        <div class="sp-metric-foot">本地账号实际扣费</div>
+        <div class="sp-metric-foot">本地账号成本（订阅套餐按实付/额度比例折算）</div>
       </article>
       <article class="sp-metric-card sp-amber">
         <div class="sp-metric-label">收益合计</div>

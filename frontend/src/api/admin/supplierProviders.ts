@@ -304,8 +304,10 @@ export interface SupplierProviderCostTrendResult {
 export interface SupplierProviderBalanceSummaryDay {
   date: string
   balance: number
-  /** 本地成本合计：唯一匹配本地账号的用户扣费（usage_logs.actual_cost），与成本分析弹窗本地成本同口径。 */
+  /** 本地成本合计：本地扣费口径，其中订阅套餐按「实付金额 / 套餐额度」折算，与成本分析弹窗本地成本同口径。 */
   local_cost: number
+  /** 订阅真实成本：仅订阅扣费行按「实付金额 / 套餐额度」折算后的金额，不含余额扣费。 */
+  subscription_real_cost: number
   /** 上游原始上报成本合计，缺失时回退生效成本；口径与成本分析弹窗上游成本一致。 */
   upstream_cost: number
 }

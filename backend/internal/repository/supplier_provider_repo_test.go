@@ -238,7 +238,7 @@ ORDER BY d.stat_date`)).
 // 「今日总成本」卡要取本地成本口径（当日全站用户扣费），与成本分析弹窗一致；
 // 这里钉住查询与日期边界，避免退化成 daily_stats 的生效成本，
 // 也避免又退回按供应商账号唯一匹配（账号后录入会让历史段漏计）。
-func TestSupplierProviderRepositoryListLocalCostsForDay(t *testing.T) {
+func TestSupplierProviderRepositoryGetLocalCostSummaryForDay(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
@@ -246,14 +246,15 @@ func TestSupplierProviderRepositoryListLocalCostsForDay(t *testing.T) {
 	repo := NewSupplierProviderRepository(db)
 
 	day := time.Date(2026, 8, 14, 0, 0, 0, 0, time.Local)
-	mock.ExpectQuery(`(?s)SELECT COALESCE\(SUM\(actual_cost\), 0\) AS local_cost,\s+COUNT\(\*\) AS usage_count\s+FROM usage_logs\s+WHERE created_at >= \$1\s+AND created_at < \$2`).
+	mock.ExpectQuery(`(?s)COALESCE\(SUM\(CASE WHEN usage_logs\.billing_type = 1 THEN usage_logs\.actual_cost \* COALESCE\(scf\.cost_factor, 1\) ELSE usage_logs\.actual_cost END\), 0\) AS local_cost,\s+COALESCE\(SUM\(CASE WHEN usage_logs\.billing_type = 1 THEN usage_logs\.actual_cost \* COALESCE\(scf\.cost_factor, 1\) ELSE 0 END\), 0\) AS subscription_real_cost,\s+COUNT\(\*\) AS usage_count\s+FROM usage_logs\s+LEFT JOIN supplier_subscription_cost_factors scf ON scf\.subscription_id = usage_logs\.subscription_id\s+WHERE created_at >= \$1\s+AND created_at < \$2`).
 		WithArgs(timezone.StartOfDay(day), timezone.StartOfDay(day).AddDate(0, 0, 1)).
-		WillReturnRows(sqlmock.NewRows([]string{"local_cost", "usage_count"}).AddRow(52.2, 7))
+		WillReturnRows(sqlmock.NewRows([]string{"local_cost", "subscription_real_cost", "usage_count"}).AddRow(52.2, 11.4, 7))
 
-	localCost, ok, err := repo.ListLocalCostsForDay(context.Background(), day)
+	costSummary, err := repo.GetLocalCostSummaryForDay(context.Background(), day)
 
 	require.NoError(t, err)
-	require.True(t, ok)
-	require.Equal(t, 52.2, localCost)
+	require.True(t, costSummary.HasUsage)
+	require.Equal(t, 52.2, costSummary.LocalCost)
+	require.Equal(t, 11.4, costSummary.SubscriptionRealCost)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

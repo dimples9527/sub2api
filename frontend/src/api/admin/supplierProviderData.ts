@@ -148,8 +148,10 @@ export interface SupplierProviderAccount {
   supplier_estimated_days?: number | null
   /** 上游该 key 当日实际扣费；取不到时省略（不是 0）。 */
   upstream_cost?: number
-  /** 本地该账号当日实际扣费；未匹配本地账号时省略。 */
+  /** 本地该账号当日成本（订阅套餐按实付金额 / 套餐额度折算）；未匹配本地账号时省略。 */
   local_cost?: number
+  /** 当日订阅套餐折算后的真实成本；仅统计订阅扣费，未匹配本地账号时省略。 */
+  subscription_real_cost?: number
 }
 
 export interface SupplierProviderGroup {

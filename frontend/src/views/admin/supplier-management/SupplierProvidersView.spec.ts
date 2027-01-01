@@ -340,8 +340,8 @@ describe('SupplierProvidersView payload normalization', () => {
     })
     providerViewMocks.getBalanceSummary.mockResolvedValue({
       latest_date: '2026-08-14',
-      today: { date: '2026-08-14', balance: 170, local_cost: 52.2, upstream_cost: 72.5 },
-      previous: { date: '2026-08-13', balance: 140, local_cost: 48, upstream_cost: 58 },
+      today: { date: '2026-08-14', balance: 170, local_cost: 52.2, subscription_real_cost: 12.3, upstream_cost: 72.5 },
+      previous: { date: '2026-08-13', balance: 140, local_cost: 48, subscription_real_cost: 10, upstream_cost: 58 },
       history: { first_date: '2026-08-01', days: 14, total_balance: 2400, total_cost: 620 },
     })
     providerViewMocks.listAccountCostAttribution.mockResolvedValue({
@@ -1497,6 +1497,10 @@ describe('SupplierProvidersView payload normalization', () => {
     expect(wrapper.get('[data-test="supplier-cost-today"]').text()).toContain('今日总成本')
     // 今日总成本取本地成本（用户扣费口径，与成本分析弹窗一致），不是 daily_stats 的生效成本。
     expect(wrapper.get('[data-test="supplier-cost-today"]').text()).toContain('52.2')
+    // 订阅真实成本单独展示：仅统计订阅套餐折算后的金额，不混入总成本。
+    const subscriptionCard = wrapper.get('[data-test="supplier-subscription-cost-today"]')
+    expect(subscriptionCard.text()).toContain('今日订阅真实成本')
+    expect(subscriptionCard.text()).toContain('12.3')
     // 上游原始成本与本地成本是两个口径，卡上必须各显各的数（都取 today 的对应字段）
     expect(wrapper.get('[data-test="supplier-cost-upstream-today"]').text()).toContain('今日上游总成本')
     expect(wrapper.get('[data-test="supplier-cost-upstream-today"]').text()).toContain('72.5')
@@ -1521,8 +1525,8 @@ describe('SupplierProvidersView payload normalization', () => {
   it('marks today profit as gain when local cost exceeds upstream cost', async () => {
     providerViewMocks.getBalanceSummary.mockResolvedValue({
       latest_date: '2026-08-14',
-      today: { date: '2026-08-14', balance: 170, local_cost: 90, upstream_cost: 72.5 },
-      previous: { date: '2026-08-13', balance: 140, local_cost: 48, upstream_cost: 58 },
+      today: { date: '2026-08-14', balance: 170, local_cost: 90, subscription_real_cost: 0, upstream_cost: 72.5 },
+      previous: { date: '2026-08-13', balance: 140, local_cost: 48, subscription_real_cost: 10, upstream_cost: 58 },
       history: { first_date: '2026-08-01', days: 14, total_balance: 2400, total_cost: 620 },
     })
     const wrapper = await mountSupplierProviders()

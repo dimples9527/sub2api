@@ -348,6 +348,7 @@ const testAccounts = [
     rate_multiplier: 1.23456,
     upstream_cost: 3.865305,
     local_cost: 0,
+    subscription_real_cost: 1.5,
     binding_groups: [
       {
         id: 201,
@@ -941,6 +942,8 @@ describe('supplier local data views component usage', () => {
     // 只有账号 0 有成本数据（本地 0 / 上游 3.865305），其余账号取不到、不计入。
     expect(summary.text()).toContain('今日总成本')
     expect(summary.text()).toContain('¥0.00')
+    expect(summary.text()).toContain('今日订阅真实成本')
+    expect(summary.text()).toContain('¥1.50')
     expect(summary.text()).toContain('今日上游总成本')
     expect(summary.text()).toContain('¥3.87')
     // 收益 = 本地 − 上游：0 − 3.865305 ⇒ -¥3.87，与收益列口径一致。
@@ -969,7 +972,7 @@ describe('supplier local data views component usage', () => {
     await flushPromises()
 
     const summary = wrapper.get('[data-test="supplier-account-cost-summary"]')
-    expect(summary.findAll('b').map(node => node.text())).toEqual(['—', '—', '—'])
+    expect(summary.findAll('b').map(node => node.text())).toEqual(['—', '—', '—', '—'])
     expect(summary.text()).not.toContain('¥3.87')
 
     wrapper.unmount()
@@ -992,7 +995,7 @@ describe('supplier local data views component usage', () => {
 
   it('shows dash instead of zero when no account has cost data', async () => {
     supplierAccountMocks.listAccounts.mockResolvedValue({
-      items: [{ ...testAccounts[0], upstream_cost: undefined, local_cost: undefined }],
+      items: [{ ...testAccounts[0], upstream_cost: undefined, local_cost: undefined, subscription_real_cost: undefined }],
       total: 1,
       page: 1,
       page_size: 100,
@@ -1001,7 +1004,7 @@ describe('supplier local data views component usage', () => {
 
     const summary = wrapper.get('[data-test="supplier-account-cost-summary"]')
     const dashes = summary.findAll('b').filter(node => node.text() === '—')
-    expect(dashes.length).toBe(3)
+    expect(dashes.length).toBe(4)
     expect(summary.text()).not.toContain('¥0.00')
 
     wrapper.unmount()

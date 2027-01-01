@@ -114,8 +114,17 @@
             >
             <span class="sp-balance-summary-label">今日总成本</span>
             <strong class="sp-balance-summary-value">{{ currency(balanceSummary.today.local_cost) }}</strong>
-            <small class="sp-balance-summary-foot">最近统计日 {{ balanceSummary.today.date || '—' }} · 本地成本（用户扣费口径，同成本分析弹窗）</small>
+            <small class="sp-balance-summary-foot">最近统计日 {{ balanceSummary.today.date || '—' }} · 本地成本（用户扣费口径，订阅套餐按实付/额度比例折算，同成本分析弹窗）</small>
           </button>
+          <div
+              class="sp-balance-summary-card subscription-cost"
+              data-test="supplier-subscription-cost-today"
+              title="仅统计订阅套餐扣费，按实付金额 ÷ 套餐额度折算后的真实成本；不含余额扣费"
+            >
+            <span class="sp-balance-summary-label">今日订阅真实成本</span>
+            <strong class="sp-balance-summary-value">{{ currency(balanceSummary.today.subscription_real_cost) }}</strong>
+            <small class="sp-balance-summary-foot">最近统计日 {{ balanceSummary.today.date || '—' }} · 仅订阅套餐，按实付/额度比例折算</small>
+          </div>
           <!-- 与「今日总成本」并列而不是替代：前者是本地用户扣费口径的成本，
                这张是上游自己记的原始成本，两者不等时说明上游口径偏差或本地定价差异。 -->
           <button
@@ -1918,7 +1927,7 @@ async function buildCostDetail(previous: boolean, upstreamOnly: boolean) {
   } else {
     const titlePrefix = previous ? '历史总成本' : '今日总成本'
     summaryDetail.title = `${titlePrefix}明细`
-    summaryDetail.subtitle = `统计日期 ${date}，按供应商本地成本（用户扣费口径）从高到低排列`
+    summaryDetail.subtitle = `统计日期 ${date}，按供应商本地成本（用户扣费口径，订阅套餐按实付/额度比例折算）从高到低排列`
     summaryDetail.stats = [
       { label: previous ? '历史总成本' : '今日总成本', value: currency(previous ? numericValue(summary?.previous?.local_cost) : numericValue(summary?.today?.local_cost)) },
       { label: '上游成本合计', value: currency(total('upstream_cost')) },
@@ -1933,7 +1942,7 @@ async function buildCostDetail(previous: boolean, upstreamOnly: boolean) {
       { key: 'calculated_cost', label: '计算成本', class: 'text-right tabular-col' },
     ]
     summaryDetail.emptyText = '当前日期没有供应商成本数据'
-    summaryDetail.note = '本地成本取用户扣费口径（与成本分析弹窗一致）；上游成本与生效成本为供应商成本核算结果。'
+    summaryDetail.note = '本地成本取用户扣费口径（订阅套餐按实付/额度比例折算，与成本分析弹窗一致）；上游成本与生效成本为供应商成本核算结果。'
   }
   summaryDetail.rows = rows
 }
@@ -2001,7 +2010,7 @@ async function openProfitDetail() {
         }
       })
     profitDetail.emptyText = '当前日期没有供应商收益数据'
-    profitDetail.note = '收益 = 本地成本（用户扣费口径）− 上游成本；正数为盈利，负数为倒亏。'
+    profitDetail.note = '收益 = 本地成本（用户扣费口径，订阅套餐按实付/额度比例折算）− 上游成本；正数为盈利，负数为倒亏。'
     const trendPoints = Array.isArray(trend?.points) ? trend.points : []
     const hasHistoryData = trendPoints.some(point =>
       numericValue(point.local_cost) > 0 || numericValue(point.upstream_cost) > 0)
@@ -4852,7 +4861,7 @@ function errorMessage(err: unknown, fallback: string): string {
 
 .sp-balance-summary-grid {
   display: grid;
-  grid-template-columns: repeat(11, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 0.45rem;
 }
 
@@ -4905,6 +4914,7 @@ function errorMessage(err: unknown, fallback: string): string {
 
 .sp-balance-summary-card.balance { --sp-card-accent: var(--sp-green, #16a34a); }
 .sp-balance-summary-card.cost { --sp-card-accent: var(--sp-amber, #d97706); }
+.sp-balance-summary-card.subscription-cost { --sp-card-accent: var(--sp-violet, #7c3aed); }
 .sp-balance-summary-card.upstream-cost { --sp-card-accent: var(--sp-orange, #ea580c); }
 .sp-balance-summary-card.profit { --sp-card-accent: var(--sp-blue, #3b82f6); }
 .sp-balance-summary-card.profit.is-profit { --sp-card-accent: var(--sp-green, #16a34a); }

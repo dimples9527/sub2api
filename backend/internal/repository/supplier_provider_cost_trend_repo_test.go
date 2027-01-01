@@ -35,7 +35,7 @@ ORDER BY d.stat_date`)).
 			AddRow("2026-07-29", 7, 7, ""))
 
 	// 汇总口径（providerID == 0）直接取全站扣费，不再按供应商账号匹配。
-	mock.ExpectQuery(`(?s)SELECT TO_CHAR\(ul\.created_at AT TIME ZONE \$3, 'YYYY-MM-DD'\) AS date,\s+COALESCE\(SUM\(ul\.actual_cost\), 0\) AS local_cost\s+FROM usage_logs ul\s+WHERE ul\.created_at >= \$1`).
+	mock.ExpectQuery(`(?s)SELECT TO_CHAR\(ul\.created_at AT TIME ZONE \$3, 'YYYY-MM-DD'\) AS date,\s+COALESCE\(SUM\(CASE WHEN ul\.billing_type = 1 THEN ul\.actual_cost \* COALESCE\(scf\.cost_factor, 1\) ELSE ul\.actual_cost END\), 0\) AS local_cost\s+FROM usage_logs ul\s+LEFT JOIN supplier_subscription_cost_factors scf ON scf\.subscription_id = ul\.subscription_id\s+WHERE ul\.created_at >= \$1`).
 		WithArgs(start, end, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"date", "local_cost"}).
 			AddRow("2026-07-28", 10.0).
@@ -84,7 +84,7 @@ func TestSupplierProviderRepositoryListCostTrendsFiltersByProvider(t *testing.T)
 		WillReturnRows(sqlmock.NewRows([]string{"date", "upstream_cost", "effective_cost", "cost_warning"}).
 			AddRow("2026-07-28", 3.5, 3.5, ""))
 
-	mock.ExpectQuery(`(?s)matched_accounts.*SUM\(ul\.actual_cost\)`).
+	mock.ExpectQuery(`(?s)matched_accounts.*SUM\(CASE WHEN ul\.billing_type = 1 THEN ul\.actual_cost \* COALESCE\(scf\.cost_factor, 1\) ELSE ul\.actual_cost END\)`).
 		WithArgs(start, end, sqlmock.AnyArg(), providerID).
 		WillReturnRows(sqlmock.NewRows([]string{"date", "local_cost"}).
 			AddRow("2026-07-28", 2.0))
@@ -183,7 +183,7 @@ func TestSupplierProviderRepositoryListCostBreakdownsAggregatesByProvider(t *tes
 	start := time.Date(2026, 7, 28, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC)
 
-	mock.ExpectQuery(`(?s)WITH provider_account_matches.*SUM\(ul\.actual_cost\).*SUM\(r\.calculated_cost\)`).
+	mock.ExpectQuery(`(?s)WITH provider_account_matches.*SUM\(CASE WHEN ul\.billing_type = 1 THEN ul\.actual_cost \* COALESCE\(scf\.cost_factor, 1\) ELSE ul\.actual_cost END\).*SUM\(r\.calculated_cost\)`).
 		WithArgs(start, end).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider_type", "upstream_cost", "calculated_cost", "local_cost", "effective_cost", "cost_warning"}).
 			AddRow(int64(7), "主供应商", "sub2api", 42.5, 17.25, 30.0, 17.25, "上游成本 42.50 与计算成本 17.25 偏差 59%，生效成本已取计算成本").

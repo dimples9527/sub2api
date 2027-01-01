@@ -173,6 +173,8 @@ ORDER BY d.stat_date`
 
 	// 本地成本取使用记录的用户扣费：它带着请求时的分组倍率快照，
 	// 而账号成本口径依赖 accounts.rate_multiplier，未配置时会退化成官方原价。
+	// 订阅套餐的 actual_cost 是额度消耗（存在套餐额度放大），需按「实付金额 / 套餐额度」
+	// 折算为真实充值金额（见 supplierLocalCostSQL），避免本地成本被额度放大倍率虚增。
 	//
 	// 汇总口径（providerID == 0）直接取全站扣费，不按供应商账号回溯匹配：
 	// 匹配依赖 supplier_provider_accounts 的「当前」快照（账号名归一化后唯一相等），
@@ -180,9 +182,11 @@ ORDER BY d.stat_date`
 	// 实测全站扣费与匹配口径的差额 < 0.5%，直接取全量更稳。
 	// 指定供应商时无法回避归属问题，仍按账号唯一匹配拆分。
 	localQuery := `
+WITH ` + supplierSubscriptionCostFactorsCTE + `
 SELECT TO_CHAR(ul.created_at AT TIME ZONE $3, 'YYYY-MM-DD') AS date,
-       COALESCE(SUM(ul.actual_cost), 0) AS local_cost
+       COALESCE(SUM(` + supplierLocalCostSQL("ul") + `), 0) AS local_cost
 FROM usage_logs ul
+LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = ul.subscription_id
 WHERE ul.created_at >= $1
   AND ul.created_at < $2
 GROUP BY 1
@@ -204,10 +208,12 @@ WITH matched_accounts AS (
     AND p.id = $4
   GROUP BY local_account.id
   HAVING COUNT(*) = 1
-)
+),
+` + supplierSubscriptionCostFactorsCTE + `
 SELECT TO_CHAR(ul.created_at AT TIME ZONE $3, 'YYYY-MM-DD') AS date,
-       COALESCE(SUM(ul.actual_cost), 0) AS local_cost
+       COALESCE(SUM(` + supplierLocalCostSQL("ul") + `), 0) AS local_cost
 FROM usage_logs ul
+LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = ul.subscription_id
 JOIN matched_accounts matched ON matched.local_account_id = ul.account_id
 WHERE ul.created_at >= $1
   AND ul.created_at < $2
@@ -312,6 +318,7 @@ unique_account_matches AS (
   GROUP BY local_account_id
   HAVING COUNT(*) = 1
 ),
+` + supplierSubscriptionCostFactorsCTE + `,
 upstream_costs AS (
   SELECT d.provider_id,
          COALESCE(SUM(COALESCE(d.raw_upstream_cost, d.today_cost)), 0) AS upstream_cost,
@@ -325,10 +332,12 @@ upstream_costs AS (
 local_costs AS (
   -- 本地成本取使用记录的用户扣费：它带着请求时的分组倍率快照，
   -- 而账号成本口径依赖 accounts.rate_multiplier，未配置时会退化成官方原价。
+  -- 订阅套餐额度按「实付金额 / 套餐额度」折算为真实充值金额（见 supplierLocalCostSQL）。
   SELECT matches.provider_id,
-         COALESCE(SUM(ul.actual_cost), 0) AS local_cost
+         COALESCE(SUM(` + supplierLocalCostSQL("ul") + `), 0) AS local_cost
   FROM unique_account_matches matches
   JOIN usage_logs ul ON ul.account_id = matches.local_account_id
+  LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = ul.subscription_id
   WHERE ul.created_at >= $1
     AND ul.created_at < $2
   GROUP BY matches.provider_id
@@ -425,28 +434,36 @@ ORDER BY d.stat_date`)
 	return days, nil
 }
 
-// ListLocalCostsForDay 汇总指定统计日全站的用户扣费（usage_logs.actual_cost）。
+// GetLocalCostSummaryForDay 汇总指定统计日全站的本地成本与订阅真实成本
+// （订阅套餐按「实付金额 / 套餐额度」折算真实金额，见 supplierLocalCostSQL）。
 // 为什么不再按供应商账号唯一匹配：匹配依赖 supplier_provider_accounts 的「当前」快照，
 // 账号增删改名都会让同一段历史算出不同的数；汇总口径不需要归属，直接取全量。
 // 实测全站扣费与匹配口径的差额 < 0.5%。
 // 自然日窗口按应用时区划分，与成本分析弹窗按 timezone.Name() 汇总的口径对齐。
-// ok=false 表示当天没有任何用量记录。
-func (r *supplierProviderRepository) ListLocalCostsForDay(ctx context.Context, day time.Time) (float64, bool, error) {
+// HasUsage=false 表示当天没有任何用量记录。
+func (r *supplierProviderRepository) GetLocalCostSummaryForDay(ctx context.Context, day time.Time) (service.SupplierProviderLocalCostSummary, error) {
 	start := timezone.StartOfDay(day)
 	end := start.AddDate(0, 0, 1)
 
-	var localCost float64
+	var localCost, subscriptionRealCost float64
 	var usageCount int
 	err := r.db.QueryRowContext(ctx, `
-SELECT COALESCE(SUM(actual_cost), 0) AS local_cost,
+WITH `+supplierSubscriptionCostFactorsCTE+`
+SELECT COALESCE(SUM(`+supplierLocalCostSQL("usage_logs")+`), 0) AS local_cost,
+       COALESCE(SUM(`+supplierSubscriptionRealCostSQL("usage_logs")+`), 0) AS subscription_real_cost,
        COUNT(*) AS usage_count
 FROM usage_logs
+LEFT JOIN supplier_subscription_cost_factors scf ON scf.subscription_id = usage_logs.subscription_id
 WHERE created_at >= $1
-  AND created_at < $2`, start, end).Scan(&localCost, &usageCount)
+  AND created_at < $2`, start, end).Scan(&localCost, &subscriptionRealCost, &usageCount)
 	if err != nil {
-		return 0, false, fmt.Errorf("query supplier local costs for day: %w", err)
+		return service.SupplierProviderLocalCostSummary{}, fmt.Errorf("query supplier local costs for day: %w", err)
 	}
-	return localCost, usageCount > 0, nil
+	return service.SupplierProviderLocalCostSummary{
+		LocalCost:            localCost,
+		SubscriptionRealCost: subscriptionRealCost,
+		HasUsage:             usageCount > 0,
+	}, nil
 }
 
 // ListBalanceCosts returns balance difference costs per day per provider for the date range.
