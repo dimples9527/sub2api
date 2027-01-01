@@ -125,6 +125,21 @@ func MonthlyUsageUsd(v float64) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldEQ(FieldMonthlyUsageUsd, v))
 }
 
+// DailyCarryUsd applies equality check predicate on the "daily_carry_usd" field. It's identical to DailyCarryUsdEQ.
+func DailyCarryUsd(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldEQ(FieldDailyCarryUsd, v))
+}
+
+// WeeklyCarryUsd applies equality check predicate on the "weekly_carry_usd" field. It's identical to WeeklyCarryUsdEQ.
+func WeeklyCarryUsd(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldEQ(FieldWeeklyCarryUsd, v))
+}
+
+// MonthlyCarryUsd applies equality check predicate on the "monthly_carry_usd" field. It's identical to MonthlyCarryUsdEQ.
+func MonthlyCarryUsd(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldEQ(FieldMonthlyCarryUsd, v))
+}
+
 // AssignedBy applies equality check predicate on the "assigned_by" field. It's identical to AssignedByEQ.
 func AssignedBy(v int64) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldEQ(FieldAssignedBy, v))
@@ -723,6 +738,126 @@ func MonthlyUsageUsdLT(v float64) predicate.UserSubscription {
 // MonthlyUsageUsdLTE applies the LTE predicate on the "monthly_usage_usd" field.
 func MonthlyUsageUsdLTE(v float64) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldLTE(FieldMonthlyUsageUsd, v))
+}
+
+// DailyCarryUsdEQ applies the EQ predicate on the "daily_carry_usd" field.
+func DailyCarryUsdEQ(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldEQ(FieldDailyCarryUsd, v))
+}
+
+// DailyCarryUsdNEQ applies the NEQ predicate on the "daily_carry_usd" field.
+func DailyCarryUsdNEQ(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNEQ(FieldDailyCarryUsd, v))
+}
+
+// DailyCarryUsdIn applies the In predicate on the "daily_carry_usd" field.
+func DailyCarryUsdIn(vs ...float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldIn(FieldDailyCarryUsd, vs...))
+}
+
+// DailyCarryUsdNotIn applies the NotIn predicate on the "daily_carry_usd" field.
+func DailyCarryUsdNotIn(vs ...float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNotIn(FieldDailyCarryUsd, vs...))
+}
+
+// DailyCarryUsdGT applies the GT predicate on the "daily_carry_usd" field.
+func DailyCarryUsdGT(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldGT(FieldDailyCarryUsd, v))
+}
+
+// DailyCarryUsdGTE applies the GTE predicate on the "daily_carry_usd" field.
+func DailyCarryUsdGTE(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldGTE(FieldDailyCarryUsd, v))
+}
+
+// DailyCarryUsdLT applies the LT predicate on the "daily_carry_usd" field.
+func DailyCarryUsdLT(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldLT(FieldDailyCarryUsd, v))
+}
+
+// DailyCarryUsdLTE applies the LTE predicate on the "daily_carry_usd" field.
+func DailyCarryUsdLTE(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldLTE(FieldDailyCarryUsd, v))
+}
+
+// WeeklyCarryUsdEQ applies the EQ predicate on the "weekly_carry_usd" field.
+func WeeklyCarryUsdEQ(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldEQ(FieldWeeklyCarryUsd, v))
+}
+
+// WeeklyCarryUsdNEQ applies the NEQ predicate on the "weekly_carry_usd" field.
+func WeeklyCarryUsdNEQ(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNEQ(FieldWeeklyCarryUsd, v))
+}
+
+// WeeklyCarryUsdIn applies the In predicate on the "weekly_carry_usd" field.
+func WeeklyCarryUsdIn(vs ...float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldIn(FieldWeeklyCarryUsd, vs...))
+}
+
+// WeeklyCarryUsdNotIn applies the NotIn predicate on the "weekly_carry_usd" field.
+func WeeklyCarryUsdNotIn(vs ...float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNotIn(FieldWeeklyCarryUsd, vs...))
+}
+
+// WeeklyCarryUsdGT applies the GT predicate on the "weekly_carry_usd" field.
+func WeeklyCarryUsdGT(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldGT(FieldWeeklyCarryUsd, v))
+}
+
+// WeeklyCarryUsdGTE applies the GTE predicate on the "weekly_carry_usd" field.
+func WeeklyCarryUsdGTE(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldGTE(FieldWeeklyCarryUsd, v))
+}
+
+// WeeklyCarryUsdLT applies the LT predicate on the "weekly_carry_usd" field.
+func WeeklyCarryUsdLT(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldLT(FieldWeeklyCarryUsd, v))
+}
+
+// WeeklyCarryUsdLTE applies the LTE predicate on the "weekly_carry_usd" field.
+func WeeklyCarryUsdLTE(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldLTE(FieldWeeklyCarryUsd, v))
+}
+
+// MonthlyCarryUsdEQ applies the EQ predicate on the "monthly_carry_usd" field.
+func MonthlyCarryUsdEQ(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldEQ(FieldMonthlyCarryUsd, v))
+}
+
+// MonthlyCarryUsdNEQ applies the NEQ predicate on the "monthly_carry_usd" field.
+func MonthlyCarryUsdNEQ(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNEQ(FieldMonthlyCarryUsd, v))
+}
+
+// MonthlyCarryUsdIn applies the In predicate on the "monthly_carry_usd" field.
+func MonthlyCarryUsdIn(vs ...float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldIn(FieldMonthlyCarryUsd, vs...))
+}
+
+// MonthlyCarryUsdNotIn applies the NotIn predicate on the "monthly_carry_usd" field.
+func MonthlyCarryUsdNotIn(vs ...float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNotIn(FieldMonthlyCarryUsd, vs...))
+}
+
+// MonthlyCarryUsdGT applies the GT predicate on the "monthly_carry_usd" field.
+func MonthlyCarryUsdGT(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldGT(FieldMonthlyCarryUsd, v))
+}
+
+// MonthlyCarryUsdGTE applies the GTE predicate on the "monthly_carry_usd" field.
+func MonthlyCarryUsdGTE(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldGTE(FieldMonthlyCarryUsd, v))
+}
+
+// MonthlyCarryUsdLT applies the LT predicate on the "monthly_carry_usd" field.
+func MonthlyCarryUsdLT(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldLT(FieldMonthlyCarryUsd, v))
+}
+
+// MonthlyCarryUsdLTE applies the LTE predicate on the "monthly_carry_usd" field.
+func MonthlyCarryUsdLTE(v float64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldLTE(FieldMonthlyCarryUsd, v))
 }
 
 // AssignedByEQ applies the EQ predicate on the "assigned_by" field.

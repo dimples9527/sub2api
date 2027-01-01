@@ -25,6 +25,12 @@ type UserSubscription struct {
 	WeeklyUsageUSD  float64
 	MonthlyUsageUSD float64
 
+	// 续购结转余额：有效上限 = 分组限额 + carry。
+	// 主额度窗口的 carry 持续到订阅到期；短周期窗口在窗口重置时清零。
+	DailyCarryUSD   float64
+	WeeklyCarryUSD  float64
+	MonthlyCarryUSD float64
+
 	AssignedBy *int64
 	AssignedAt time.Time
 	Notes      string
@@ -183,6 +189,11 @@ func (s *UserSubscription) DailyResetTime() *time.Time {
 		t := s.ExpiresAt
 		return &t
 	}
+	// 落地为余额池的日窗口（window_start 不早于到期时间）：不再按日历日刷新，额度用完为止。
+	if !s.DailyWindowStart.Before(s.ExpiresAt) {
+		t := s.ExpiresAt
+		return &t
+	}
 	// 日窗口按日历日对齐：下次刷新固定在窗口起点所在日的次日 0 点。
 	t := timezone.StartOfDay(*s.DailyWindowStart).AddDate(0, 0, 1)
 	return &t
@@ -208,21 +219,21 @@ func (s *UserSubscription) CheckDailyLimit(group *Group, additionalCost float64)
 	if !group.HasDailyLimit() {
 		return true
 	}
-	return s.DailyUsageUSD+additionalCost <= *group.DailyLimitUSD
+	return s.DailyUsageUSD+additionalCost <= *group.DailyLimitUSD+s.DailyCarryUSD
 }
 
 func (s *UserSubscription) CheckWeeklyLimit(group *Group, additionalCost float64) bool {
 	if !group.HasWeeklyLimit() {
 		return true
 	}
-	return s.WeeklyUsageUSD+additionalCost <= *group.WeeklyLimitUSD
+	return s.WeeklyUsageUSD+additionalCost <= *group.WeeklyLimitUSD+s.WeeklyCarryUSD
 }
 
 func (s *UserSubscription) CheckMonthlyLimit(group *Group, additionalCost float64) bool {
 	if !group.HasMonthlyLimit() {
 		return true
 	}
-	return s.MonthlyUsageUSD+additionalCost <= *group.MonthlyLimitUSD
+	return s.MonthlyUsageUSD+additionalCost <= *group.MonthlyLimitUSD+s.MonthlyCarryUSD
 }
 
 func (s *UserSubscription) CheckAllLimits(group *Group, additionalCost float64) (daily, weekly, monthly bool) {

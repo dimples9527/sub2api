@@ -43,6 +43,12 @@ const (
 	FieldWeeklyUsageUsd = "weekly_usage_usd"
 	// FieldMonthlyUsageUsd holds the string denoting the monthly_usage_usd field in the database.
 	FieldMonthlyUsageUsd = "monthly_usage_usd"
+	// FieldDailyCarryUsd holds the string denoting the daily_carry_usd field in the database.
+	FieldDailyCarryUsd = "daily_carry_usd"
+	// FieldWeeklyCarryUsd holds the string denoting the weekly_carry_usd field in the database.
+	FieldWeeklyCarryUsd = "weekly_carry_usd"
+	// FieldMonthlyCarryUsd holds the string denoting the monthly_carry_usd field in the database.
+	FieldMonthlyCarryUsd = "monthly_carry_usd"
 	// FieldAssignedBy holds the string denoting the assigned_by field in the database.
 	FieldAssignedBy = "assigned_by"
 	// FieldAssignedAt holds the string denoting the assigned_at field in the database.
@@ -106,6 +112,9 @@ var Columns = []string{
 	FieldDailyUsageUsd,
 	FieldWeeklyUsageUsd,
 	FieldMonthlyUsageUsd,
+	FieldDailyCarryUsd,
+	FieldWeeklyCarryUsd,
+	FieldMonthlyCarryUsd,
 	FieldAssignedBy,
 	FieldAssignedAt,
 	FieldNotes,
@@ -145,6 +154,12 @@ var (
 	DefaultWeeklyUsageUsd float64
 	// DefaultMonthlyUsageUsd holds the default value on creation for the "monthly_usage_usd" field.
 	DefaultMonthlyUsageUsd float64
+	// DefaultDailyCarryUsd holds the default value on creation for the "daily_carry_usd" field.
+	DefaultDailyCarryUsd float64
+	// DefaultWeeklyCarryUsd holds the default value on creation for the "weekly_carry_usd" field.
+	DefaultWeeklyCarryUsd float64
+	// DefaultMonthlyCarryUsd holds the default value on creation for the "monthly_carry_usd" field.
+	DefaultMonthlyCarryUsd float64
 	// DefaultAssignedAt holds the default value on creation for the "assigned_at" field.
 	DefaultAssignedAt func() time.Time
 )
@@ -225,6 +240,21 @@ func ByWeeklyUsageUsd(opts ...sql.OrderTermOption) OrderOption {
 // ByMonthlyUsageUsd orders the results by the monthly_usage_usd field.
 func ByMonthlyUsageUsd(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMonthlyUsageUsd, opts...).ToFunc()
+}
+
+// ByDailyCarryUsd orders the results by the daily_carry_usd field.
+func ByDailyCarryUsd(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDailyCarryUsd, opts...).ToFunc()
+}
+
+// ByWeeklyCarryUsd orders the results by the weekly_carry_usd field.
+func ByWeeklyCarryUsd(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldWeeklyCarryUsd, opts...).ToFunc()
+}
+
+// ByMonthlyCarryUsd orders the results by the monthly_carry_usd field.
+func ByMonthlyCarryUsd(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMonthlyCarryUsd, opts...).ToFunc()
 }
 
 // ByAssignedBy orders the results by the assigned_by field.

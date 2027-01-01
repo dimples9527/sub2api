@@ -46,6 +46,9 @@ type subscriptionCacheData struct {
 	DailyUsage   float64
 	WeeklyUsage  float64
 	MonthlyUsage float64
+	DailyCarry   float64
+	WeeklyCarry  float64
+	MonthlyCarry float64
 	Version      int64
 }
 
@@ -448,6 +451,9 @@ func (s *BillingCacheService) convertFromPortsData(data *SubscriptionCacheData) 
 		DailyUsage:   data.DailyUsage,
 		WeeklyUsage:  data.WeeklyUsage,
 		MonthlyUsage: data.MonthlyUsage,
+		DailyCarry:   data.DailyCarry,
+		WeeklyCarry:  data.WeeklyCarry,
+		MonthlyCarry: data.MonthlyCarry,
 		Version:      data.Version,
 	}
 }
@@ -459,6 +465,9 @@ func (s *BillingCacheService) convertToPortsData(data *subscriptionCacheData) *S
 		DailyUsage:   data.DailyUsage,
 		WeeklyUsage:  data.WeeklyUsage,
 		MonthlyUsage: data.MonthlyUsage,
+		DailyCarry:   data.DailyCarry,
+		WeeklyCarry:  data.WeeklyCarry,
+		MonthlyCarry: data.MonthlyCarry,
 		Version:      data.Version,
 	}
 }
@@ -476,6 +485,9 @@ func (s *BillingCacheService) getSubscriptionFromDB(ctx context.Context, userID,
 		DailyUsage:   sub.DailyUsageUSD,
 		WeeklyUsage:  sub.WeeklyUsageUSD,
 		MonthlyUsage: sub.MonthlyUsageUSD,
+		DailyCarry:   sub.DailyCarryUSD,
+		WeeklyCarry:  sub.WeeklyCarryUSD,
+		MonthlyCarry: sub.MonthlyCarryUSD,
 		Version:      sub.UpdatedAt.Unix(),
 	}, nil
 }
@@ -848,13 +860,13 @@ func (s *BillingCacheService) checkFixedChargeSubscription(ctx context.Context, 
 	if err != nil {
 		return ErrBillingServiceUnavailable.WithCause(err)
 	}
-	if group.HasDailyLimit() && subData.DailyUsage+pending > *group.DailyLimitUSD {
+	if group.HasDailyLimit() && subData.DailyUsage+pending > *group.DailyLimitUSD+subData.DailyCarry {
 		return ErrDailyLimitExceeded
 	}
-	if group.HasWeeklyLimit() && subData.WeeklyUsage+pending > *group.WeeklyLimitUSD {
+	if group.HasWeeklyLimit() && subData.WeeklyUsage+pending > *group.WeeklyLimitUSD+subData.WeeklyCarry {
 		return ErrWeeklyLimitExceeded
 	}
-	if group.HasMonthlyLimit() && subData.MonthlyUsage+pending > *group.MonthlyLimitUSD {
+	if group.HasMonthlyLimit() && subData.MonthlyUsage+pending > *group.MonthlyLimitUSD+subData.MonthlyCarry {
 		return ErrMonthlyLimitExceeded
 	}
 	return nil
@@ -1068,15 +1080,15 @@ func (s *BillingCacheService) checkSubscriptionEligibility(ctx context.Context, 
 	}
 
 	// 检查限额（使用传入的Group限额配置）
-	if group.HasDailyLimit() && subData.DailyUsage >= *group.DailyLimitUSD {
+	if group.HasDailyLimit() && subData.DailyUsage >= *group.DailyLimitUSD+subData.DailyCarry {
 		return ErrDailyLimitExceeded
 	}
 
-	if group.HasWeeklyLimit() && subData.WeeklyUsage >= *group.WeeklyLimitUSD {
+	if group.HasWeeklyLimit() && subData.WeeklyUsage >= *group.WeeklyLimitUSD+subData.WeeklyCarry {
 		return ErrWeeklyLimitExceeded
 	}
 
-	if group.HasMonthlyLimit() && subData.MonthlyUsage >= *group.MonthlyLimitUSD {
+	if group.HasMonthlyLimit() && subData.MonthlyUsage >= *group.MonthlyLimitUSD+subData.MonthlyCarry {
 		return ErrMonthlyLimitExceeded
 	}
 

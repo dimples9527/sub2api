@@ -69,6 +69,18 @@ func (UserSubscription) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}).
 			Default(0),
 
+		// 续购结转余额：续购时旧周期未用完的额度累加到新周期可用上限（有效上限 = 限额 + carry）。
+		// 主额度窗口的 carry 直到订阅到期才失效；日/周等短周期节流窗口在窗口重置时清零。
+		field.Float("daily_carry_usd").
+			SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}).
+			Default(0),
+		field.Float("weekly_carry_usd").
+			SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}).
+			Default(0),
+		field.Float("monthly_carry_usd").
+			SchemaType(map[string]string{dialect.Postgres: "decimal(20,10)"}).
+			Default(0),
+
 		field.Int64("assigned_by").
 			Optional().
 			Nillable(),

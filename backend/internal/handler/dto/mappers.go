@@ -934,6 +934,22 @@ func UserSubscriptionFromServiceAdmin(sub *service.UserSubscription) *AdminUserS
 }
 
 func userSubscriptionFromServiceBase(sub *service.UserSubscription) UserSubscription {
+	// 订阅维度展示有效额度上限（限额 + 续购结转余额），让已有页面直接看到正确的剩余额度。
+	group := GroupFromServiceShallow(sub.Group)
+	if group != nil {
+		if group.DailyLimitUSD != nil {
+			v := *group.DailyLimitUSD + sub.DailyCarryUSD
+			group.DailyLimitUSD = &v
+		}
+		if group.WeeklyLimitUSD != nil {
+			v := *group.WeeklyLimitUSD + sub.WeeklyCarryUSD
+			group.WeeklyLimitUSD = &v
+		}
+		if group.MonthlyLimitUSD != nil {
+			v := *group.MonthlyLimitUSD + sub.MonthlyCarryUSD
+			group.MonthlyLimitUSD = &v
+		}
+	}
 	return UserSubscription{
 		ID:                 sub.ID,
 		UserID:             sub.UserID,
@@ -951,7 +967,7 @@ func userSubscriptionFromServiceBase(sub *service.UserSubscription) UserSubscrip
 		UpdatedAt:          sub.UpdatedAt,
 		RevokedAt:          sub.DeletedAt,
 		User:               UserFromServiceShallow(sub.User),
-		Group:              GroupFromServiceShallow(sub.Group),
+		Group:              group,
 	}
 }
 

@@ -155,13 +155,13 @@ func (h *SubscriptionHandler) GetSummary(c *gin.Context) {
 		if sub.Group != nil {
 			item.GroupName = sub.Group.I18n.LocalizeName(c.GetHeader("Accept-Language"), sub.Group.Name)
 			if sub.Group.DailyLimitUSD != nil {
-				item.DailyLimitUSD = *sub.Group.DailyLimitUSD
+				item.DailyLimitUSD = *sub.Group.DailyLimitUSD + sub.DailyCarryUSD
 			}
 			if sub.Group.WeeklyLimitUSD != nil {
-				item.WeeklyLimitUSD = *sub.Group.WeeklyLimitUSD
+				item.WeeklyLimitUSD = *sub.Group.WeeklyLimitUSD + sub.WeeklyCarryUSD
 			}
 			if sub.Group.MonthlyLimitUSD != nil {
-				item.MonthlyLimitUSD = *sub.Group.MonthlyLimitUSD
+				item.MonthlyLimitUSD = *sub.Group.MonthlyLimitUSD + sub.MonthlyCarryUSD
 			}
 		}
 

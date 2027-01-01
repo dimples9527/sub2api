@@ -336,25 +336,30 @@ func (s *SubscriptionService) updateExistingSubscriptionTerm(
 			return nil
 		}
 
-		// 更新过期时间
-		if err := s.userSubRepo.ExtendExpiry(txCtx, existingSub.ID, newExpiresAt); err != nil {
-			return fmt.Errorf("extend subscription: %w", err)
-		}
-
-		// 如果订阅被暂停，恢复为 active 状态
-		if existingSub.Status != SubscriptionStatusActive {
-			if err := s.userSubRepo.UpdateStatus(txCtx, existingSub.ID, SubscriptionStatusActive); err != nil {
-				return fmt.Errorf("update subscription status: %w", err)
+		// 未到期续购：保留剩余时长并顺延到期时间；若分组配置了额度窗口，则把旧周期
+		// 未用完的剩余额度结转进新周期（有效上限 = 限额 + carry），并立即重置用量使新购
+		// 额度马上可用。主额度窗口（周期不短于新购时长的最长窗口）落入余额池，不再按周期
+		// 刷新；其余短周期窗口保持原刷新节奏，当前剩余结转后随下一次窗口刷新归零。
+		updated := *existingSub
+		updated.ExpiresAt = newExpiresAt
+		if s.groupRepo != nil {
+			group, gerr := s.groupRepo.GetByID(txCtx, existingSub.GroupID)
+			if gerr != nil {
+				return fmt.Errorf("load subscription group for renewal: %w", gerr)
+			}
+			if group != nil && groupHasAnyQuotaWindow(group) {
+				applyRenewalQuotaCarry(&updated, group, validityDays)
 			}
 		}
-
-		// 追加备注
+		if updated.Status != SubscriptionStatusActive {
+			updated.Status = SubscriptionStatusActive
+		}
 		if notes != "" {
-			if err := s.userSubRepo.UpdateNotes(txCtx, existingSub.ID, appendSubscriptionNotes(existingSub.Notes, notes)); err != nil {
-				return fmt.Errorf("update subscription notes: %w", err)
-			}
+			updated.Notes = appendSubscriptionNotes(existingSub.Notes, notes)
 		}
-
+		if err := s.userSubRepo.Update(txCtx, &updated); err != nil {
+			return fmt.Errorf("extend subscription with quota carry: %w", err)
+		}
 		return nil
 	})
 }
@@ -398,8 +403,82 @@ func renewedSubscriptionTerm(existingSub *UserSubscription, notes string, starts
 	renewed.DailyUsageUSD = 0
 	renewed.WeeklyUsageUSD = 0
 	renewed.MonthlyUsageUSD = 0
+	renewed.DailyCarryUSD = 0
+	renewed.WeeklyCarryUSD = 0
+	renewed.MonthlyCarryUSD = 0
 	renewed.Notes = appendSubscriptionNotes(existingSub.Notes, notes)
 	return &renewed
+}
+
+type quotaWindowKind int
+
+const (
+	quotaWindowNone quotaWindowKind = iota
+	quotaWindowDaily
+	quotaWindowWeekly
+	quotaWindowMonthly
+)
+
+// dominantQuotaWindow 返回分组配置的周期最长额度窗口（月 > 周 > 日）及其周期天数。
+func dominantQuotaWindow(group *Group) (quotaWindowKind, int) {
+	switch {
+	case group.HasMonthlyLimit():
+		return quotaWindowMonthly, 30
+	case group.HasWeeklyLimit():
+		return quotaWindowWeekly, 7
+	case group.HasDailyLimit():
+		return quotaWindowDaily, 1
+	default:
+		return quotaWindowNone, 0
+	}
+}
+
+func groupHasAnyQuotaWindow(group *Group) bool {
+	return group != nil && (group.HasDailyLimit() || group.HasWeeklyLimit() || group.HasMonthlyLimit())
+}
+
+// applyRenewalQuotaCarry 在未过期续购时把旧周期剩余额度结转进新周期。
+//   - 每个已配置窗口：新结转余额 = max(0, 限额 + 旧结转 - 旧用量)，同时清空用量，
+//     使新购后可用上限 = 限额 + 新结转余额 = 旧剩余 + 新套餐限额，买完立即可用。
+//   - 主窗口（最长配置窗口，且新购时长不超过其周期）视为余额池：把窗口起点挪到
+//     “新到期时间 - 周期”，从而在到期前不再触发周期重置，结转额度用完为止。
+//   - 其余短周期窗口保持原刷新节奏，结转部分随下一次窗口重置清零。
+func applyRenewalQuotaCarry(sub *UserSubscription, group *Group, validityDays int) {
+	poolKind, poolPeriodDays := dominantQuotaWindow(group)
+	poolActive := poolKind != quotaWindowNone && validityDays > 0 && validityDays <= poolPeriodDays
+
+	if group.HasDailyLimit() {
+		sub.DailyCarryUSD = remainingQuota(*group.DailyLimitUSD, sub.DailyCarryUSD, sub.DailyUsageUSD)
+		sub.DailyUsageUSD = 0
+		if poolActive && poolKind == quotaWindowDaily {
+			expires := sub.ExpiresAt
+			sub.DailyWindowStart = &expires
+		}
+	}
+	if group.HasWeeklyLimit() {
+		sub.WeeklyCarryUSD = remainingQuota(*group.WeeklyLimitUSD, sub.WeeklyCarryUSD, sub.WeeklyUsageUSD)
+		sub.WeeklyUsageUSD = 0
+		if poolActive && poolKind == quotaWindowWeekly {
+			start := sub.ExpiresAt.Add(-7 * 24 * time.Hour)
+			sub.WeeklyWindowStart = &start
+		}
+	}
+	if group.HasMonthlyLimit() {
+		sub.MonthlyCarryUSD = remainingQuota(*group.MonthlyLimitUSD, sub.MonthlyCarryUSD, sub.MonthlyUsageUSD)
+		sub.MonthlyUsageUSD = 0
+		if poolActive && poolKind == quotaWindowMonthly {
+			start := sub.ExpiresAt.Add(-30 * 24 * time.Hour)
+			sub.MonthlyWindowStart = &start
+		}
+	}
+}
+
+func remainingQuota(limit, carry, usage float64) float64 {
+	remaining := limit + carry - usage
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
 }
 
 func appendSubscriptionNotes(existingNotes, newNotes string) string {
@@ -930,6 +1009,7 @@ func (s *SubscriptionService) CheckAndResetWindows(ctx context.Context, sub *Use
 		}
 		sub.DailyWindowStart = &windowStart
 		sub.DailyUsageUSD = 0
+		sub.DailyCarryUSD = 0
 		needsInvalidateCache = true
 	}
 
@@ -941,6 +1021,7 @@ func (s *SubscriptionService) CheckAndResetWindows(ctx context.Context, sub *Use
 		}
 		sub.WeeklyWindowStart = &windowStart
 		sub.WeeklyUsageUSD = 0
+		sub.WeeklyCarryUSD = 0
 		needsInvalidateCache = true
 	}
 
@@ -952,6 +1033,7 @@ func (s *SubscriptionService) CheckAndResetWindows(ctx context.Context, sub *Use
 		}
 		sub.MonthlyWindowStart = &windowStart
 		sub.MonthlyUsageUSD = 0
+		sub.MonthlyCarryUSD = 0
 		needsInvalidateCache = true
 	}
 
@@ -1050,14 +1132,17 @@ func (s *SubscriptionService) ValidateAndCheckLimits(sub *UserSubscription, grou
 	//    调用方随后同步推进 DB 窗口，并用回读快照重新校验。
 	if sub.canAutomaticallyResetDailyAt(now) {
 		sub.DailyUsageUSD = 0
+		sub.DailyCarryUSD = 0
 		needsMaintenance = true
 	}
 	if sub.canAutomaticallyResetWeeklyAt(now) {
 		sub.WeeklyUsageUSD = 0
+		sub.WeeklyCarryUSD = 0
 		needsMaintenance = true
 	}
 	if sub.canAutomaticallyResetMonthlyAt(now) {
 		sub.MonthlyUsageUSD = 0
+		sub.MonthlyCarryUSD = 0
 		needsMaintenance = true
 	}
 	if !sub.IsWindowActivated() {
@@ -1190,7 +1275,7 @@ func (s *SubscriptionService) calculateProgress(sub *UserSubscription, group *Gr
 
 	// 日进度
 	if group.HasDailyLimit() && sub.DailyWindowStart != nil {
-		limit := *group.DailyLimitUSD
+		limit := *group.DailyLimitUSD + sub.DailyCarryUSD
 		resetsAt := sub.DailyWindowStart.Add(24 * time.Hour)
 		if dailyResetTime := sub.DailyResetTime(); dailyResetTime != nil {
 			resetsAt = *dailyResetTime
@@ -1217,7 +1302,7 @@ func (s *SubscriptionService) calculateProgress(sub *UserSubscription, group *Gr
 
 	// 周进度
 	if group.HasWeeklyLimit() && sub.WeeklyWindowStart != nil {
-		limit := *group.WeeklyLimitUSD
+		limit := *group.WeeklyLimitUSD + sub.WeeklyCarryUSD
 		resetsAt := sub.WeeklyWindowStart.Add(7 * 24 * time.Hour)
 		if weeklyResetTime := sub.WeeklyResetTime(); weeklyResetTime != nil {
 			resetsAt = *weeklyResetTime
@@ -1244,7 +1329,7 @@ func (s *SubscriptionService) calculateProgress(sub *UserSubscription, group *Gr
 
 	// 月进度
 	if group.HasMonthlyLimit() && sub.MonthlyWindowStart != nil {
-		limit := *group.MonthlyLimitUSD
+		limit := *group.MonthlyLimitUSD + sub.MonthlyCarryUSD
 		resetsAt := sub.MonthlyWindowStart.Add(30 * 24 * time.Hour)
 		if monthlyResetTime := sub.MonthlyResetTime(); monthlyResetTime != nil {
 			resetsAt = *monthlyResetTime

@@ -55,6 +55,9 @@ const (
 	subFieldDailyUsage   = "daily_usage"
 	subFieldWeeklyUsage  = "weekly_usage"
 	subFieldMonthlyUsage = "monthly_usage"
+	subFieldDailyCarry   = "daily_carry"
+	subFieldWeeklyCarry  = "weekly_carry"
+	subFieldMonthlyCarry = "monthly_carry"
 	subFieldVersion      = "version"
 )
 
@@ -212,6 +215,18 @@ func (c *billingCache) parseSubscriptionCache(data map[string]string) (*service.
 		result.MonthlyUsage, _ = strconv.ParseFloat(monthlyStr, 64)
 	}
 
+	if dailyStr, ok := data[subFieldDailyCarry]; ok {
+		result.DailyCarry, _ = strconv.ParseFloat(dailyStr, 64)
+	}
+
+	if weeklyStr, ok := data[subFieldWeeklyCarry]; ok {
+		result.WeeklyCarry, _ = strconv.ParseFloat(weeklyStr, 64)
+	}
+
+	if monthlyStr, ok := data[subFieldMonthlyCarry]; ok {
+		result.MonthlyCarry, _ = strconv.ParseFloat(monthlyStr, 64)
+	}
+
 	if versionStr, ok := data[subFieldVersion]; ok {
 		result.Version, _ = strconv.ParseInt(versionStr, 10, 64)
 	}
@@ -232,6 +247,9 @@ func (c *billingCache) SetSubscriptionCache(ctx context.Context, userID, groupID
 		subFieldDailyUsage:   data.DailyUsage,
 		subFieldWeeklyUsage:  data.WeeklyUsage,
 		subFieldMonthlyUsage: data.MonthlyUsage,
+		subFieldDailyCarry:   data.DailyCarry,
+		subFieldWeeklyCarry:  data.WeeklyCarry,
+		subFieldMonthlyCarry: data.MonthlyCarry,
 		subFieldVersion:      data.Version,
 	}
 

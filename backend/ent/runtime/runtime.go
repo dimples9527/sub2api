@@ -2512,8 +2512,20 @@ func init() {
 	usersubscriptionDescMonthlyUsageUsd := usersubscriptionFields[10].Descriptor()
 	// usersubscription.DefaultMonthlyUsageUsd holds the default value on creation for the monthly_usage_usd field.
 	usersubscription.DefaultMonthlyUsageUsd = usersubscriptionDescMonthlyUsageUsd.Default.(float64)
+	// usersubscriptionDescDailyCarryUsd is the schema descriptor for daily_carry_usd field.
+	usersubscriptionDescDailyCarryUsd := usersubscriptionFields[11].Descriptor()
+	// usersubscription.DefaultDailyCarryUsd holds the default value on creation for the daily_carry_usd field.
+	usersubscription.DefaultDailyCarryUsd = usersubscriptionDescDailyCarryUsd.Default.(float64)
+	// usersubscriptionDescWeeklyCarryUsd is the schema descriptor for weekly_carry_usd field.
+	usersubscriptionDescWeeklyCarryUsd := usersubscriptionFields[12].Descriptor()
+	// usersubscription.DefaultWeeklyCarryUsd holds the default value on creation for the weekly_carry_usd field.
+	usersubscription.DefaultWeeklyCarryUsd = usersubscriptionDescWeeklyCarryUsd.Default.(float64)
+	// usersubscriptionDescMonthlyCarryUsd is the schema descriptor for monthly_carry_usd field.
+	usersubscriptionDescMonthlyCarryUsd := usersubscriptionFields[13].Descriptor()
+	// usersubscription.DefaultMonthlyCarryUsd holds the default value on creation for the monthly_carry_usd field.
+	usersubscription.DefaultMonthlyCarryUsd = usersubscriptionDescMonthlyCarryUsd.Default.(float64)
 	// usersubscriptionDescAssignedAt is the schema descriptor for assigned_at field.
-	usersubscriptionDescAssignedAt := usersubscriptionFields[12].Descriptor()
+	usersubscriptionDescAssignedAt := usersubscriptionFields[15].Descriptor()
 	// usersubscription.DefaultAssignedAt holds the default value on creation for the assigned_at field.
 	usersubscription.DefaultAssignedAt = usersubscriptionDescAssignedAt.Default.(func() time.Time)
 }

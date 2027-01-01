@@ -250,6 +250,69 @@ func (_u *UserSubscriptionUpdate) AddMonthlyUsageUsd(v float64) *UserSubscriptio
 	return _u
 }
 
+// SetDailyCarryUsd sets the "daily_carry_usd" field.
+func (_u *UserSubscriptionUpdate) SetDailyCarryUsd(v float64) *UserSubscriptionUpdate {
+	_u.mutation.ResetDailyCarryUsd()
+	_u.mutation.SetDailyCarryUsd(v)
+	return _u
+}
+
+// SetNillableDailyCarryUsd sets the "daily_carry_usd" field if the given value is not nil.
+func (_u *UserSubscriptionUpdate) SetNillableDailyCarryUsd(v *float64) *UserSubscriptionUpdate {
+	if v != nil {
+		_u.SetDailyCarryUsd(*v)
+	}
+	return _u
+}
+
+// AddDailyCarryUsd adds value to the "daily_carry_usd" field.
+func (_u *UserSubscriptionUpdate) AddDailyCarryUsd(v float64) *UserSubscriptionUpdate {
+	_u.mutation.AddDailyCarryUsd(v)
+	return _u
+}
+
+// SetWeeklyCarryUsd sets the "weekly_carry_usd" field.
+func (_u *UserSubscriptionUpdate) SetWeeklyCarryUsd(v float64) *UserSubscriptionUpdate {
+	_u.mutation.ResetWeeklyCarryUsd()
+	_u.mutation.SetWeeklyCarryUsd(v)
+	return _u
+}
+
+// SetNillableWeeklyCarryUsd sets the "weekly_carry_usd" field if the given value is not nil.
+func (_u *UserSubscriptionUpdate) SetNillableWeeklyCarryUsd(v *float64) *UserSubscriptionUpdate {
+	if v != nil {
+		_u.SetWeeklyCarryUsd(*v)
+	}
+	return _u
+}
+
+// AddWeeklyCarryUsd adds value to the "weekly_carry_usd" field.
+func (_u *UserSubscriptionUpdate) AddWeeklyCarryUsd(v float64) *UserSubscriptionUpdate {
+	_u.mutation.AddWeeklyCarryUsd(v)
+	return _u
+}
+
+// SetMonthlyCarryUsd sets the "monthly_carry_usd" field.
+func (_u *UserSubscriptionUpdate) SetMonthlyCarryUsd(v float64) *UserSubscriptionUpdate {
+	_u.mutation.ResetMonthlyCarryUsd()
+	_u.mutation.SetMonthlyCarryUsd(v)
+	return _u
+}
+
+// SetNillableMonthlyCarryUsd sets the "monthly_carry_usd" field if the given value is not nil.
+func (_u *UserSubscriptionUpdate) SetNillableMonthlyCarryUsd(v *float64) *UserSubscriptionUpdate {
+	if v != nil {
+		_u.SetMonthlyCarryUsd(*v)
+	}
+	return _u
+}
+
+// AddMonthlyCarryUsd adds value to the "monthly_carry_usd" field.
+func (_u *UserSubscriptionUpdate) AddMonthlyCarryUsd(v float64) *UserSubscriptionUpdate {
+	_u.mutation.AddMonthlyCarryUsd(v)
+	return _u
+}
+
 // SetAssignedBy sets the "assigned_by" field.
 func (_u *UserSubscriptionUpdate) SetAssignedBy(v int64) *UserSubscriptionUpdate {
 	_u.mutation.SetAssignedBy(v)
@@ -515,6 +578,24 @@ func (_u *UserSubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err e
 	}
 	if value, ok := _u.mutation.AddedMonthlyUsageUsd(); ok {
 		_spec.AddField(usersubscription.FieldMonthlyUsageUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.DailyCarryUsd(); ok {
+		_spec.SetField(usersubscription.FieldDailyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedDailyCarryUsd(); ok {
+		_spec.AddField(usersubscription.FieldDailyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.WeeklyCarryUsd(); ok {
+		_spec.SetField(usersubscription.FieldWeeklyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedWeeklyCarryUsd(); ok {
+		_spec.AddField(usersubscription.FieldWeeklyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.MonthlyCarryUsd(); ok {
+		_spec.SetField(usersubscription.FieldMonthlyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedMonthlyCarryUsd(); ok {
+		_spec.AddField(usersubscription.FieldMonthlyCarryUsd, field.TypeFloat64, value)
 	}
 	if value, ok := _u.mutation.AssignedAt(); ok {
 		_spec.SetField(usersubscription.FieldAssignedAt, field.TypeTime, value)
@@ -896,6 +977,69 @@ func (_u *UserSubscriptionUpdateOne) AddMonthlyUsageUsd(v float64) *UserSubscrip
 	return _u
 }
 
+// SetDailyCarryUsd sets the "daily_carry_usd" field.
+func (_u *UserSubscriptionUpdateOne) SetDailyCarryUsd(v float64) *UserSubscriptionUpdateOne {
+	_u.mutation.ResetDailyCarryUsd()
+	_u.mutation.SetDailyCarryUsd(v)
+	return _u
+}
+
+// SetNillableDailyCarryUsd sets the "daily_carry_usd" field if the given value is not nil.
+func (_u *UserSubscriptionUpdateOne) SetNillableDailyCarryUsd(v *float64) *UserSubscriptionUpdateOne {
+	if v != nil {
+		_u.SetDailyCarryUsd(*v)
+	}
+	return _u
+}
+
+// AddDailyCarryUsd adds value to the "daily_carry_usd" field.
+func (_u *UserSubscriptionUpdateOne) AddDailyCarryUsd(v float64) *UserSubscriptionUpdateOne {
+	_u.mutation.AddDailyCarryUsd(v)
+	return _u
+}
+
+// SetWeeklyCarryUsd sets the "weekly_carry_usd" field.
+func (_u *UserSubscriptionUpdateOne) SetWeeklyCarryUsd(v float64) *UserSubscriptionUpdateOne {
+	_u.mutation.ResetWeeklyCarryUsd()
+	_u.mutation.SetWeeklyCarryUsd(v)
+	return _u
+}
+
+// SetNillableWeeklyCarryUsd sets the "weekly_carry_usd" field if the given value is not nil.
+func (_u *UserSubscriptionUpdateOne) SetNillableWeeklyCarryUsd(v *float64) *UserSubscriptionUpdateOne {
+	if v != nil {
+		_u.SetWeeklyCarryUsd(*v)
+	}
+	return _u
+}
+
+// AddWeeklyCarryUsd adds value to the "weekly_carry_usd" field.
+func (_u *UserSubscriptionUpdateOne) AddWeeklyCarryUsd(v float64) *UserSubscriptionUpdateOne {
+	_u.mutation.AddWeeklyCarryUsd(v)
+	return _u
+}
+
+// SetMonthlyCarryUsd sets the "monthly_carry_usd" field.
+func (_u *UserSubscriptionUpdateOne) SetMonthlyCarryUsd(v float64) *UserSubscriptionUpdateOne {
+	_u.mutation.ResetMonthlyCarryUsd()
+	_u.mutation.SetMonthlyCarryUsd(v)
+	return _u
+}
+
+// SetNillableMonthlyCarryUsd sets the "monthly_carry_usd" field if the given value is not nil.
+func (_u *UserSubscriptionUpdateOne) SetNillableMonthlyCarryUsd(v *float64) *UserSubscriptionUpdateOne {
+	if v != nil {
+		_u.SetMonthlyCarryUsd(*v)
+	}
+	return _u
+}
+
+// AddMonthlyCarryUsd adds value to the "monthly_carry_usd" field.
+func (_u *UserSubscriptionUpdateOne) AddMonthlyCarryUsd(v float64) *UserSubscriptionUpdateOne {
+	_u.mutation.AddMonthlyCarryUsd(v)
+	return _u
+}
+
 // SetAssignedBy sets the "assigned_by" field.
 func (_u *UserSubscriptionUpdateOne) SetAssignedBy(v int64) *UserSubscriptionUpdateOne {
 	_u.mutation.SetAssignedBy(v)
@@ -1191,6 +1335,24 @@ func (_u *UserSubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *UserSu
 	}
 	if value, ok := _u.mutation.AddedMonthlyUsageUsd(); ok {
 		_spec.AddField(usersubscription.FieldMonthlyUsageUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.DailyCarryUsd(); ok {
+		_spec.SetField(usersubscription.FieldDailyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedDailyCarryUsd(); ok {
+		_spec.AddField(usersubscription.FieldDailyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.WeeklyCarryUsd(); ok {
+		_spec.SetField(usersubscription.FieldWeeklyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedWeeklyCarryUsd(); ok {
+		_spec.AddField(usersubscription.FieldWeeklyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.MonthlyCarryUsd(); ok {
+		_spec.SetField(usersubscription.FieldMonthlyCarryUsd, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedMonthlyCarryUsd(); ok {
+		_spec.AddField(usersubscription.FieldMonthlyCarryUsd, field.TypeFloat64, value)
 	}
 	if value, ok := _u.mutation.AssignedAt(); ok {
 		_spec.SetField(usersubscription.FieldAssignedAt, field.TypeTime, value)

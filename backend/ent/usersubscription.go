@@ -47,6 +47,12 @@ type UserSubscription struct {
 	WeeklyUsageUsd float64 `json:"weekly_usage_usd,omitempty"`
 	// MonthlyUsageUsd holds the value of the "monthly_usage_usd" field.
 	MonthlyUsageUsd float64 `json:"monthly_usage_usd,omitempty"`
+	// DailyCarryUsd holds the value of the "daily_carry_usd" field.
+	DailyCarryUsd float64 `json:"daily_carry_usd,omitempty"`
+	// WeeklyCarryUsd holds the value of the "weekly_carry_usd" field.
+	WeeklyCarryUsd float64 `json:"weekly_carry_usd,omitempty"`
+	// MonthlyCarryUsd holds the value of the "monthly_carry_usd" field.
+	MonthlyCarryUsd float64 `json:"monthly_carry_usd,omitempty"`
 	// AssignedBy holds the value of the "assigned_by" field.
 	AssignedBy *int64 `json:"assigned_by,omitempty"`
 	// AssignedAt holds the value of the "assigned_at" field.
@@ -121,7 +127,7 @@ func (*UserSubscription) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case usersubscription.FieldDailyUsageUsd, usersubscription.FieldWeeklyUsageUsd, usersubscription.FieldMonthlyUsageUsd:
+		case usersubscription.FieldDailyUsageUsd, usersubscription.FieldWeeklyUsageUsd, usersubscription.FieldMonthlyUsageUsd, usersubscription.FieldDailyCarryUsd, usersubscription.FieldWeeklyCarryUsd, usersubscription.FieldMonthlyCarryUsd:
 			values[i] = new(sql.NullFloat64)
 		case usersubscription.FieldID, usersubscription.FieldUserID, usersubscription.FieldGroupID, usersubscription.FieldAssignedBy:
 			values[i] = new(sql.NullInt64)
@@ -237,6 +243,24 @@ func (_m *UserSubscription) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field monthly_usage_usd", values[i])
 			} else if value.Valid {
 				_m.MonthlyUsageUsd = value.Float64
+			}
+		case usersubscription.FieldDailyCarryUsd:
+			if value, ok := values[i].(*sql.NullFloat64); !ok {
+				return fmt.Errorf("unexpected type %T for field daily_carry_usd", values[i])
+			} else if value.Valid {
+				_m.DailyCarryUsd = value.Float64
+			}
+		case usersubscription.FieldWeeklyCarryUsd:
+			if value, ok := values[i].(*sql.NullFloat64); !ok {
+				return fmt.Errorf("unexpected type %T for field weekly_carry_usd", values[i])
+			} else if value.Valid {
+				_m.WeeklyCarryUsd = value.Float64
+			}
+		case usersubscription.FieldMonthlyCarryUsd:
+			if value, ok := values[i].(*sql.NullFloat64); !ok {
+				return fmt.Errorf("unexpected type %T for field monthly_carry_usd", values[i])
+			} else if value.Valid {
+				_m.MonthlyCarryUsd = value.Float64
 			}
 		case usersubscription.FieldAssignedBy:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -363,6 +387,15 @@ func (_m *UserSubscription) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("monthly_usage_usd=")
 	builder.WriteString(fmt.Sprintf("%v", _m.MonthlyUsageUsd))
+	builder.WriteString(", ")
+	builder.WriteString("daily_carry_usd=")
+	builder.WriteString(fmt.Sprintf("%v", _m.DailyCarryUsd))
+	builder.WriteString(", ")
+	builder.WriteString("weekly_carry_usd=")
+	builder.WriteString(fmt.Sprintf("%v", _m.WeeklyCarryUsd))
+	builder.WriteString(", ")
+	builder.WriteString("monthly_carry_usd=")
+	builder.WriteString(fmt.Sprintf("%v", _m.MonthlyCarryUsd))
 	builder.WriteString(", ")
 	if v := _m.AssignedBy; v != nil {
 		builder.WriteString("assigned_by=")

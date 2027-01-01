@@ -55913,6 +55913,12 @@ type UserSubscriptionMutation struct {
 	addweekly_usage_usd     *float64
 	monthly_usage_usd       *float64
 	addmonthly_usage_usd    *float64
+	daily_carry_usd         *float64
+	adddaily_carry_usd      *float64
+	weekly_carry_usd        *float64
+	addweekly_carry_usd     *float64
+	monthly_carry_usd       *float64
+	addmonthly_carry_usd    *float64
 	assigned_at             *time.Time
 	notes                   *string
 	clearedFields           map[string]struct{}
@@ -56644,6 +56650,174 @@ func (m *UserSubscriptionMutation) ResetMonthlyUsageUsd() {
 	m.addmonthly_usage_usd = nil
 }
 
+// SetDailyCarryUsd sets the "daily_carry_usd" field.
+func (m *UserSubscriptionMutation) SetDailyCarryUsd(f float64) {
+	m.daily_carry_usd = &f
+	m.adddaily_carry_usd = nil
+}
+
+// DailyCarryUsd returns the value of the "daily_carry_usd" field in the mutation.
+func (m *UserSubscriptionMutation) DailyCarryUsd() (r float64, exists bool) {
+	v := m.daily_carry_usd
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDailyCarryUsd returns the old "daily_carry_usd" field's value of the UserSubscription entity.
+// If the UserSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserSubscriptionMutation) OldDailyCarryUsd(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDailyCarryUsd is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDailyCarryUsd requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDailyCarryUsd: %w", err)
+	}
+	return oldValue.DailyCarryUsd, nil
+}
+
+// AddDailyCarryUsd adds f to the "daily_carry_usd" field.
+func (m *UserSubscriptionMutation) AddDailyCarryUsd(f float64) {
+	if m.adddaily_carry_usd != nil {
+		*m.adddaily_carry_usd += f
+	} else {
+		m.adddaily_carry_usd = &f
+	}
+}
+
+// AddedDailyCarryUsd returns the value that was added to the "daily_carry_usd" field in this mutation.
+func (m *UserSubscriptionMutation) AddedDailyCarryUsd() (r float64, exists bool) {
+	v := m.adddaily_carry_usd
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetDailyCarryUsd resets all changes to the "daily_carry_usd" field.
+func (m *UserSubscriptionMutation) ResetDailyCarryUsd() {
+	m.daily_carry_usd = nil
+	m.adddaily_carry_usd = nil
+}
+
+// SetWeeklyCarryUsd sets the "weekly_carry_usd" field.
+func (m *UserSubscriptionMutation) SetWeeklyCarryUsd(f float64) {
+	m.weekly_carry_usd = &f
+	m.addweekly_carry_usd = nil
+}
+
+// WeeklyCarryUsd returns the value of the "weekly_carry_usd" field in the mutation.
+func (m *UserSubscriptionMutation) WeeklyCarryUsd() (r float64, exists bool) {
+	v := m.weekly_carry_usd
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWeeklyCarryUsd returns the old "weekly_carry_usd" field's value of the UserSubscription entity.
+// If the UserSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserSubscriptionMutation) OldWeeklyCarryUsd(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWeeklyCarryUsd is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWeeklyCarryUsd requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWeeklyCarryUsd: %w", err)
+	}
+	return oldValue.WeeklyCarryUsd, nil
+}
+
+// AddWeeklyCarryUsd adds f to the "weekly_carry_usd" field.
+func (m *UserSubscriptionMutation) AddWeeklyCarryUsd(f float64) {
+	if m.addweekly_carry_usd != nil {
+		*m.addweekly_carry_usd += f
+	} else {
+		m.addweekly_carry_usd = &f
+	}
+}
+
+// AddedWeeklyCarryUsd returns the value that was added to the "weekly_carry_usd" field in this mutation.
+func (m *UserSubscriptionMutation) AddedWeeklyCarryUsd() (r float64, exists bool) {
+	v := m.addweekly_carry_usd
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetWeeklyCarryUsd resets all changes to the "weekly_carry_usd" field.
+func (m *UserSubscriptionMutation) ResetWeeklyCarryUsd() {
+	m.weekly_carry_usd = nil
+	m.addweekly_carry_usd = nil
+}
+
+// SetMonthlyCarryUsd sets the "monthly_carry_usd" field.
+func (m *UserSubscriptionMutation) SetMonthlyCarryUsd(f float64) {
+	m.monthly_carry_usd = &f
+	m.addmonthly_carry_usd = nil
+}
+
+// MonthlyCarryUsd returns the value of the "monthly_carry_usd" field in the mutation.
+func (m *UserSubscriptionMutation) MonthlyCarryUsd() (r float64, exists bool) {
+	v := m.monthly_carry_usd
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMonthlyCarryUsd returns the old "monthly_carry_usd" field's value of the UserSubscription entity.
+// If the UserSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserSubscriptionMutation) OldMonthlyCarryUsd(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMonthlyCarryUsd is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMonthlyCarryUsd requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMonthlyCarryUsd: %w", err)
+	}
+	return oldValue.MonthlyCarryUsd, nil
+}
+
+// AddMonthlyCarryUsd adds f to the "monthly_carry_usd" field.
+func (m *UserSubscriptionMutation) AddMonthlyCarryUsd(f float64) {
+	if m.addmonthly_carry_usd != nil {
+		*m.addmonthly_carry_usd += f
+	} else {
+		m.addmonthly_carry_usd = &f
+	}
+}
+
+// AddedMonthlyCarryUsd returns the value that was added to the "monthly_carry_usd" field in this mutation.
+func (m *UserSubscriptionMutation) AddedMonthlyCarryUsd() (r float64, exists bool) {
+	v := m.addmonthly_carry_usd
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetMonthlyCarryUsd resets all changes to the "monthly_carry_usd" field.
+func (m *UserSubscriptionMutation) ResetMonthlyCarryUsd() {
+	m.monthly_carry_usd = nil
+	m.addmonthly_carry_usd = nil
+}
+
 // SetAssignedBy sets the "assigned_by" field.
 func (m *UserSubscriptionMutation) SetAssignedBy(i int64) {
 	m.assigned_by_user = &i
@@ -56960,7 +57134,7 @@ func (m *UserSubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserSubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 20)
 	if m.created_at != nil {
 		fields = append(fields, usersubscription.FieldCreatedAt)
 	}
@@ -57002,6 +57176,15 @@ func (m *UserSubscriptionMutation) Fields() []string {
 	}
 	if m.monthly_usage_usd != nil {
 		fields = append(fields, usersubscription.FieldMonthlyUsageUsd)
+	}
+	if m.daily_carry_usd != nil {
+		fields = append(fields, usersubscription.FieldDailyCarryUsd)
+	}
+	if m.weekly_carry_usd != nil {
+		fields = append(fields, usersubscription.FieldWeeklyCarryUsd)
+	}
+	if m.monthly_carry_usd != nil {
+		fields = append(fields, usersubscription.FieldMonthlyCarryUsd)
 	}
 	if m.assigned_by_user != nil {
 		fields = append(fields, usersubscription.FieldAssignedBy)
@@ -57048,6 +57231,12 @@ func (m *UserSubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.WeeklyUsageUsd()
 	case usersubscription.FieldMonthlyUsageUsd:
 		return m.MonthlyUsageUsd()
+	case usersubscription.FieldDailyCarryUsd:
+		return m.DailyCarryUsd()
+	case usersubscription.FieldWeeklyCarryUsd:
+		return m.WeeklyCarryUsd()
+	case usersubscription.FieldMonthlyCarryUsd:
+		return m.MonthlyCarryUsd()
 	case usersubscription.FieldAssignedBy:
 		return m.AssignedBy()
 	case usersubscription.FieldAssignedAt:
@@ -57091,6 +57280,12 @@ func (m *UserSubscriptionMutation) OldField(ctx context.Context, name string) (e
 		return m.OldWeeklyUsageUsd(ctx)
 	case usersubscription.FieldMonthlyUsageUsd:
 		return m.OldMonthlyUsageUsd(ctx)
+	case usersubscription.FieldDailyCarryUsd:
+		return m.OldDailyCarryUsd(ctx)
+	case usersubscription.FieldWeeklyCarryUsd:
+		return m.OldWeeklyCarryUsd(ctx)
+	case usersubscription.FieldMonthlyCarryUsd:
+		return m.OldMonthlyCarryUsd(ctx)
 	case usersubscription.FieldAssignedBy:
 		return m.OldAssignedBy(ctx)
 	case usersubscription.FieldAssignedAt:
@@ -57204,6 +57399,27 @@ func (m *UserSubscriptionMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetMonthlyUsageUsd(v)
 		return nil
+	case usersubscription.FieldDailyCarryUsd:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDailyCarryUsd(v)
+		return nil
+	case usersubscription.FieldWeeklyCarryUsd:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWeeklyCarryUsd(v)
+		return nil
+	case usersubscription.FieldMonthlyCarryUsd:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMonthlyCarryUsd(v)
+		return nil
 	case usersubscription.FieldAssignedBy:
 		v, ok := value.(int64)
 		if !ok {
@@ -57242,6 +57458,15 @@ func (m *UserSubscriptionMutation) AddedFields() []string {
 	if m.addmonthly_usage_usd != nil {
 		fields = append(fields, usersubscription.FieldMonthlyUsageUsd)
 	}
+	if m.adddaily_carry_usd != nil {
+		fields = append(fields, usersubscription.FieldDailyCarryUsd)
+	}
+	if m.addweekly_carry_usd != nil {
+		fields = append(fields, usersubscription.FieldWeeklyCarryUsd)
+	}
+	if m.addmonthly_carry_usd != nil {
+		fields = append(fields, usersubscription.FieldMonthlyCarryUsd)
+	}
 	return fields
 }
 
@@ -57256,6 +57481,12 @@ func (m *UserSubscriptionMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedWeeklyUsageUsd()
 	case usersubscription.FieldMonthlyUsageUsd:
 		return m.AddedMonthlyUsageUsd()
+	case usersubscription.FieldDailyCarryUsd:
+		return m.AddedDailyCarryUsd()
+	case usersubscription.FieldWeeklyCarryUsd:
+		return m.AddedWeeklyCarryUsd()
+	case usersubscription.FieldMonthlyCarryUsd:
+		return m.AddedMonthlyCarryUsd()
 	}
 	return nil, false
 }
@@ -57285,6 +57516,27 @@ func (m *UserSubscriptionMutation) AddField(name string, value ent.Value) error 
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddMonthlyUsageUsd(v)
+		return nil
+	case usersubscription.FieldDailyCarryUsd:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDailyCarryUsd(v)
+		return nil
+	case usersubscription.FieldWeeklyCarryUsd:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddWeeklyCarryUsd(v)
+		return nil
+	case usersubscription.FieldMonthlyCarryUsd:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddMonthlyCarryUsd(v)
 		return nil
 	}
 	return fmt.Errorf("unknown UserSubscription numeric field %s", name)
@@ -57393,6 +57645,15 @@ func (m *UserSubscriptionMutation) ResetField(name string) error {
 		return nil
 	case usersubscription.FieldMonthlyUsageUsd:
 		m.ResetMonthlyUsageUsd()
+		return nil
+	case usersubscription.FieldDailyCarryUsd:
+		m.ResetDailyCarryUsd()
+		return nil
+	case usersubscription.FieldWeeklyCarryUsd:
+		m.ResetWeeklyCarryUsd()
+		return nil
+	case usersubscription.FieldMonthlyCarryUsd:
+		m.ResetMonthlyCarryUsd()
 		return nil
 	case usersubscription.FieldAssignedBy:
 		m.ResetAssignedBy()

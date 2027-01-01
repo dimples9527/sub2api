@@ -2153,17 +2153,20 @@ func (h *GatewayHandler) usageUnrestricted(c *gin.Context, ctx context.Context, 
 		}
 
 		// 订阅信息可能不在 context 中（/v1/usage 路径跳过了中间件的计费检查）
-		subscription, ok := middleware2.GetSubscriptionFromContext(c)
+			subscription, ok := middleware2.GetSubscriptionFromContext(c)
 		if ok {
 			remaining := h.calculateSubscriptionRemaining(apiKey.Group, subscription)
 			resp["remaining"] = remaining
+			dailyLimit := subscriptionEffectiveLimit(apiKey.Group.DailyLimitUSD, subscription.DailyCarryUSD)
+			weeklyLimit := subscriptionEffectiveLimit(apiKey.Group.WeeklyLimitUSD, subscription.WeeklyCarryUSD)
+			monthlyLimit := subscriptionEffectiveLimit(apiKey.Group.MonthlyLimitUSD, subscription.MonthlyCarryUSD)
 			resp["subscription"] = gin.H{
 				"daily_usage_usd":     subscription.DailyUsageUSD,
 				"weekly_usage_usd":    subscription.WeeklyUsageUSD,
 				"monthly_usage_usd":   subscription.MonthlyUsageUSD,
-				"daily_limit_usd":     apiKey.Group.DailyLimitUSD,
-				"weekly_limit_usd":    apiKey.Group.WeeklyLimitUSD,
-				"monthly_limit_usd":   apiKey.Group.MonthlyLimitUSD,
+				"daily_limit_usd":     dailyLimit,
+				"weekly_limit_usd":    weeklyLimit,
+				"monthly_limit_usd":   monthlyLimit,
 				"weekly_window_start": subscription.WeeklyWindowStart,
 				"expires_at":          subscription.ExpiresAt,
 			}
@@ -2209,6 +2212,15 @@ func (h *GatewayHandler) usageUnrestricted(c *gin.Context, ctx context.Context, 
 	c.JSON(http.StatusOK, resp)
 }
 
+// subscriptionEffectiveLimit 返回含有续购结转余额的窗口有效上限。
+func subscriptionEffectiveLimit(limit *float64, carry float64) *float64 {
+	if limit == nil {
+		return nil
+	}
+	v := *limit + carry
+	return &v
+}
+
 // calculateSubscriptionRemaining 计算订阅剩余可用额度
 // 逻辑：
 // 1. 如果日/周/月任一限额达到100%，返回0
@@ -2218,7 +2230,7 @@ func (h *GatewayHandler) calculateSubscriptionRemaining(group *service.Group, su
 
 	// 检查日限额
 	if group.HasDailyLimit() {
-		remaining := *group.DailyLimitUSD - sub.DailyUsageUSD
+		remaining := *group.DailyLimitUSD + sub.DailyCarryUSD - sub.DailyUsageUSD
 		if remaining <= 0 {
 			return 0
 		}
@@ -2227,7 +2239,7 @@ func (h *GatewayHandler) calculateSubscriptionRemaining(group *service.Group, su
 
 	// 检查周限额
 	if group.HasWeeklyLimit() {
-		remaining := *group.WeeklyLimitUSD - sub.WeeklyUsageUSD
+		remaining := *group.WeeklyLimitUSD + sub.WeeklyCarryUSD - sub.WeeklyUsageUSD
 		if remaining <= 0 {
 			return 0
 		}
@@ -2236,7 +2248,7 @@ func (h *GatewayHandler) calculateSubscriptionRemaining(group *service.Group, su
 
 	// 检查月限额
 	if group.HasMonthlyLimit() {
-		remaining := *group.MonthlyLimitUSD - sub.MonthlyUsageUSD
+		remaining := *group.MonthlyLimitUSD + sub.MonthlyCarryUSD - sub.MonthlyUsageUSD
 		if remaining <= 0 {
 			return 0
 		}
