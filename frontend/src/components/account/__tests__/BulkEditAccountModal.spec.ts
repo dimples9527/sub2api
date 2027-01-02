@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import BulkEditAccountModal from '../BulkEditAccountModal.vue'
+import GroupSelector from '@/components/common/GroupSelector.vue'
 import ModelWhitelistSelector from '../ModelWhitelistSelector.vue'
 import { adminAPI } from '@/api/admin'
 
@@ -1449,6 +1450,31 @@ describe('BulkEditAccountModal', () => {
 
     wrapper.unmount()
   })
+
+  it('passes selected account platforms to GroupSelector in selected and filtered modes', () => {
+    const selectedWrapper = mountModal({
+      selectedPlatforms: ['openai', 'anthropic']
+    })
+    expect(selectedWrapper.findComponent(GroupSelector).props('platforms')).toEqual([
+      'openai',
+      'anthropic'
+    ])
+    selectedWrapper.unmount()
+
+    const filteredWrapper = mountModal({
+      accountIds: [],
+      selectedPlatforms: [],
+      target: {
+        mode: 'filtered',
+        filters: { platform: 'openai' },
+        previewCount: 5,
+        selectedPlatforms: ['openai'],
+        selectedTypes: ['oauth']
+      }
+    })
+    expect(filteredWrapper.findComponent(GroupSelector).props('platforms')).toEqual(['openai'])
+    filteredWrapper.unmount()
+  })
 })
 
 describe('BulkEditAccountModal 分组区域高度', () => {
@@ -1481,20 +1507,11 @@ describe('BulkEditAccountModal 分组列表的平台过滤', () => {
     'utf-8'
   )
 
-  it('单平台时按该平台过滤分组列表，与单个账号编辑弹窗口径一致', () => {
-    // 不收紧就会出现「零警告却能把账号绑到别的平台分组上并保存成功」。
-    expect(source).toContain(':platform="bulkEditGroupPlatform"')
-    expect(source).toContain('const bulkEditGroupPlatform = computed<GroupPlatform | undefined>')
-  })
-
-  it('多平台混选时不传 platform，交给后端逐账号判定', () => {
-    // 混选时任何分组都至少对一个平台不兼容，前端过滤只会把可选项砍没，
-    // 真正该做的是让后端按账号逐条给出失败原因。
-    const block = source.match(
-      /const bulkEditGroupPlatform = computed<GroupPlatform \| undefined>\(\(\) =>([\s\S]*?)\n\)/
-    )?.[1] || ''
-    expect(block).toContain('targetSelectedPlatforms.value.length === 1')
-    expect(block).toContain('targetSelectedPlatforms.value[0]')
+  it('分组列表按目标账号平台过滤，单平台收紧到该平台、多平台只留 composite', () => {
+    // 过滤交给 GroupSelector 的 platforms 能力统一处理，避免出现
+    // 「零警告却能把账号绑到别的平台分组上并保存成功」。
+    expect(source).toContain(':platforms="targetSelectedPlatforms"')
+    expect(source).not.toContain('bulkEditGroupPlatform')
   })
 
   it('关闭弹窗时清空已选分组 —— 否则被平台过滤藏起来的分组仍会进提交载荷', () => {
