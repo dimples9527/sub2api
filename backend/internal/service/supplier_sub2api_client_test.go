@@ -609,6 +609,34 @@ func TestSupplierSub2APIClientFallsBackWhenConfiguredAccountsEndpoint404s(t *tes
 	require.Equal(t, []string{"/api/token/", "/api/v1/user/keys"}, paths)
 }
 
+func TestSupplierSub2APIClientFetchAccountSecretsFromSub2APIKeysList(t *testing.T) {
+	cache := newSupplierSub2APIFakeTokenCache()
+	cache.preload(42, SupplierProviderAuthToken{AccessToken: "token-1", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/keys" {
+			http.NotFound(w, r)
+			return
+		}
+		supplierSub2APIWriteJSON(w, http.StatusOK, `{"code":0,"data":{"items":[
+			{"id":101,"name":"Primary","key":"sk-0123456789abcdef0123456789abcdef","status":"active"},
+			{"id":102,"name":"Masked","key":"sk-****abcd","status":"active"},
+			{"id":103,"name":"IdentifierKey","key":"key-103","status":"active"}
+		]}}`)
+	}))
+	defer server.Close()
+
+	provider := supplierSub2APITestProvider(server.URL)
+	provider.APIKeysURL = "/api/v1/keys"
+	client := NewSupplierSub2APIClient(nil, cache, nil)
+
+	secrets, err := client.FetchAccountSecrets(context.Background(), provider, "secret")
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		"101": "sk-0123456789abcdef0123456789abcdef",
+	}, secrets)
+}
+
 func TestSupplierSub2APIClientStopsAfterSecondUnauthorized(t *testing.T) {
 	cache := newSupplierSub2APIFakeTokenCache()
 	cache.preload(42, SupplierProviderAuthToken{

@@ -288,12 +288,36 @@ func TestSupplierAccountMaintenanceSecretPairNeverTreatsKeyIDAsSecret(t *testing
 	require.Equal(t, "123", key)
 	require.Equal(t, "sk-real-secret", secret)
 
+	// sub2api 2.0 的 /api/v1/keys 把完整 API Key 放在 key 字段。
+	key, secret = supplierSub2APIAccountSecretPair(map[string]any{
+		"id":   float64(123),
+		"name": "Primary Account",
+		"key":  "sk-0123456789abcdef0123456789abcdef",
+	})
+	require.Equal(t, "123", key)
+	require.Equal(t, "sk-0123456789abcdef0123456789abcdef", secret)
+
 	key, secret = supplierSub2APIAccountSecretPair(map[string]any{
 		"id":   float64(123),
 		"name": "Primary Account",
 	})
 	require.Equal(t, "123", key)
 	require.Empty(t, secret)
+
+	// 短标识或脱敏占位不当作密钥明文。
+	for _, candidate := range []string{"key-1", "sk-****abcd", "sk-abcd…wxyz", "sk-0123456789abcdef"} {
+		key, secret = supplierSub2APIAccountSecretPair(map[string]any{
+			"id":   float64(123),
+			"name": "Primary Account",
+			"key":  candidate,
+		})
+		require.Equal(t, "123", key, "candidate=%s", candidate)
+		if candidate == "sk-0123456789abcdef" {
+			require.Equal(t, candidate, secret)
+			continue
+		}
+		require.Empty(t, secret, "candidate=%s", candidate)
+	}
 }
 
 func TestSupplierAccountMaintenanceCreateLocalAccountWithPreferredPlatform(t *testing.T) {

@@ -212,14 +212,37 @@ func supplierSub2APIAccountSecretPair(item map[string]any) (string, string) {
 	if key == "" && name != "" {
 		key = normalizeSupplierSub2APIKeyFromName(name)
 	}
-	// 只认明确的密钥字段；item["key"] / item["id"] 是上游账号标识，绝不能当成密钥明文使用。
+	// 显式的密钥字段优先；sub2api 2.0 的 /api/v1/keys 列表把完整 API Key 放在 key 字段，
+	// 只有它看起来确实是密钥明文（长度与字符集合理、非脱敏占位）时才采用，
+	// 避免把部分上游用 key 字段承载的账号标识误当成密钥写进本地账号。
 	secret := firstSupplierSub2APIString(
 		jsonString(item["api_key"]),
 		jsonString(item["api_key_value"]),
 		jsonString(item["key_value"]),
 		jsonString(item["secret_key"]),
+		supplierSub2APIPlaintextKey(jsonString(item["key"]), key),
 	)
 	return strings.TrimSpace(key), strings.TrimSpace(secret)
+}
+
+// supplierSub2APIPlaintextKey 判断 item["key"] 是否为可用的 API Key 明文。
+// 接受字母数字及 _ - 组成且长度不少于 16 位的值：既覆盖 sk- 前缀的默认 Key，
+// 也覆盖自定义 Key；脱敏占位（含 *、… 等字符）与短标识（如 key-1）会被拒绝。
+func supplierSub2APIPlaintextKey(raw string, accountKey string) string {
+	value := strings.TrimSpace(raw)
+	if len(value) < 16 {
+		return ""
+	}
+	if accountKey != "" && strings.EqualFold(value, strings.TrimSpace(accountKey)) {
+		return ""
+	}
+	for _, ch := range value {
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' {
+			continue
+		}
+		return ""
+	}
+	return value
 }
 
 func (c *SupplierSub2APIClient) FetchGroups(ctx context.Context, provider *SupplierProvider, password string) ([]SupplierProviderRemoteGroup, error) {
@@ -1716,6 +1739,7 @@ func supplierSub2APIAccountEndpoints(configured string) []string {
 	candidates := []string{
 		strings.TrimSpace(configured),
 		"/api/v1/user/keys",
+		"/api/v1/keys",
 		"/api/admin/keys",
 	}
 	out := make([]string, 0, len(candidates))
