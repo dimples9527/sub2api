@@ -961,10 +961,10 @@
       </template>
     </BaseDialog>
 
-    <!-- 平台推导不出来时选一次并记住到上游分组，下次同分组账号可直接创建。 -->
+    <!-- 一键创建本地账号：平台可不选（走自动推导），也可手动指定并记住到上游分组。 -->
     <BaseDialog
       :show="Boolean(localCreatePlatformAccount)"
-      title="选择业务平台"
+      title="一键创建本地账号"
       @close="closeLocalCreatePlatformDialog"
     >
       <div v-if="localCreatePlatformAccount" class="sp-account-remark-dialog">
@@ -972,13 +972,22 @@
           <span>{{ localCreatePlatformAccount.provider_name }}</span>
           <strong>{{ localCreatePlatformAccount.name || localCreatePlatformAccount.upstream_account_key }}</strong>
         </p>
-        <p class="sp-local-create-platform-hint">当前分组无法自动推导业务平台，选择后创建并记到该上游分组，下次同分组账号将自动复用。</p>
+        <p
+          class="sp-local-create-platform-hint"
+          :class="{ 'is-required': localCreatePlatformRequired }"
+        >
+          {{ localCreatePlatformRequired
+            ? '该账号无法自动推导业务平台，请手动选择业务平台后再创建。'
+            : '业务平台可不选，默认按现有规则自动推导；手动选择后会记到该上游分组，下次同分组账号自动复用。' }}
+        </p>
         <Select
           v-model="localCreatePlatformDraft"
           class="w-full"
           :options="platformOptions"
           :searchable="true"
-          placeholder="请选择业务平台"
+          :clearable="true"
+          :error="localCreatePlatformRequired"
+          placeholder="默认（自动推导平台）"
         />
       </div>
       <template #footer>
@@ -991,7 +1000,7 @@
         <button
           class="sp-button primary"
           type="button"
-          :disabled="creatingLocalAccountID !== null || !localCreatePlatformDraft"
+          :disabled="creatingLocalAccountID !== null"
           @click="confirmLocalCreateWithPlatform"
         >{{ creatingLocalAccountID !== null ? '创建中' : '创建本地账号' }}</button>
       </template>
@@ -2690,7 +2699,8 @@ const savingAccountRemark = ref(false)
 const syncingRemarkAccountID = ref<number | null>(null)
 const creatingLocalAccountID = ref<number | null>(null)
 const localCreatePlatformAccount = ref<SupplierProviderAccount | null>(null)
-const localCreatePlatformDraft = ref('')
+const localCreatePlatformDraft = ref<string | null>('')
+const localCreatePlatformRequired = ref(false)
 
 // 本地账号列整格 hover 时浮出本地账号的完整备注（accounts.notes，列内第三行单行省略）。
 const remarkHover = reactive({
@@ -4927,56 +4937,53 @@ async function runBatchSyncRemark() {
   }
 }
 
-// 分组名/备注关键词只用于平台选择弹窗的预填项，不自动决定账号平台。
-function suggestPlatformForAccount(account: SupplierProviderAccount): string {
-  const text = `${account.group_name || ''} ${account.group_key || ''} ${account.remark || ''}`.toLowerCase()
-  if (text.includes('claude')) return 'anthropic'
-  if (text.includes('gemini')) return 'gemini'
-  if (text.includes('grok')) return 'grok'
-  if (text.includes('codex') || text.includes('gpt') || text.includes('openai')) return 'openai'
-  if (text.includes('deepseek')) return 'deepseek'
-  if (text.includes('kimi')) return 'kimi'
-  if (text.includes('glm') || text.includes('智谱')) return 'zhipu'
-  if (text.includes('minimax')) return 'minimax'
-  return ''
-}
-
 // 一键创建本地账号：密钥由后端实时向上游读取，前端不接触也不展示密钥。
+// platform 为空时走后端默认平台推导；传入时按指定平台创建并记到上游分组。
 async function runLocalAccountCreate(account: SupplierProviderAccount, platform?: string) {
+  const requestedPlatform = (platform || '').trim()
   creatingLocalAccountID.value = account.id
   try {
-    const result = await createSupplierAccountLocalAccount(account.id, platform)
+    const result = await createSupplierAccountLocalAccount(account.id, requestedPlatform || undefined)
     localCreatePlatformAccount.value = null
     localCreatePlatformDraft.value = ''
+    localCreatePlatformRequired.value = false
     appStore.showSuccess(result.message || '本地账号已创建')
     await loadAccounts()
   } catch (err) {
-    if (!platform && extractApiErrorCode(err) === 'SUPPLIER_ACCOUNT_PLATFORM_UNRESOLVED') {
+    if (!requestedPlatform && extractApiErrorCode(err) === 'SUPPLIER_ACCOUNT_PLATFORM_UNRESOLVED') {
       localCreatePlatformAccount.value = account
-      localCreatePlatformDraft.value = suggestPlatformForAccount(account)
+      localCreatePlatformRequired.value = true
       return
     }
+    localCreatePlatformAccount.value = null
+    localCreatePlatformDraft.value = ''
+    localCreatePlatformRequired.value = false
     appStore.showError(extractApiErrorMessage(err, '一键创建本地账号失败'))
   } finally {
     creatingLocalAccountID.value = null
   }
 }
 
-async function createLocalAccountForUpstream(account: SupplierProviderAccount) {
+function createLocalAccountForUpstream(account: SupplierProviderAccount) {
   if (creatingLocalAccountID.value !== null || syncingRemarkAccountID.value !== null) return
-  await runLocalAccountCreate(account)
+  localCreatePlatformAccount.value = account
+  localCreatePlatformDraft.value = ''
+  localCreatePlatformRequired.value = false
 }
 
 function closeLocalCreatePlatformDialog() {
+  if (creatingLocalAccountID.value !== null) return
   localCreatePlatformAccount.value = null
   localCreatePlatformDraft.value = ''
+  localCreatePlatformRequired.value = false
 }
 
 async function confirmLocalCreateWithPlatform() {
   const account = localCreatePlatformAccount.value
-  const platform = localCreatePlatformDraft.value
-  if (!account || !platform || creatingLocalAccountID.value !== null) return
-  await runLocalAccountCreate(account, platform)
+  if (!account || creatingLocalAccountID.value !== null) return
+  const platform = (localCreatePlatformDraft.value || '').trim()
+  if (!platform && localCreatePlatformRequired.value) return
+  await runLocalAccountCreate(account, platform || undefined)
 }
 
 async function openLocalAccountTest(account: SupplierProviderAccount) {
@@ -8239,6 +8246,10 @@ button.sp-guard-failure-hint:hover {
   color: var(--sp-muted);
   font-size: 0.8rem;
   line-height: 1.5;
+}
+
+.sp-local-create-platform-hint.is-required {
+  color: var(--sp-danger, #dc2626);
 }
 
 :global(.modal-content:has(.sp-guard-failure-dialog)),

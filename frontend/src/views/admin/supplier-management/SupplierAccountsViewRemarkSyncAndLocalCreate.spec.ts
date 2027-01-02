@@ -42,12 +42,20 @@ describe('供应商账号页行级同步备注与一键创建本地账号', () =
     expect(createHandler).toContain('createSupplierAccountLocalAccount')
   })
 
-  it('平台推导失败时弹框选一次并记住到上游分组', () => {
+  it('点击一键创建先弹框，平台默认不选走自动推导，也可手动指定', () => {
+    const openHandler = viewSource.match(/function createLocalAccountForUpstream[\s\S]*?\n\}/)?.[0] || ''
     const createHandler = viewSource.match(/async function runLocalAccountCreate[\s\S]*?\n\}/)?.[0] || ''
+    const confirmHandler = viewSource.match(/async function confirmLocalCreateWithPlatform[\s\S]*?\n\}/)?.[0] || ''
+    expect(openHandler).toContain('localCreatePlatformAccount.value = account')
+    expect(openHandler).toContain("localCreatePlatformDraft.value = ''")
+    expect(openHandler).not.toContain('runLocalAccountCreate')
+    expect(confirmHandler).toContain("(localCreatePlatformDraft.value || '').trim()")
+    expect(confirmHandler).toContain('platform || undefined')
     expect(createHandler).toContain("extractApiErrorCode(err) === 'SUPPLIER_ACCOUNT_PLATFORM_UNRESOLVED'")
-    expect(createHandler).toContain('suggestPlatformForAccount(account)')
-    expect(viewSource).toContain('选择业务平台')
-    expect(viewSource).toContain('confirmLocalCreateWithPlatform')
+    expect(createHandler).toContain('localCreatePlatformRequired.value = true')
+    expect(viewSource).toContain('一键创建本地账号')
+    expect(viewSource).toContain('默认（自动推导平台）')
+    expect(viewSource).toContain(':clearable="true"')
     expect(apiSource).toContain('platform?: string')
     expect(apiSource).toContain('platform ? { platform } : {}')
   })
